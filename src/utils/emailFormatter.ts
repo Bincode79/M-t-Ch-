@@ -2,13 +2,16 @@ import {
   AgencyConfig,
   AirlineConfig,
   AppMode,
+  BoardingPassInfo,
   FlightInfo,
   Passenger,
   PassengerPrivacyConfig,
   PricingInfo,
   RouteType,
 } from '../types/airline';
-import { formatCurrency, maskDocumentNumber, maskPhoneNumber, parseCurrency } from './formatters';
+import { formatCurrency, maskDocumentNumber, maskPhoneNumber, numberToVietnameseWords, parseCurrency } from './formatters';
+import { buildTransferNote } from './documents';
+import { computePriceBreakdown } from './payment';
 
 interface BuildCustomerEmailParams {
   mode: AppMode;
@@ -19,6 +22,7 @@ interface BuildCustomerEmailParams {
   pricing: PricingInfo;
   agency: AgencyConfig;
   passengerPrivacy?: PassengerPrivacyConfig;
+  boardingPass?: BoardingPassInfo;
 }
 
 const EMAIL_MODE_LABELS: Record<AppMode, string> = {
@@ -26,6 +30,8 @@ const EMAIL_MODE_LABELS: Record<AppMode, string> = {
   confirm: 'XÁC NHẬN ĐẶT VÉ',
   pnr: 'THÔNG TIN MÃ ĐẶT CHỖ (PNR)',
   eticket: 'VÉ ĐIỆN TỬ (E-TICKET)',
+  boarding: 'THẺ LÊN MÁY BAY (BOARDING PASS)',
+  invoice: 'HÓA ĐƠN THANH TOÁN',
 };
 
 export function buildCustomerEmailContent({
@@ -37,9 +43,11 @@ export function buildCustomerEmailContent({
   pricing,
   agency,
   passengerPrivacy = { showIdNumber: true, showPhone: true, maskSensitive: false },
+  boardingPass,
 }: BuildCustomerEmailParams): string {
   const isQuote = mode === 'quote';
-  const isEticket = mode === 'eticket';
+  const isEticket = mode === 'eticket' || mode === 'boarding';
+  const isBoarding = mode === 'boarding';
   const isIntl = routeType === 'international';
 
   const originCode = flight.originCode.trim().toUpperCase();
@@ -47,9 +55,11 @@ export function buildCustomerEmailContent({
   const safePnr = flight.pnr.trim().toUpperCase() || 'PENDING';
   const docLabel = EMAIL_MODE_LABELS[mode];
 
+  const agencyPrefix = agency.name.trim() ? `[${agency.name.trim()}] ` : '';
+  const agencyDisplay = agency.name.trim() || 'Chúng tôi';
   const subject = isQuote
-    ? `[${agency.name}] Báo giá vé máy bay ${airline.name}: ${originCode} - ${destCode} (${flight.flightNo.toUpperCase()})`
-    : `[${agency.name}] ${docLabel} ${airline.name}: ${originCode} - ${destCode} · PNR ${safePnr}`;
+    ? `${agencyPrefix}Báo giá vé máy bay ${airline.name}: ${originCode} - ${destCode} (${flight.flightNo.toUpperCase()})`
+    : `${agencyPrefix}${docLabel} ${airline.name}: ${originCode} - ${destCode} · PNR ${safePnr}`;
 
   const lines: string[] = [];
 
@@ -58,8 +68,8 @@ export function buildCustomerEmailContent({
   lines.push('Kính gửi Quý khách,');
   lines.push(
     isQuote
-      ? `${agency.name} xin trân trọng gửi Quý khách thông tin báo giá chặng bay dự kiến như sau:`
-      : `${agency.name} xin trân trọng gửi Quý khách thông tin chi tiết đặt chỗ & hướng dẫn thanh toán như sau:`,
+      ? `${agencyDisplay} xin trân trọng gửi Quý khách thông tin báo giá chặng bay dự kiến như sau:`
+      : `${agencyDisplay} xin trân trọng gửi Quý khách thông tin chi tiết đặt chỗ & hướng dẫn thanh toán như sau:`,
   );
   lines.push('');
 
@@ -86,6 +96,18 @@ export function buildCustomerEmailContent({
   lines.push(`• Hạng ghế: ${flight.cabin}`);
   lines.push(`• Hành lý ký gửi: ${flight.baggageChecked}`);
   lines.push(`• Hành lý xách tay: ${flight.baggageCarry}`);
+  if (
+    isBoarding ||
+    (isEticket &&
+      boardingPass &&
+      (boardingPass.seatNumber.trim() ||
+        boardingPass.boardingGate.trim() ||
+        boardingPass.boardingTime.trim()))
+  ) {
+    lines.push(`• Số ghế (Seat): ${boardingPass?.seatNumber.trim().toUpperCase() || '---'}`);
+    lines.push(`• Cửa ra tàu bay (Gate): ${boardingPass?.boardingGate.trim().toUpperCase() || '---'}`);
+    lines.push(`• Giờ lên máy bay (Boarding): ${boardingPass?.boardingTime.trim() || '---'}`);
+  }
   lines.push('');
 
   // II. Passengers
@@ -139,24 +161,15 @@ export function buildCustomerEmailContent({
   lines.push('');
 
   // III. Pricing & Add-ons
-  const basePrice = parseCurrency(pricing.basePrice);
-  const serviceFee = parseCurrency(pricing.serviceFee);
+  const {
+    base: basePrice,
+    serviceFee,
+    addOns: addOnsTotal,
+    discount: discountAmount,
+    finalPrice,
+  } = computePriceBreakdown(pricing);
   const selectedAddOns = pricing.addOns.filter((item) => item.selected && item.quantity > 0);
-  const addOnsTotal = selectedAddOns.reduce(
-    (sum, item) => sum + parseCurrency(item.unitPrice) * item.quantity,
-    0,
-  );
-  const subtotal = basePrice + serviceFee + addOnsTotal;
-  const promoCode = pricing.promoCode.trim().toUpperCase() || 'UUDAI';
-  const discountAmount =
-    pricing.discountType === 'amount'
-      ? parseCurrency(pricing.discountVal)
-      : Math.round(
-          subtotal *
-            (Math.min(100, parseFloat(String(pricing.discountVal).replace(/[^\d.]/g, '')) || 0) /
-              100),
-        );
-  const finalPrice = Math.max(0, subtotal - discountAmount);
+  const promoCode = pricing.promoCode.trim().toUpperCase();
 
   lines.push('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
   lines.push('3. CHI TIẾT GIÁ VÉ & DỊCH VỤ GIA TĂNG');
@@ -175,9 +188,13 @@ export function buildCustomerEmailContent({
       });
     }
     if (discountAmount > 0) {
-      lines.push(`• Ưu đãi áp mã (${promoCode}): -${formatCurrency(discountAmount)} VNĐ`);
+      lines.push(
+        promoCode
+          ? `• Ưu đãi áp mã (${promoCode}): -${formatCurrency(discountAmount)} VNĐ`
+          : `• Ưu đãi giảm giá: -${formatCurrency(discountAmount)} VNĐ`,
+      );
     }
-    lines.push(`=> TỔNG THANH TOÁN: ${formatCurrency(finalPrice)} VNĐ`);
+    lines.push(`=> TỔNG THANH TOÁN: ${formatCurrency(finalPrice)} VNĐ (${numberToVietnameseWords(finalPrice)})`);
   } else {
     lines.push('• Giá vé: Đã thỏa thuận trực tiếp cùng Quý khách.');
     if (selectedAddOns.length > 0) {
@@ -194,11 +211,15 @@ export function buildCustomerEmailContent({
   lines.push('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
   lines.push('4. THÔNG TIN CHUYỂN KHOẢN ĐẠI LÝ');
   lines.push('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
-  lines.push(`• Ngân hàng: ${agency.bankName}`);
-  lines.push(`• Số tài khoản: ${agency.bankAccountNumber}`);
-  lines.push(`• Chủ tài khoản: ${agency.bankAccountHolder}`);
+  if (agency.bankName.trim() || agency.bankAccountNumber.trim()) {
+    if (agency.bankName.trim()) lines.push(`• Ngân hàng: ${agency.bankName.trim()}`);
+    if (agency.bankAccountNumber.trim()) lines.push(`• Số tài khoản: ${agency.bankAccountNumber.trim()}`);
+    if (agency.bankAccountHolder.trim()) lines.push(`• Chủ tài khoản: ${agency.bankAccountHolder.trim()}`);
+  } else {
+    lines.push('• Tài khoản ngân hàng: Vui lòng liên hệ trực tiếp để nhận thông tin chuyển khoản.');
+  }
   lines.push(
-    `• Nội dung chuyển khoản: TT VE ${originCode}${destCode} ${isQuote ? flight.flightNo.toUpperCase() : safePnr}`,
+    `• Nội dung chuyển khoản: ${buildTransferNote(flight.pnr, originCode, destCode, flight.flightNo, isQuote)}`,
   );
   lines.push('');
 
@@ -215,8 +236,8 @@ export function buildCustomerEmailContent({
   );
   lines.push('');
   lines.push('Trân trọng cảm ơn Quý khách đã tin tưởng sử dụng dịch vụ!');
-  lines.push(`${agency.name}`);
-  lines.push(`Hotline / Zalo hỗ trợ: ${agency.phone}`);
+  if (agency.name.trim()) lines.push(agency.name.trim());
+  if (agency.phone.trim()) lines.push(`Hotline / Zalo hỗ trợ: ${agency.phone.trim()}`);
 
   return lines.join('\n');
 }

@@ -6,6 +6,8 @@ const DOC_MODE_TITLES: Record<AppMode, string> = {
   confirm: 'Phiếu xác nhận đặt vé',
   pnr: 'Phiếu thông tin mã đặt chỗ',
   eticket: 'Vé điện tử (E-Ticket)',
+  boarding: 'Thẻ lên máy bay (Boarding Pass)',
+  invoice: 'Hóa đơn thanh toán',
 };
 
 function formatIssueDateTime(date: Date): string {
@@ -54,30 +56,17 @@ function renderFormalFooterImage(options: {
   const docLabel = DOC_MODE_TITLES[options.mode];
   const pageSuffix = options.totalPages > 1 ? ` · Trang ${options.pageNum}/${options.totalPages}` : '';
 
-  // Left column: Agency & Airline reference
+  // Subtle A4 page metadata only (avoid duplicating the agency/hotline footer already inside the ticket card).
   ctx.textBaseline = 'top';
   ctx.textAlign = 'left';
-  ctx.fillStyle = '#0F172A';
-  ctx.font = '700 24px "Be Vietnam Pro", "Inter", -apple-system, sans-serif';
-  ctx.fillText(options.agency.name, 0, 22);
+  ctx.fillStyle = '#44403C';
+  ctx.font = '600 20px "Be Vietnam Pro", "Inter", -apple-system, sans-serif';
+  ctx.fillText(`${docLabel} · Mã PNR: ${safePnr}`, 0, 28);
 
-  ctx.fillStyle = '#475569';
-  ctx.font = '500 20px "Be Vietnam Pro", "Inter", -apple-system, sans-serif';
-  ctx.fillText(
-    `Hotline: ${options.agency.phone} · ${options.airline.name} (${options.airline.iata} · ${options.airline.ticketPrefix}) · PNR: ${safePnr}`,
-    0,
-    56,
-  );
-
-  // Right column: Formal document type & issue date/time
   ctx.textAlign = 'right';
-  ctx.fillStyle = '#0F172A';
-  ctx.font = '700 22px "Be Vietnam Pro", "Inter", -apple-system, sans-serif';
-  ctx.fillText(`${docLabel}${pageSuffix}`, widthPx, 22);
-
-  ctx.fillStyle = '#475569';
+  ctx.fillStyle = '#6B655C';
   ctx.font = '500 20px "Be Vietnam Pro", "Inter", -apple-system, sans-serif';
-  ctx.fillText(`Ngày xuất phiếu: ${options.issueTimestamp}`, widthPx, 56);
+  ctx.fillText(`Xuất bản in: ${options.issueTimestamp}${pageSuffix}`, widthPx, 28);
 
   return canvas.toDataURL('image/png');
 }

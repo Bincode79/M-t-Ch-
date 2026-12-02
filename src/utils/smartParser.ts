@@ -20,6 +20,50 @@ export function toUnsignedUpperName(input: string): string {
     .toUpperCase();
 }
 
+// Chat messages prefix a name with a label ("quý danh", "họ tên", "khách hàng") or an honorific
+// ("anh", "chị", "MR."). Only those may be dropped: single tokens that are also real Vietnamese
+// surnames (HO = Hồ, LY = Lý, MAI, DO...) must survive, otherwise "HO THI HOE" becomes "THI HOE".
+const NAME_LABEL_PAIRS: ReadonlyArray<readonly [string, string]> = [
+  ['HO', 'TEN'],
+  ['QUY', 'DANH'],
+  ['TEN', 'KHACH'],
+  ['KHACH', 'HANG'],
+  ['HANH', 'KHACH'],
+  ['HANH', 'LY'],
+  ['PASSENGER', 'NAME'],
+  ['TEN', 'PASSENGER'],
+];
+const NAME_LABEL_SINGLE = new Set(['QUY', 'DANH', 'TEN', 'KHACH', 'HANG', 'HANH', 'PASSENGER', 'NAME', 'CUA', 'LA']);
+const NAME_HONORIFIC = new Set(['ANH', 'CHI', 'ONG', 'BA', 'EM', 'CO', 'BAC', 'MR', 'MRS', 'MS', 'MISS', 'MSTR']);
+
+function normalizeNameToken(token: string): string {
+  return token.replace(/[.,:]+$/g, '').toUpperCase();
+}
+
+export function stripNameFillers(name: string): string {
+  const words = name.split(' ').filter(Boolean);
+  while (words.length > 2) {
+    const first = normalizeNameToken(words[0]);
+    const second = words[1] ? normalizeNameToken(words[1]) : '';
+    if (NAME_LABEL_PAIRS.some(([a, b]) => a === first && b === second)) {
+      words.splice(0, 2);
+      continue;
+    }
+    if (NAME_LABEL_SINGLE.has(first)) {
+      words.shift();
+      continue;
+    }
+    // Honorifics are only dropped when 3+ name words follow, so "ANH TUAN HOANG" (Anh Tuấn Hoàng)
+    // keeps its given name while "MR TRAN VAN BA" still loses the title.
+    if (NAME_HONORIFIC.has(first) && words.length >= 4) {
+      words.shift();
+      continue;
+    }
+    break;
+  }
+  return words.join(' ');
+}
+
 function computeFlightDuration(depTime?: string, arrTime?: string): string | undefined {
   if (!depTime || !arrTime) return undefined;
   const depMatch = depTime.match(/^([01]?\d|2[0-3]):([0-5]\d)$/);
@@ -40,8 +84,8 @@ function computeFlightDuration(depTime?: string, arrTime?: string): string | und
 
 function parseVietnameseMoneyToken(token: string): number {
   const clean = token.toLowerCase().replace(/\s+/g, '');
-  // 4tr250 or 4tr25 or 4.25tr or 4,5tr
-  const trMatch = clean.match(/^(\d+)(?:[.,]?(\d+))?(?:tr|triệu|trieu)(?:(\d+))?$/);
+  // 4tr250 or 4tr25 or 4.25tr or 4,5tr or "4 triệu 250"
+  const trMatch = clean.match(/^(\d+)(?:[.,]?(\d+))?(?:triệu|trieu|tr)(?:(\d+))?$/);
   if (trMatch) {
     const whole = parseInt(trMatch[1], 10);
     const frac = trMatch[2] || trMatch[3] || '';
@@ -50,7 +94,13 @@ function parseVietnameseMoneyToken(token: string): number {
     return whole * 1_000_000 + parseInt(padded, 10) * 1_000;
   }
 
-  // 250k or 150k
+  // 1.850k / 4,250k (thousands separator before k) -> 1.850.000
+  const kGroupedMatch = clean.match(/^(\d{1,3}(?:[.,]\d{3})+)k$/);
+  if (kGroupedMatch) {
+    return parseCurrency(kGroupedMatch[1]) * 1_000;
+  }
+
+  // 250k / 1850k / 4.5k
   const kMatch = clean.match(/^(\d+(?:[.,]\d+)?)k$/);
   if (kMatch) {
     const val = parseFloat(kMatch[1].replace(',', '.'));
@@ -66,28 +116,37 @@ function normalizeAirlineCode(rawCode: unknown): AirlineCode | undefined {
   const upper = rawCode.trim().toUpperCase();
   if (upper === 'VNA' || upper === 'VN' || upper.includes('VIETNAM')) return 'VNA';
   if (upper === 'VJ' || upper.includes('VIETJET')) return 'VJ';
-  if (upper === 'QH' || upper.includes('BAMBOO')) return 'QH';
+  if (upper === 'QH' || upper === '9G' || upper.includes('BAMBOO') || upper.includes('SUN PHUQUOC')) return 'QH';
   if (upper === 'VU' || upper.includes('VIETRAVEL')) return 'VU';
   if (upper === 'BL' || upper.includes('PACIFIC')) return 'BL';
   return undefined;
 }
 
-function normalizeStatus(rawStatus: unknown): string | undefined {
+export function normalizeStatus(rawStatus: unknown): string | undefined {
   if (typeof rawStatus !== 'string' || !rawStatus.trim()) return undefined;
-  const lower = rawStatus.trim().toLowerCase();
-  if (lower.includes('xuất vé') || lower.includes('issued') || lower.includes('e-ticket')) {
-    return STATUS_OPTIONS[3];
-  }
-  if (lower.includes('thanh toán') || lower.includes('pending')) {
+  const trimmed = rawStatus.trim();
+  const lower = trimmed.toLowerCase();
+  // Exact option labels win first: "Chờ thanh toán xuất vé" contains "xuất vé" but is NOT issued yet,
+  // so a keyword-first scan used to turn it into "Đã xuất vé điện tử".
+  const exact = STATUS_OPTIONS.find((opt) => opt.toLowerCase() === lower);
+  if (exact) return exact;
+  if (lower.includes('chưa thanh toán') || lower.includes('chua thanh toan') || lower.includes('unpaid')) {
     return STATUS_OPTIONS[2];
   }
-  if (lower.includes('xác nhận') || lower.includes('hk') || lower.includes('confirmed')) {
+  if (lower.includes('xuất vé') || lower.includes('xuat ve') || lower.includes('issued') || lower.includes('e-ticket')) {
+    return STATUS_OPTIONS[3];
+  }
+  // Paid but not issued yet still sits in the "waiting to issue" bucket: the UI has no paid-only option.
+  if (lower.includes('thanh toán') || lower.includes('thanh toan') || lower.includes('pending')) {
+    return STATUS_OPTIONS[2];
+  }
+  if (lower.includes('xác nhận') || lower.includes('xac nhan') || lower.includes('hk') || lower.includes('confirmed')) {
     return STATUS_OPTIONS[1];
   }
-  if (lower.includes('giữ') || lower.includes('hold')) {
+  if (lower.includes('giữ') || lower.includes('giu') || lower.includes('hold')) {
     return STATUS_OPTIONS[0];
   }
-  return rawStatus.trim();
+  return trimmed;
 }
 
 function inferGenderFromNameOrText(nameUpper: string, rawHint?: string): 'Nam' | 'Nữ' {
@@ -110,20 +169,158 @@ function inferGenderFromNameOrText(nameUpper: string, rawHint?: string): 'Nam' |
   return 'Nam';
 }
 
+// City / airport names (unaccented, upper case) that map to an IATA code, so "TP Hồ Chí Minh (Tân Sơn Nhất)" resolves to SGN
+const EXTRA_PLACE_ALIASES: Record<string, string[]> = {
+  SGN: ['HO CHI MINH', 'SAI GON', 'TAN SON NHAT', 'TP HCM', 'HCM'],
+  HAN: ['HA NOI', 'NOI BAI'],
+  DAD: ['DA NANG'],
+  CXR: ['NHA TRANG', 'CAM RANH'],
+  PQC: ['PHU QUOC'],
+  HPH: ['HAI PHONG', 'CAT BI'],
+  VII: ['VINH'],
+  HUI: ['HUE', 'PHU BAI'],
+  DLI: ['DA LAT', 'LIEN KHUONG'],
+  VCA: ['CAN THO'],
+  UIH: ['QUY NHON', 'PHU CAT'],
+  THD: ['THANH HOA', 'THO XUAN'],
+  VDH: ['DONG HOI'],
+  PXU: ['PLEIKU'],
+  BMV: ['BUON MA THUOT'],
+  VCS: ['CON DAO'],
+  DIN: ['DIEN BIEN'],
+};
+
+function normalizePlaceText(input: string): string {
+  return toUnsignedUpperName(input).replace(/[^A-Z0-9]+/g, ' ');
+}
+
+/** Finds origin and destination from place names in order of appearance (used when no "XXX-YYY" code pair is present). */
+export function findRouteFromPlaceNames(raw: string): [string, string] | null {
+  const text = ` ${normalizePlaceText(raw)} `;
+  const found: Array<{ index: number; code: string }> = [];
+  for (const [code, [city]] of Object.entries(AIRPORT_DICTIONARY)) {
+    const names = new Set([normalizePlaceText(city.replace(/^TP\.?\s*/i, '')), ...(EXTRA_PLACE_ALIASES[code] || [])]);
+    names.forEach((name) => {
+      if (!name.trim()) return;
+      let from = 0;
+      for (;;) {
+        const index = text.indexOf(` ${name} `, from);
+        if (index < 0) break;
+        found.push({ index, code });
+        from = index + 1;
+      }
+    });
+  }
+  found.sort((a, b) => a.index - b.index);
+  const codes: string[] = [];
+  for (const item of found) {
+    if (codes[codes.length - 1] !== item.code) codes.push(item.code);
+  }
+  return codes.length >= 2 ? [codes[0], codes[1]] : null;
+}
+
+const INTL_AIRPORT_HINTS: Record<string, [string, string]> = {
+  TPE: ['Đài Bắc', 'Sân bay Quốc tế Đào Viên'],
+  KHH: ['Cao Hùng', 'Sân bay Quốc tế Cao Hùng'],
+  RMQ: ['Đài Trung', 'Sân bay Đài Trung'],
+  KUL: ['Kuala Lumpur', 'Sân bay Quốc tế Kuala Lumpur'],
+  PEN: ['Penang', 'Sân bay Quốc tế Penang'],
+  PNH: ['Phnom Penh', 'Sân bay Quốc tế Phnom Penh'],
+  REP: ['Siem Reap', 'Sân bay Quốc tế Siem Reap'],
+  VTE: ['Viêng Chăn', 'Sân bay Quốc tế Wattay'],
+  RGN: ['Yangon', 'Sân bay Quốc tế Yangon'],
+  CNX: ['Chiang Mai', 'Sân bay Quốc tế Chiang Mai'],
+  HKT: ['Phuket', 'Sân bay Quốc tế Phuket'],
+  DMK: ['Bangkok', 'Sân bay Don Mueang'],
+  HKG: ['Hồng Kông', 'Sân bay Quốc tế Hồng Kông'],
+  MFM: ['Ma Cao', 'Sân bay Quốc tế Ma Cao'],
+  PEK: ['Bắc Kinh', 'Sân bay Quốc tế Thủ đô Bắc Kinh'],
+  PKX: ['Bắc Kinh', 'Sân bay Quốc tế Đại Hưng'],
+  PVG: ['Thượng Hải', 'Sân bay Quốc tế Phố Đông'],
+  CAN: ['Quảng Châu', 'Sân bay Quốc tế Bạch Vân'],
+  SZX: ['Thâm Quyến', 'Sân bay Quốc tế Bảo An'],
+  HND: ['Tokyo', 'Sân bay Haneda'],
+  KIX: ['Osaka', 'Sân bay Quốc tế Kansai'],
+  FUK: ['Fukuoka', 'Sân bay Fukuoka'],
+  NGO: ['Nagoya', 'Sân bay Quốc tế Chubu'],
+  PUS: ['Busan', 'Sân bay Quốc tế Gimhae'],
+  GMP: ['Seoul', 'Sân bay Quốc tế Gimpo'],
+  MEL: ['Melbourne', 'Sân bay Melbourne'],
+  SYD: ['Sydney', 'Sân bay Sydney Kingsford Smith'],
+  PER: ['Perth', 'Sân bay Perth'],
+  BNE: ['Brisbane', 'Sân bay Brisbane'],
+  CDG: ['Paris', 'Sân bay Charles de Gaulle'],
+  FRA: ['Frankfurt', 'Sân bay Frankfurt'],
+  LHR: ['London', 'Sân bay Heathrow'],
+  DXB: ['Dubai', 'Sân bay Quốc tế Dubai'],
+  DOH: ['Doha', 'Sân bay Quốc tế Hamad'],
+  LAX: ['Los Angeles', 'Sân bay Quốc tế Los Angeles'],
+  SFO: ['San Francisco', 'Sân bay Quốc tế San Francisco'],
+  MNL: ['Manila', 'Sân bay Quốc tế Ninoy Aquino'],
+  CGK: ['Jakarta', 'Sân bay Quốc tế Soekarno-Hatta'],
+  DPS: ['Bali', 'Sân bay Quốc tế Ngurah Rai'],
+  DEL: ['New Delhi', 'Sân bay Quốc tế Indira Gandhi'],
+  BOM: ['Mumbai', 'Sân bay Quốc tế Chhatrapati Shivaji'],
+};
+
+const KNOWN_AIRPORT_CODES = new Set([
+  ...Object.keys(AIRPORT_DICTIONARY),
+  ...Object.keys(INTL_AIRPORT_HINTS),
+]);
+
+const NON_AIRPORT_TOKENS = new Set([
+  'VIP', 'PRO', 'SMS', 'OTP', 'VND', 'USD', 'EUR', 'AUD', 'JPY', 'KRW',
+  'VAT', 'TAX', 'GDS', 'PNR', 'ECO', 'BIZ', 'BUS', 'NEW', 'TOP', 'HOT',
+  'MAX', 'MIN', 'ALL', 'PDF', 'PNG', 'JPG', 'WEB', 'APP', 'API', 'URL',
+  'TEL', 'FAX', 'HCM', 'TPH', 'GIA', 'DAT', 'XEM', 'MOI', 'LOI', 'NHU',
+  'THE', 'TRA', 'CUU', 'THU', 'PHI', 'TON', 'CHI', 'NAM', 'BAO', 'YEU',
+  'CAU', 'DUY', 'TOT', 'QUA', 'NGAY', 'VE', 'GHE', 'CUA', 'HOA', 'DON',
+]);
+
+const NON_NAME_UPPER_WORDS = new Set([
+  'AIRLINES', 'AIRWAYS', 'AIR', 'VIETNAM', 'VIETJET', 'BAMBOO', 'VIETRAVEL',
+  'PACIFIC', 'JETSTAR', 'ECONOMY', 'BUSINESS', 'SKYBOSS', 'DELUXE', 'ECO',
+  'FLEX', 'LITE', 'SMART', 'SAVER', 'CLASSIC', 'PLUS', 'STANDARD', 'PREMIUM',
+  'PNR', 'VND', 'USD', 'CCCD', 'CMND', 'SDT', 'DOB', 'HSD', 'VIP', 'PRO',
+  'OTP', 'SMS', 'LOUNGE', 'PRIORITY', 'TP', 'HCM', 'VN', 'VJ', 'QH', 'VU', 'BL',
+]);
+
+const GDS_MONTH_MAP: Record<string, number> = {
+  JAN: 1, FEB: 2, MAR: 3, APR: 4, MAY: 5, JUN: 6,
+  JUL: 7, AUG: 8, SEP: 9, OCT: 10, NOV: 11, DEC: 12,
+};
+
+function resolveAirportMeta(code: string): [string, string] {
+  return (
+    AIRPORT_DICTIONARY[code] ||
+    INTL_AIRPORT_HINTS[code] || [code, `Sân bay ${code}`]
+  );
+}
+
+function isLikelyGdsText(raw: string, upper: string): boolean {
+  return (
+    /\b(VN|VJ|QH|VU|BL)\s*\d{1,4}[A-Z]\b/.test(upper) ||
+    /\b\d{1,2}(?:JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)\b/.test(upper) ||
+    /\b[A-Z]{6}\s+(?:HK|SS|RR|TK)\d?\b/.test(upper) ||
+    /(?:^|\n|\s)\d+\.(?:\d+)?\s*[A-Z]{2,}\/[A-Z]{2,}/.test(raw)
+  );
+}
+
 export function parseSmartTextOffline(
   raw: string,
   fallbackAirline: AirlineCode,
 ): SmartParseNormalizedResult {
   const upper = raw.toUpperCase();
+  const isGds = isLikelyGdsText(raw, upper);
   let filledFieldsCount = 0;
 
-  // 1. Airline detection
+  // 1. Airline detection (supports GDS spaced flight designators like "VN 245Y")
   let airline: AirlineCode | undefined;
-  if (/\bVJ\s?\d{2,4}\b/.test(upper) || upper.includes('VIETJET')) airline = 'VJ';
-  else if (/\bQH\s?\d{2,4}\b/.test(upper) || upper.includes('BAMBOO')) airline = 'QH';
-  else if (/\bVU\s?\d{2,4}\b/.test(upper) || upper.includes('VIETRAVEL')) airline = 'VU';
-  else if (/\bBL\s?\d{2,4}\b/.test(upper) || upper.includes('PACIFIC')) airline = 'BL';
-  else if (/\bVN\s?\d{2,4}\b/.test(upper) || upper.includes('VIETNAM AIRLINES')) airline = 'VNA';
+  if (/\bVJ\s*\d{1,4}[A-Z]?\b/.test(upper) || upper.includes('VIETJET')) airline = 'VJ';
+  else if (/\b(?:QH|9G)\s*\d{1,4}[A-Z]?\b/.test(upper) || upper.includes('BAMBOO') || upper.includes('SUN PHUQUOC')) airline = 'QH';
+  else if (/\bVU\s*\d{1,4}[A-Z]?\b/.test(upper) || upper.includes('VIETRAVEL')) airline = 'VU';
+  else if (/\bBL\s*\d{1,4}[A-Z]?\b/.test(upper) || upper.includes('PACIFIC')) airline = 'BL';
+  else if (/\bVN\s*\d{1,4}[A-Z]?\b/.test(upper) || upper.includes('VIETNAM AIRLINES')) airline = 'VNA';
 
   const effectiveAirline = airline || fallbackAirline;
   const cfg = AIRLINES[effectiveAirline];
@@ -134,40 +331,88 @@ export function parseSmartTextOffline(
     filledFieldsCount += 1;
   }
 
-  // 2. Flight number
-  const flightMatch = upper.match(/\b(VN|VJ|QH|VU|BL)\s?(\d{2,4})\b/);
+  // 2. Flight number (supports "VN 245Y" -> "VN245")
+  const flightMatch = upper.match(/\b(VN|VJ|QH|9G|VU|BL)\s*(\d{1,4})[A-Z]?\b/);
   if (flightMatch) {
     flightUpdates.flightNo = `${flightMatch[1]}${flightMatch[2]}`;
     filledFieldsCount += 1;
   }
 
-  // 3. PNR
-  const pnrMatch = upper.match(/(?:PNR|MÃ ĐẶT CHỖ|MÃ CHỖ|BOOKING|CODE)[:\s#-]+([A-Z0-9]{6})\b/);
-  if (pnrMatch) {
-    flightUpdates.pnr = pnrMatch[1];
+  // 3. PNR (explicit label or GDS carrier locator like "VN/K8M9P2" or "/K8M9P2")
+  const pnrMatch = upper.match(/(?:PNR|MÃ ĐẶT CHỖ|MÃ CHỖ|BOOKING|CODE|RLOC)[:\s#-]+([A-Z0-9]{6})\b/);
+  const gdsPnrMatch = !pnrMatch && isGds
+    ? upper.match(/(?:^|[\s*])(?:(?:VN|VJ|QH|VU|BL|1A|1S)\s*)?\/([A-Z0-9]{6})\b/)
+    : null;
+  const resolvedPnr = pnrMatch?.[1] || gdsPnrMatch?.[1];
+  if (resolvedPnr) {
+    flightUpdates.pnr = resolvedPnr;
     filledFieldsCount += 1;
   }
 
-  // 4. Route
+  // 3a. Hold / payment deadline ("Giữ chỗ đến 18:00 ngày 24/12")
+  const timeLimitMatch = raw.match(
+    /(?:hạn\s*giữ\s*chỗ|han\s*giu\s*cho|giữ\s*chỗ\s*(?:đến|den|tới|toi|trước|truoc)|hạn\s*xuất\s*vé|han\s*xuat\s*ve|time\s*limit)\s*[:：-]?\s*([^\n\r.;]{4,45})/i,
+  );
+  if (timeLimitMatch) {
+    flightUpdates.timeLimit = timeLimitMatch[1].trim();
+    filledFieldsCount += 1;
+  }
+
+  // 3b. Booking status — offline parsing used to leave this empty, so a pasted "trạng thái: đã thanh toán"
+  // never reached the form.
+  const statusMatch = raw.match(
+    /(?:trạng thái|trang thai|status|tình trạng|tinh trang)\s*[:：-]?\s*([^\n\r|;]{2,40})/i,
+  );
+  const statusSource =
+    statusMatch?.[1]?.trim() ||
+    STATUS_OPTIONS.find((opt) => raw.toLowerCase().includes(opt.toLowerCase()));
+  if (statusSource) {
+    const normalized = normalizeStatus(statusSource);
+    if (normalized) {
+      flightUpdates.status = normalized;
+      filledFieldsCount += 1;
+    }
+  }
+
+  // 4. Route (prefer known IATA pairs, reject promo/marketing pairs like VIP-PRO, also support GDS 6-letter HANSGN)
   let routeType: RouteType | undefined;
-  const routeMatch = upper.match(/\b([A-Z]{3})\s*(?:-|→|TO|–|>)\s*([A-Z]{3})\b/);
-  if (routeMatch) {
-    const orig = routeMatch[1];
-    const dest = routeMatch[2];
+  const explicitRouteMatches = Array.from(
+    upper.matchAll(/\b([A-Z]{3})\s*(?:-|→|TO|–|>)\s*([A-Z]{3})\b/g),
+  )
+    .map((m) => [m[1], m[2]] as [string, string])
+    .filter(([a, b]) => a !== b && !NON_AIRPORT_TOKENS.has(a) && !NON_AIRPORT_TOKENS.has(b));
+
+  const preferredExplicitRoute =
+    explicitRouteMatches.find(([a, b]) => KNOWN_AIRPORT_CODES.has(a) && KNOWN_AIRPORT_CODES.has(b)) ||
+    explicitRouteMatches.find(([a, b]) => KNOWN_AIRPORT_CODES.has(a) || KNOWN_AIRPORT_CODES.has(b)) ||
+    explicitRouteMatches[0] ||
+    null;
+
+  let gdsSixCharRoute: [string, string] | null = null;
+  if (!preferredExplicitRoute) {
+    for (const m of upper.matchAll(/\b([A-Z]{3})([A-Z]{3})\b/g)) {
+      const a = m[1];
+      const b = m[2];
+      if (a !== b && a + b !== resolvedPnr && KNOWN_AIRPORT_CODES.has(a) && KNOWN_AIRPORT_CODES.has(b)) {
+        gdsSixCharRoute = [a, b];
+        break;
+      }
+    }
+  }
+
+  const namedRoute = !preferredExplicitRoute && !gdsSixCharRoute ? findRouteFromPlaceNames(raw) : null;
+  const routeCodes: [string, string] | null = preferredExplicitRoute || gdsSixCharRoute || namedRoute;
+  if (routeCodes) {
+    const [orig, dest] = routeCodes;
     flightUpdates.originCode = orig;
     flightUpdates.destCode = dest;
-    filledFieldsCount += 2;
-
-    if (AIRPORT_DICTIONARY[orig]) {
-      flightUpdates.originCity = AIRPORT_DICTIONARY[orig][0];
-      flightUpdates.originAirport = AIRPORT_DICTIONARY[orig][1];
-      filledFieldsCount += 2;
-    }
-    if (AIRPORT_DICTIONARY[dest]) {
-      flightUpdates.destCity = AIRPORT_DICTIONARY[dest][0];
-      flightUpdates.destAirport = AIRPORT_DICTIONARY[dest][1];
-      filledFieldsCount += 2;
-    }
+    const [origCity, origAirport] = resolveAirportMeta(orig);
+    const [destCity, destAirport] = resolveAirportMeta(dest);
+    flightUpdates.originCity = origCity;
+    flightUpdates.originAirport = origAirport;
+    flightUpdates.destCity = destCity;
+    flightUpdates.destAirport = destAirport;
+    filledFieldsCount += 6;
 
     routeType =
       !DOMESTIC_AIRPORT_CODES.has(orig) || !DOMESTIC_AIRPORT_CODES.has(dest)
@@ -175,22 +420,79 @@ export function parseSmartTextOffline(
         : 'domestic';
   }
 
-  // 5. Times & Duration
-  const times = raw.match(/\b([01]?\d|2[0-3]):[0-5]\d\b/g);
-  if (times && times.length >= 2) {
-    const dep = times[0].trim().padStart(5, '0');
-    const arr = times[1].trim().padStart(5, '0');
-    flightUpdates.depTime = dep;
-    flightUpdates.arrTime = arr;
+  // Checked baggage: "Hành lý ... 20Kg" (largest kg figure, so a 7kg carry-on never replaces it)
+  if (/h[àa]nh\s*l[ýy]/i.test(raw)) {
+    const kgValues = Array.from(raw.matchAll(/\b(\d{1,2})\s?kg\b/gi)).map((m) => Number(m[1]));
+    if (kgValues.length > 0) {
+      flightUpdates.baggageChecked = `${Math.max(...kgValues)}KG`;
+      filledFieldsCount += 1;
+    }
+  }
+
+  // 5. Times & Duration (prefer explicit paired/labeled flight times over hold-limit timestamps)
+  let depTimeFound: string | undefined;
+  let arrTimeFound: string | undefined;
+
+  const pairedColonTime = raw.match(
+    /\b([01]?\d|2[0-3]):([0-5]\d)\s*(?:-|–|→|->|đến|den)\s*([01]?\d|2[0-3]):([0-5]\d)\b/i,
+  );
+  const labeledDep = raw.match(/(?:giờ\s*đi|gio\s*di|cất\s*cánh|cat\s*canh|khởi\s*hành|khoi\s*hanh|dep)[:\s]*([01]?\d|2[0-3])[:h]([0-5]\d)\b/i);
+  const labeledArr = raw.match(/(?:giờ\s*đến|gio\s*den|hạ\s*cánh|ha\s*canh|arr)[:\s]*([01]?\d|2[0-3])[:h]([0-5]\d)\b/i);
+  const pairedHTime = raw.match(
+    /\b([01]?\d|2[0-3])h([0-5]\d)\s*(?:-|–|→|->|đến|den)\s*([01]?\d|2[0-3])h([0-5]\d)\b/i,
+  );
+  const compactDashTime = raw.match(/\b([01]\d|2[0-3])([0-5]\d)\s*[-–]\s*([01]\d|2[0-3])([0-5]\d)\b/);
+  const gdsSpaceTime = isGds
+    ? raw.match(/(?:HK\d|SS\d|RR\d|\b[A-Z]{6}\b)\s+([01]\d|2[0-3])([0-5]\d)\s+([01]\d|2[0-3])([0-5]\d)\b/i)
+    : null;
+
+  if (pairedColonTime) {
+    depTimeFound = `${pairedColonTime[1].padStart(2, '0')}:${pairedColonTime[2]}`;
+    arrTimeFound = `${pairedColonTime[3].padStart(2, '0')}:${pairedColonTime[4]}`;
+  } else if (labeledDep && labeledArr) {
+    depTimeFound = `${labeledDep[1].padStart(2, '0')}:${labeledDep[2]}`;
+    arrTimeFound = `${labeledArr[1].padStart(2, '0')}:${labeledArr[2]}`;
+  } else if (pairedHTime) {
+    depTimeFound = `${pairedHTime[1].padStart(2, '0')}:${pairedHTime[2]}`;
+    arrTimeFound = `${pairedHTime[3].padStart(2, '0')}:${pairedHTime[4]}`;
+  } else if (compactDashTime) {
+    depTimeFound = `${compactDashTime[1]}:${compactDashTime[2]}`;
+    arrTimeFound = `${compactDashTime[3]}:${compactDashTime[4]}`;
+  } else if (gdsSpaceTime) {
+    depTimeFound = `${gdsSpaceTime[1]}:${gdsSpaceTime[2]}`;
+    arrTimeFound = `${gdsSpaceTime[3]}:${gdsSpaceTime[4]}`;
+  } else {
+    const colonMatches = Array.from(raw.matchAll(/\b([01]?\d|2[0-3]):([0-5]\d)\b/g)).filter((m) => {
+      const idx = m.index ?? 0;
+      const before = raw.slice(Math.max(0, idx - 26), idx).toLowerCase();
+      return !/(?:giữ\s*chỗ|giu\s*cho|hạn|han|time\s*limit|xuất\s*vé|cập\s*nhật)\s*(?:đến|den|trước|truoc|lúc|luc)?[:\s]*$/.test(
+        before,
+      );
+    });
+    if (colonMatches.length >= 2) {
+      depTimeFound = `${colonMatches[0][1].padStart(2, '0')}:${colonMatches[0][2]}`;
+      arrTimeFound = `${colonMatches[1][1].padStart(2, '0')}:${colonMatches[1][2]}`;
+    } else {
+      const hMatches = Array.from(raw.matchAll(/\b([01]?\d|2[0-3])h([0-5]\d)\b/gi));
+      if (hMatches.length >= 2) {
+        depTimeFound = `${hMatches[0][1].padStart(2, '0')}:${hMatches[0][2]}`;
+        arrTimeFound = `${hMatches[1][1].padStart(2, '0')}:${hMatches[1][2]}`;
+      }
+    }
+  }
+
+  if (depTimeFound && arrTimeFound) {
+    flightUpdates.depTime = depTimeFound;
+    flightUpdates.arrTime = arrTimeFound;
     filledFieldsCount += 2;
-    const dur = computeFlightDuration(dep, arr);
+    const dur = computeFlightDuration(depTimeFound, arrTimeFound);
     if (dur) {
       flightUpdates.duration = dur;
       filledFieldsCount += 1;
     }
   }
 
-  // 6. Departure Date (prioritize explicit "ngày ..." over birth dates like 12/05/1988)
+  // 6. Departure Date (supports GDS 25DEC, ignores hold/deadline & birth dates when flight date exists)
   const resolveShortFlightDate = (dayMonthRaw: string): string => {
     const clean = dayMonthRaw.replace(/-/g, '/');
     const [dStr, mStr] = clean.split('/');
@@ -206,26 +508,72 @@ export function parseSmartTextOffline(
     return `Ngày ${String(day).padStart(2, '0')}/${String(month).padStart(2, '0')}/${year}`;
   };
 
-  const explicitDateMatch = raw.match(
-    /(?:ngày|ngay|date|bay)(?!\s*sinh)[:\s]*(\d{1,2}[/-]\d{1,2}(?:[/-]\d{4})?)\b/i,
+  const gdsDateMatch = upper.match(
+    /\b(\d{1,2})(JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)(\d{2,4})?\b/,
   );
-  if (explicitDateMatch) {
-    const token = explicitDateMatch[1].replace(/-/g, '/');
+  const explicitFlightDateMatch = raw.match(
+    /(?:ngày\s*bay|ngay\s*bay|ngày\s*khởi\s*hành|ngay\s*khoi\s*hanh|khởi\s*hành\s*ngày|bay\s*ngày|date)[:\s]*(\d{1,2}[/-]\d{1,2}(?:[/-]\d{4})?)\b/i,
+  );
+  const labeledDayMatches = Array.from(
+    raw.matchAll(/(?:ngày|ngay|bay)(?!\s*sinh)[:\s]*(\d{1,2}[/-]\d{1,2}(?:[/-]\d{4})?)\b/gi),
+  ).filter((m) => {
+    const idx = m.index ?? 0;
+    const prefix = raw.slice(Math.max(0, idx - 32), idx).toLowerCase();
+    return !/(?:giữ\s*chỗ|giu\s*cho|hạn|han|time\s*limit|xuất\s*vé|thanh\s*toán)\s*(?:đến|den|trước|truoc)?[\s\d:h]*$/.test(
+      prefix,
+    );
+  });
+
+  if (gdsDateMatch && isGds) {
+    const day = String(parseInt(gdsDateMatch[1], 10)).padStart(2, '0');
+    const month = String(GDS_MONTH_MAP[gdsDateMatch[2]]).padStart(2, '0');
+    const rawYear = gdsDateMatch[3];
+    if (rawYear) {
+      const fullYear = rawYear.length === 2 ? `20${rawYear}` : rawYear;
+      flightUpdates.date = `Ngày ${day}/${month}/${fullYear}`;
+    } else {
+      flightUpdates.date = resolveShortFlightDate(`${day}/${month}`);
+    }
+    filledFieldsCount += 1;
+  } else if (explicitFlightDateMatch) {
+    const token = explicitFlightDateMatch[1].replace(/-/g, '/');
+    flightUpdates.date = token.split('/').length === 3 ? `Ngày ${token}` : resolveShortFlightDate(token);
+    filledFieldsCount += 1;
+  } else if (labeledDayMatches.length > 0) {
+    const token = labeledDayMatches[0][1].replace(/-/g, '/');
     flightUpdates.date = token.split('/').length === 3 ? `Ngày ${token}` : resolveShortFlightDate(token);
     filledFieldsCount += 1;
   } else {
-    // Fallback: look for any DD/MM/YYYY with a recent/future flight year (>= 2024) not preceded by DOB keywords
+    // Fallback: look for any DD/MM/YYYY with a recent/future flight year (>= 2024) not preceded by DOB/hold keywords
     const allFullDates = Array.from(raw.matchAll(/\b(\d{1,2}[/-]\d{1,2}[/-](\d{4}))\b/g));
     const flightDateCandidate = allFullDates.find((m) => {
       const year = parseInt(m[2], 10);
       if (year < 2024) return false;
       const idx = m.index ?? 0;
-      const prefix = raw.slice(Math.max(0, idx - 18), idx).toLowerCase();
-      return !/(?:ns|sinh|dob|hsd|hết hạn)[:\s#-]*$/.test(prefix);
+      const prefix = raw.slice(Math.max(0, idx - 26), idx).toLowerCase();
+      return !/(?:ns|sinh|dob|hsd|hết hạn|het han|giữ chỗ|giu cho|hạn)[:\s#-\d]*$/.test(prefix);
     });
     if (flightDateCandidate) {
       flightUpdates.date = `Ngày ${flightDateCandidate[1].replace(/-/g, '/')}`;
       filledFieldsCount += 1;
+    } else {
+      // Last resort: a bare DD/MM (e.g. "bay VJ150 15/02") not part of a hold deadline or DOB
+      const shortCandidate = Array.from(
+        raw.matchAll(/(?<![\d/:.-])(\d{1,2})[/-](\d{1,2})(?![\d/:.-]|\d)/g),
+      ).find((m) => {
+        const day = parseInt(m[1], 10);
+        const month = parseInt(m[2], 10);
+        if (day < 1 || day > 31 || month < 1 || month > 12) return false;
+        const idx = m.index ?? 0;
+        const prefix = raw.slice(Math.max(0, idx - 32), idx).toLowerCase();
+        return !/(?:giữ\s*chỗ|giu\s*cho|hạn|han|time\s*limit)\s*(?:đến|den|trước|truoc)?[\s\d:hngàyngay]*$/.test(
+          prefix,
+        );
+      });
+      if (shortCandidate) {
+        flightUpdates.date = resolveShortFlightDate(`${shortCandidate[1]}/${shortCandidate[2]}`);
+        filledFieldsCount += 1;
+      }
     }
   }
 
@@ -242,11 +590,13 @@ export function parseSmartTextOffline(
     filledFieldsCount += 3;
   }
 
-  // 8. Pricing (handles Vietnamese slang: 4tr250, 250k, giảm 250k, giảm 10%)
+  // 8. Pricing (handles Vietnamese slang: 4tr250, "4 triệu 250", 1.850k, giảm 250k, giảm 10%)
+  const MONEY_UNIT_PATTERN =
+    '(?:\\d+(?:[.,]\\d+)?\\s*(?:triệu|trieu|tr)(?:\\s*\\d{1,3})?|\\d{1,3}(?:[.,]\\d{3})+\\s*k|\\d+\\s*k|\\d{1,3}(?:[.,]\\d{3}){1,3})';
   const pricingUpdates: SmartParseNormalizedResult['pricingUpdates'] = {};
   const discountPctMatch = raw.match(/(?:giảm|giam|ưu đãi|uu dai)\s*(\d{1,2}(?:\.\d+)?)\s*%/i);
   const discountAmtMatch = raw.match(
-    /(?:giảm|giam|ưu đãi|uu dai|km)\s*(\d+(?:[.,]\d+)?(?:tr\d*|triệu\d*|trieu\d*|k)|(?:\d{1,3}(?:[.,]\d{3})+))/i,
+    new RegExp(`(?:giảm|giam|ưu đãi|uu dai|km)[:\\s]*(${MONEY_UNIT_PATTERN})`, 'i'),
   );
   if (discountPctMatch) {
     pricingUpdates.discountType = 'percent';
@@ -262,17 +612,25 @@ export function parseSmartTextOffline(
   }
 
   const basePriceExplicit = raw.match(
-    /(?:giá(?:\s*vé)?|gia(?:\s*ve)?|tổng|tong|tiền|tien|vnd|vnđ)[:\s]*(\d+(?:[.,]\d+)?(?:tr\d*|triệu\d*|trieu\d*|k)|(?:\d{1,3}(?:[.,]\d{3}){1,3}))/i,
+    new RegExp(
+      `(?:giá(?:\\s*vé)?|gia(?:\\s*ve)?|tổng(?:\\s*tiền)?|tong(?:\\s*tien)?|tiền(?:\\s*vé)?|tien(?:\\s*ve)?|vnd|vnđ|vé(?:\\s*máy\\s*bay)?)[:\\s]*(${MONEY_UNIT_PATTERN})`,
+      'i',
+    ),
   );
-  const genericPrice = !basePriceExplicit
-    ? raw.match(/(?:^|[\s,|])(\d+(?:[.,]\d+)?(?:tr\d*|triệu\d*|trieu\d*)|\d{1,3}(?:[.,]\d{3}){2,3})(?:\s*(?:VNĐ|VND|Đ))?/i)
-    : null;
+  const genericPriceRegex =
+    /(?:^|[\s,|])(\d+(?:[.,]\d+)?\s*(?:triệu|trieu|tr)(?:\s*\d{1,3})?|\d{1,3}(?:[.,]\d{3})+\s*k|\b\d{3,4}\s*k|\d{1,3}(?:[.,]\d{3}){2,3})(?:\s*(?:VNĐ|VND|Đ))?/gi;
   let priceToken = basePriceExplicit?.[1];
-  if (!priceToken && genericPrice) {
-    const matchIdx = genericPrice.index ?? 0;
-    const beforeToken = raw.slice(Math.max(0, matchIdx - 16), matchIdx).toLowerCase();
-    if (!/(?:giảm|giam|ưu đãi|uu dai|km|phí|phi)[:\s]*$/.test(beforeToken)) {
-      priceToken = genericPrice[1];
+  if (!priceToken) {
+    for (const m of raw.matchAll(genericPriceRegex)) {
+      const matchIdx = m.index ?? 0;
+      const beforeToken = raw.slice(Math.max(0, matchIdx - 20), matchIdx).toLowerCase();
+      if (/(?:giảm|giam|ưu đãi|uu dai|km|phí|phi)[:\s]*$/.test(beforeToken)) {
+        continue;
+      }
+      if (parseVietnameseMoneyToken(m[1]) >= 100_000) {
+        priceToken = m[1];
+        break;
+      }
     }
   }
   if (priceToken) {
@@ -284,7 +642,7 @@ export function parseSmartTextOffline(
   }
 
   const feeMatch = raw.match(
-    /(?:phí(?:\s*dv|\s*dịch vụ|\s*xuất vé)?|phi)[:\s]*(\d+(?:[.,]\d+)?(?:tr\d*|k)|(?:\d{1,3}(?:[.,]\d{3})+))/i,
+    new RegExp(`(?:phí(?:\\s*dv|\\s*dịch vụ|\\s*xuất vé)?|phi)[:\\s]*(${MONEY_UNIT_PATTERN})`, 'i'),
   );
   if (feeMatch) {
     const feeVal = parseVietnameseMoneyToken(feeMatch[1]);
@@ -296,63 +654,228 @@ export function parseSmartTextOffline(
 
   // 9. Passenger count & details
   const paxCountMatch = raw.match(
-    /(?:đặt|dat|mua|sl|số lượng)?\s*(\d+)\s*(?:vé|ve|khách|khach|người|nguoi|pax)(?=$|[\s,.;:!?()/-])/i,
+    /(?:đặt|dat|mua|sl|số lượng)?\s*(?<![\d/.,:-])(\d{1,2})\s*(?:vé|ve|khách|khach|người|nguoi|pax)(?=$|[\s,.;:!?()/-])/i,
   );
   let requestedPassengerCount = paxCountMatch ? Math.min(9, Math.max(1, parseInt(paxCountMatch[1], 10))) : 0;
 
   const passengers: SmartParsedPassenger[] = [];
-  const cccdMatch = raw.match(/(?:cccd|cmnd|căn cước|id)[:\s#-]*(\d{9,12})\b/i);
-  const passportMatch = raw.match(/(?:hộ chiếu|ho chieu|passport|hc)[:\s#-]*([A-Z]\d{6,8})\b/i);
-  const phoneMatch = raw.match(/(?:sđt|sdt|đt|dt|phone|zalo|liên hệ)[:\s#-]*((?:0|\+84)(?:[\s.-]?\d){8,10})(?=$|[\s,.;:!?()])/i)
-    || raw.match(/\b(0[35789](?:[\s.-]?\d){8})\b/);
-  const dobMatch = raw.match(/(?:ns|sinh|ngày sinh|dob)[:\s#-]*(\d{1,2}[/-]\d{1,2}[/-]\d{4})\b/i);
-  const ticketMatch = raw.match(/\b(\d{13})\b/);
 
-  // Try to detect passenger name after "khách" / "hành khách" / "MR" / "MS" / "MRS" or uppercase 2-4 words
-  const nameAfterKeyword = raw.match(
-    /(?:hành khách|hanh khach|khách|khach|tên|ten|mr\.?|mrs\.?|ms\.?)[:\s]+([A-ZÀ-Ỹ][a-zà-ỹA-ZÀ-Ỹ]+(?:\s+[A-ZÀ-Ỹa-zà-ỹ]+){1,4})/i,
+  // Vietnamese CCCD QR payload: "<12 digits>|<old CMND>|<FULL NAME>|<DDMMYYYY>|<Nam/Nữ>|..."
+  const cccdQrMatch = raw.match(
+    /\b(\d{12})\|[^|\n]*\|([^|\n]+)\|(\d{2})(\d{2})(\d{4})\|(Nam|Nữ|Nu)\|/i,
   );
-  const uppercaseNameMatch = !nameAfterKeyword
-    ? raw.match(/\b([A-Z]{2,}(?:\s+[A-Z]{2,}){1,4})\b/)
-    : null;
 
-  let extractedName = '';
-  if (nameAfterKeyword) {
-    // Stop before numbers or Vietnamese field keywords like CCCD, SĐT, ngày sinh, giá
-    const rawSegment = nameAfterKeyword[1].split(
-      /(?:^|\s)(?:cccd|cmnd|sdt|sđt|điện thoại|dien thoai|zalo|hc|passport|hộ chiếu|ho chieu|ns|ngày sinh|ngay sinh|sinh|dob|giá|gia|giảm|giam|\d)/i,
-    )[0];
-    extractedName = toUnsignedUpperName(rawSegment);
-  } else if (uppercaseNameMatch) {
-    const candidate = uppercaseNameMatch[1];
-    if (!/\b(PNR|VND|VNĐ|HAN|SGN|DAD|LPQ|ECO|FLEX|LITE|DELUXE)\b/.test(candidate)) {
-      extractedName = candidate;
-    }
-  }
+  const cccdMatches = Array.from(raw.matchAll(/(?:cccd|cmnd|căn cước|id)[:\s#-]*(\d{9,12})\b/gi)).map((m) => m[1]);
+  const passportMatches = Array.from(
+    raw.matchAll(/(?:hộ chiếu|ho chieu|passport|hc)[:\s#-]*([A-Z]\d{6,8})\b/gi),
+  ).map((m) => m[1].toUpperCase());
+  const phoneMatches = Array.from(
+    raw.matchAll(
+      /(?:(?:sđt|sdt|đt|dt|phone|zalo|liên hệ)[:\s#-]*)?((?:\+84[\s.-]?|0)[35789](?:[\s.-]?\d){8})(?=$|[\s,.;:!?()/\n])/gi,
+    ),
+  ).map((m) => m[1]);
+  const dobMatches = Array.from(raw.matchAll(/(?:ns|sinh|ngày sinh|dob)[:\s#-]*(\d{1,2}[/-]\d{1,2}[/-]\d{4})\b/gi)).map(
+    (m) => m[1].replace(/-/g, '/'),
+  );
+  const ticketMatches = Array.from(raw.matchAll(/\b(\d{13})\b/g)).map((m) => m[1]);
+  const passportExpiryMatch = raw.match(
+    /(?:hết hạn|het han|hsd|exp(?:ire|iry)?)[:\s#-]*(\d{1,2}[/-]\d{1,2}[/-]\d{4})\b/i,
+  );
 
-  // Fallback DOB: any full date that is clearly a birth year (1930-2022) and differs from flight date
-  let dob = dobMatch?.[1]?.replace(/-/g, '/');
-  if (!dob) {
-    const allDates = raw.match(/\b\d{1,2}[/-]\d{1,2}[/-](19\d{2}|20[01]\d|202[0-2])\b/g);
-    if (allDates && allDates.length > 0) {
-      dob = allDates[0].replace(/-/g, '/');
-    }
-  }
+  // 9a. GDS slash-format passenger lines ("1.1NGUYEN/VAN AN MR", "2.TRAN/THI BICH MS")
+  const gdsPassengerMatches = Array.from(
+    raw.matchAll(
+      /(?:^|\n|\s)(?:\d+\.(?:\d+)?\s*)?([A-Z]{2,}(?:\s+[A-Z]{2,})*\/[A-Z]{2,}(?:\s+[A-Z]{2,})*(?:\s+(?:MR|MRS|MS|MISS|MSTR))?)(?=$|[\s\n,;])/g,
+    ),
+  );
 
-  if (extractedName || cccdMatch || passportMatch || phoneMatch || dob || ticketMatch) {
+  if (cccdQrMatch) {
+    const cleanName = stripNameFillers(toUnsignedUpperName(cccdQrMatch[2]));
+    const qrGender =
+      cccdQrMatch[6].toLowerCase().startsWith('nữ') || cccdQrMatch[6].toLowerCase() === 'nu'
+        ? 'Nữ'
+        : 'Nam';
     passengers.push({
-      name: extractedName || undefined,
-      gender: inferGenderFromNameOrText(extractedName, nameAfterKeyword?.[0]),
-      idNumber: cccdMatch?.[1],
-      passportNumber: passportMatch?.[1]?.toUpperCase(),
-      dob,
-      phone: phoneMatch?.[1],
-      ticketNumber: ticketMatch?.[1],
+      name: cleanName,
+      gender: qrGender,
+      idNumber: cccdQrMatch[1],
+      dob: `${cccdQrMatch[3]}/${cccdQrMatch[4]}/${cccdQrMatch[5]}`,
+      phone: phoneMatches[0],
+      ticketNumber: ticketMatches[0],
     });
-    filledFieldsCount += 1;
-    if (passportMatch && !routeType) {
-      routeType = 'international';
+    filledFieldsCount += 3;
+  } else if (gdsPassengerMatches.length > 0 && isGds) {
+    gdsPassengerMatches.forEach((m, idx) => {
+      const token = m[1].trim().toUpperCase();
+      const [surnamePart, givenRaw] = token.split('/');
+      const titleMatch = givenRaw.match(/\b(MR|MRS|MS|MISS|MSTR)\b$/);
+      const givenClean = givenRaw.replace(/\b(MR|MRS|MS|MISS|MSTR)\b$/, '').trim();
+      const fullName = `${surnamePart.trim()} ${givenClean}`.replace(/\s+/g, ' ').trim();
+      if (fullName.split(' ').length >= 2) {
+        passengers.push({
+          name: fullName,
+          gender: inferGenderFromNameOrText(fullName, titleMatch?.[1]),
+          idNumber: cccdMatches[idx],
+          passportNumber: passportMatches[idx],
+          passportExpiry: idx === 0 ? passportExpiryMatch?.[1]?.replace(/-/g, '/') : undefined,
+          dob: dobMatches[idx],
+          phone: phoneMatches[idx],
+          ticketNumber: ticketMatches[idx],
+        });
+        filledFieldsCount += 1;
+      }
+    });
+  }
+
+  if (passengers.length === 0) {
+    const BOOKING_VERB_PREFIX =
+      /^(?:đặt|dat|mua|cần|can|hỏi|hoi|lấy|lay|bay|đi|di|báo|bao|xem|check|giữ|giu|huỷ|huy|đổi|doi|\d)\b/i;
+
+    const nameAfterKeyword = raw.match(
+      /(?:^|[\s,;|(\[])(?:hành khách|hanh khach|khách hàng|khach hang|khách|khach|họ tên|ho ten|tên|ten|mr\.?|mrs\.?|ms\.?)(?:[:\s]+|(?<=\.)(?=[A-ZÀ-Ỹ]))([A-ZÀ-Ỹ][a-zà-ỹA-ZÀ-Ỹ]+(?:[\s,;&+]+[A-ZÀ-Ỹa-zà-ỹ]+){1,9})/i,
+    );
+
+    let nameList: string[] = [];
+    let extractedName = '';
+    let genderHint = '';
+
+    if (nameAfterKeyword && !BOOKING_VERB_PREFIX.test(nameAfterKeyword[1].trim())) {
+      // A trailing 3-letter token followed by "-XXX" is the origin airport of the route, not part of the name
+      const afterName = raw.slice((nameAfterKeyword.index ?? 0) + nameAfterKeyword[0].length);
+      const nameCapture = /^\s*[-–→>]+\s*[A-Za-z]{3}\b/.test(afterName)
+        ? nameAfterKeyword[1].replace(/\s+[A-Za-z]{3}$/, '')
+        : nameAfterKeyword[1];
+      // Stop before numbers or Vietnamese field keywords like CCCD, SĐT, ngày sinh, giá, PNR
+      const rawSegment = nameCapture.split(
+        /(?:^|\s)(?:cccd|cmnd|sdt|sđt|điện thoại|dien thoai|zalo|hc|passport|hộ chiếu|ho chieu|ns|ngày sinh|ngay sinh|sinh|dob|giá|gia|giảm|giam|ưu đãi|uu dai|phí|phi|pnr|mã đặt chỗ|ma dat cho|booking|đi|di|bay|từ|tu|về|ve|vé|ngày|ngay|đến|den|đặt|dat|\d)(?=$|[\s:/.-])/i,
+      )[0];
+      // "A và B", "A, B", "A & B" → several passengers
+      nameList = rawSegment
+        .split(/\s+(?:và|va|and)\s+|\s*[,;&+]\s*/i)
+        .map((part) => stripNameFillers(toUnsignedUpperName(part)))
+        .filter((part) => part.split(' ').length >= 2 && part.split(' ').length <= 5);
+      extractedName = nameList[0] || '';
+      genderHint = nameAfterKeyword[0];
     }
+
+    // Zalo messages usually write the name in normal case after an honorific: "Chị Hồ Thị Hoè ơi,
+    // vé VJ622...". No `i` flag on purpose so \p{Lu} preserves case distinction ("Hoè ơi" -> "HOE").
+    if (!extractedName) {
+      const HONORIFIC =
+        '(?:Anh|ANH|anh|Chị|CHỊ|chị|Chi|chi|Ông|ÔNG|ông|Ong|ong|Bà|BÀ|bà|Em|EM|em|Cô|CÔ|cô|Co|co|Bác|BÁC|bác|Bac|bac|Quý khách|QUÝ KHÁCH|quý khách|Quy khach|quy khach)';
+      const NAME_WORDS = '(\\p{Lu}\\p{Ll}*(?:\\s+\\p{Lu}\\p{Ll}*){1,4})';
+      const proseNameMatch =
+        raw.match(
+          new RegExp(
+            `(?:^|[\\s,;.])${HONORIFIC}\\s+${NAME_WORDS}(?=\\s+(?:ơi|oi|à|nhé|nhe|ạ|a)(?=$|[\\s,.;:!?])|$|[\\s,.;:!?])`,
+            'u',
+          ),
+        ) || raw.match(new RegExp(`(?:^|[\\s,;.])${HONORIFIC}\\s+${NAME_WORDS}`, 'u'));
+      if (proseNameMatch) {
+        const cleanedProse = stripNameFillers(toUnsignedUpperName(proseNameMatch[1]));
+        if (cleanedProse.split(' ').length >= 2) {
+          extractedName = cleanedProse;
+          genderHint = proseNameMatch[0];
+        }
+      }
+    }
+
+    // Fallback uppercase name scan (truncate before airlines, fare classes, airports, and doc keywords)
+    if (!extractedName) {
+      for (const m of raw.matchAll(/\b([A-Z]{2,}(?:\s+[A-Z]{2,}){1,5})\b/g)) {
+        const tokens = m[1].split(/\s+/);
+        const stopIdx = tokens.findIndex(
+          (tok) => NON_NAME_UPPER_WORDS.has(tok) || KNOWN_AIRPORT_CODES.has(tok),
+        );
+        const usableTokens = stopIdx === -1 ? tokens : tokens.slice(0, stopIdx);
+        if (usableTokens.length >= 2 && usableTokens.length <= 5) {
+          extractedName = usableTokens.join(' ');
+          break;
+        }
+      }
+    }
+
+    // Last resort: the message opens with the name itself ("Hồ Văn Nam bay VJ150...").
+    if (!extractedName) {
+      const leadingNameMatch = raw.match(/^\s*(\p{Lu}\p{Ll}*(?:\s+\p{Lu}\p{Ll}*){1,4})(?=\s|,|$)/u);
+      if (leadingNameMatch) {
+        const candidate = stripNameFillers(toUnsignedUpperName(leadingNameMatch[1]));
+        if (!/\b(VE|VND|PNR|MAY|BAY|HANG|KHACH|VETJET|VIETJET|VIETNAM|AIRLINES|AIRWAYS|BAMBOO|PACIFIC)\b/.test(candidate)) {
+          extractedName = candidate;
+        }
+      }
+    }
+
+    // Fallback DOB: any full date that is clearly a birth year (1930-2022) and differs from flight date
+    let fallbackDob = dobMatches[0];
+    if (!fallbackDob) {
+      const allDates = raw.match(/\b\d{1,2}[/-]\d{1,2}[/-](19\d{2}|20[01]\d|202[0-2])\b/g);
+      if (allDates && allDates.length > 0) {
+        fallbackDob = allDates[0].replace(/-/g, '/');
+      }
+    }
+
+    if (
+      extractedName ||
+      cccdMatches.length > 0 ||
+      passportMatches.length > 0 ||
+      phoneMatches.length > 0 ||
+      fallbackDob ||
+      ticketMatches.length > 0
+    ) {
+      passengers.push({
+        name: extractedName || undefined,
+        gender: inferGenderFromNameOrText(extractedName, genderHint),
+        idNumber: cccdMatches[0],
+        passportNumber: passportMatches[0],
+        passportExpiry: passportExpiryMatch?.[1]?.replace(/-/g, '/'),
+        dob: fallbackDob,
+        phone: phoneMatches[0],
+        ticketNumber: ticketMatches[0],
+      });
+      filledFieldsCount += 1;
+
+      // Extra names listed in the same message ("A và B") or per-passenger lines with their own ID/phone
+      const extraSegmentNames: string[] = [...nameList.slice(1)];
+      if (extraSegmentNames.length === 0) {
+        const extraPaxRegex =
+          /(?:(?:^|\s)(?:và|va|&)\s+|(?:^|\n)\s*(?:\d+[.)]\s*|(?:hành\s*)?khách\s*\d+\s*[:.-]\s*))([A-ZÀ-Ỹ][A-Za-zÀ-Ỹà-ỹ]{1,15}(?:\s+[A-ZÀ-Ỹ][A-Za-zÀ-Ỹà-ỹ]{1,15}){1,4}?)(?=\s+(?:cccd|cmnd|sdt|sđt|đt|phone|hc|passport|hộ chiếu|ho chieu|ns|sinh|dob|vé|\d{6,})|$|[,\n;])/gi;
+        for (const extraMatch of raw.matchAll(extraPaxRegex)) {
+          const rawTokens = stripNameFillers(toUnsignedUpperName(extraMatch[1])).split(' ');
+          const stopIdx = rawTokens.findIndex(
+            (tok) => NON_NAME_UPPER_WORDS.has(tok) || KNOWN_AIRPORT_CODES.has(tok),
+          );
+          const candTokens = stopIdx === -1 ? rawTokens : rawTokens.slice(0, stopIdx);
+          const cand = candTokens.join(' ');
+          if (
+            candTokens.length >= 2 &&
+            candTokens.length <= 5 &&
+            cand !== extractedName &&
+            !extraSegmentNames.includes(cand)
+          ) {
+            extraSegmentNames.push(cand);
+          }
+        }
+      }
+
+      extraSegmentNames.forEach((extraName, offset) => {
+        const idx = offset + 1;
+        passengers.push({
+          name: extraName,
+          gender: inferGenderFromNameOrText(extraName),
+          idNumber: cccdMatches[idx],
+          passportNumber: passportMatches[idx],
+          dob: dobMatches[idx],
+          phone: phoneMatches[idx],
+          ticketNumber: ticketMatches[idx],
+        });
+        filledFieldsCount += 1;
+      });
+    }
+  }
+
+  if (passengers.some((p) => p.passportNumber) && !routeType) {
+    routeType = 'international';
   }
 
   if (requestedPassengerCount === 0 && passengers.length > 0) {
@@ -361,7 +884,14 @@ export function parseSmartTextOffline(
 
   return {
     source: 'regex',
-    documentKind: cccdMatch && !flightUpdates.flightNo ? 'cccd' : passportMatch && !flightUpdates.flightNo ? 'passport' : 'chat',
+    documentKind:
+      (cccdQrMatch || cccdMatches.length > 0) && !flightUpdates.flightNo
+        ? 'cccd'
+        : passportMatches.length > 0 && !flightUpdates.flightNo
+          ? 'passport'
+          : isGds
+            ? 'gds'
+            : 'chat',
     airline,
     routeType,
     fareIdx,
@@ -561,7 +1091,7 @@ function normalizeGeminiPayload(
 
   const passengers: SmartParsedPassenger[] = (raw.passengers || [])
     .map((p) => {
-      const cleanName = p.name?.trim() ? toUnsignedUpperName(p.name) : undefined;
+      const cleanName = p.name?.trim() ? stripNameFillers(toUnsignedUpperName(p.name)) : undefined;
       const item: SmartParsedPassenger = {
         name: cleanName,
         gender: cleanName || p.gender ? inferGenderFromNameOrText(cleanName || '', p.gender) : undefined,
@@ -646,6 +1176,7 @@ export interface SmartParseInput {
   image?: {
     mimeType: string;
     data: string;
+    qrText?: string;
   } | null;
   fallbackAirline: AirlineCode;
 }
@@ -655,6 +1186,8 @@ export async function runSmartQuickFillParse(
 ): Promise<SmartParseNormalizedResult> {
   const trimmedText = input.text.trim();
   const hasImage = Boolean(input.image?.data && input.image?.mimeType);
+  const imageQrText = input.image?.qrText?.trim() || '';
+  let aiFailureReason = '';
 
   try {
     const response = await fetch('/api/smart-parse', {
@@ -662,7 +1195,9 @@ export async function runSmartQuickFillParse(
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         text: trimmedText,
-        image: hasImage ? input.image : undefined,
+        image: hasImage
+          ? { mimeType: input.image!.mimeType, data: input.image!.data }
+          : undefined,
         fallbackAirline: input.fallbackAirline,
       }),
     });
@@ -672,22 +1207,35 @@ export async function runSmartQuickFillParse(
       if (payload?.data) {
         return normalizeGeminiPayload(payload.data, input.fallbackAirline);
       }
+      aiFailureReason = 'Dịch vụ AI không trả về dữ liệu hợp lệ.';
     } else {
       const errBody = (await response.json().catch(() => ({}))) as { error?: string; code?: string };
-      if (hasImage && !trimmedText) {
-        throw new Error(
-          errBody.error || 'Không thể đọc thông tin từ ảnh lúc này. Vui lòng thử lại.',
-        );
+      aiFailureReason =
+        errBody.error || `Máy chủ AI phản hồi lỗi (${response.status}).`;
+      if (hasImage && !trimmedText && !imageQrText) {
+        throw new Error(aiFailureReason);
       }
     }
   } catch (err) {
-    if (hasImage && !trimmedText) {
-      throw err instanceof Error
-        ? err
-        : new Error('Không thể đọc ảnh khi mất kết nối máy chủ AI.');
+    const msg =
+      err instanceof Error
+        ? err.message
+        : 'Không thể đọc ảnh khi mất kết nối máy chủ AI.';
+    aiFailureReason = aiFailureReason || msg;
+    if (hasImage && !trimmedText && !imageQrText) {
+      throw new Error(aiFailureReason);
     }
   }
 
-  // Offline / fallback smart regex parser for text
-  return parseSmartTextOffline(trimmedText, input.fallbackAirline);
+  // Offline / fallback smart regex parser for text (or QR code decoded locally from image)
+  const fallbackSourceText = [trimmedText, imageQrText].filter(Boolean).join('\n');
+  const offlineResult = parseSmartTextOffline(fallbackSourceText, input.fallbackAirline);
+  if (hasImage) {
+    if (!trimmedText && imageQrText) {
+      offlineResult.warning = `AI đang ngoại tuyến (${aiFailureReason || 'không thể kết nối'}), đã đọc dữ liệu trực tiếp từ mã QR trên ảnh.`;
+    } else {
+      offlineResult.warning = `Không đọc được ảnh qua AI (${aiFailureReason || 'mất kết nối máy chủ AI'}), hệ thống đã bóc tách tạm từ phần chữ.`;
+    }
+  }
+  return offlineResult;
 }

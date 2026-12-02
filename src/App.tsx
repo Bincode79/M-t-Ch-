@@ -1,40 +1,63 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import html2canvas from 'html2canvas';
+import { BANK_SUGGESTIONS, buildVietQrPayload } from './utils/vietqr';
 import {
   BookmarkPlus,
   BookUser,
   Building2,
-  Check,
   Copy,
   Download,
+  Eye,
+  EyeOff,
   FileText,
   Link2,
-  Mail,
+  Loader2,
   Plus,
   QrCode,
+  ChevronUp,
+  ChevronDown,
   Redo2,
   RotateCcw,
   Share2,
   Shield,
   Trash2,
   Undo2,
+  Upload,
   UserCheck,
 } from 'lucide-react';
 import { AddOnServicesPanel } from './components/AddOnServicesPanel';
 import { AddressBookModal } from './components/AddressBookModal';
 import { AgencyModal } from './components/AgencyModal';
-import { AirlineLogoMini } from './components/AirlineLogos';
+import { AirlineLogoMini, AirlineTailFin } from './components/AirlineLogos';
 import { BaggageAllowanceStrip } from './components/BaggageAllowanceStrip';
 import { PastedImageAsset, SmartQuickFillPanel } from './components/SmartQuickFillPanel';
 import { TicketPreviewCard } from './components/TicketPreviewCard';
+import { AccChevron, accHeadClick } from './components/Accordion';
 import { useFlightHistory } from './hooks/useFlightHistory';
 import { buildCustomerEmailContent } from './utils/emailFormatter';
-import { exportTicketToPdf } from './utils/pdfExport';
 import { runSmartQuickFillParse } from './utils/smartParser';
+import { computeFinalPrice, computePriceBreakdown, resolvePayment } from './utils/payment';
+import {
+  clearVnpayReturnParams,
+  describeVnpayResult,
+  extractVnpayReturnParams,
+  isVnpaySuccess,
+  loadVnpayResults,
+  saveVnpayResult,
+  verifyVnpayReturnWithServer,
+  type VnpayReturnResult,
+} from './utils/vnpayReturn';
+import { applyVnpayResult, saveVnpayDraft, takeVnpayDraft } from './utils/vnpayDraft';
+import {
+  EMPTY_AGENCY_CONFIG,
+  isAgencyConfigured,
+  loadAgencyState,
+  persistAgencyState,
+} from './utils/agencyProfiles';
 import {
   AIRLINE_ORDER,
   AIRLINES,
   AIRPORT_DICTIONARY,
+  DOMESTIC_AIRPORT_CODES,
   buildAirlineVerifyUrl,
   INITIAL_FLIGHT_INFO,
   INITIAL_PASSENGERS,
@@ -44,12 +67,16 @@ import {
 } from './data/airlines';
 import {
   AgencyConfig,
+  AgencyProfile,
   AirlineCode,
   AppMode,
   DiscountType,
   FlightInfo,
   Passenger,
   PassengerPrivacyConfig,
+  TicketVisibility,
+  DEFAULT_TICKET_VISIBILITY,
+  PaymentInfo,
   PricingInfo,
   RouteType,
   SavedBooking,
@@ -67,36 +94,60 @@ import {
   generateTicketNumbers,
   normalizeTicketNumber,
   parseCurrency,
+  parsePercentValue,
   sanitizePercentInput,
 } from './utils/formatters';
 
-const MODE_TABS: { id: AppMode; label: string }[] = [
-  { id: 'quote', label: '1. Báo giá chặng bay' },
-  { id: 'confirm', label: '2. Xác nhận đặt vé' },
-  { id: 'pnr', label: '3. Tạo mã đặt chỗ' },
-  { id: 'eticket', label: '4. Xuất vé điện tử' },
+type TabGroupId = 'quote' | 'booking' | 'ticket' | 'invoice';
+
+interface ModeTabGroup {
+  id: TabGroupId;
+  label: string;
+  defaultMode: AppMode;
+  modes: { id: AppMode; label: string }[];
+}
+
+const MODE_TABS: ModeTabGroup[] = [
+  {
+    id: 'quote',
+    label: '1. Báo giá',
+    defaultMode: 'quote',
+    modes: [{ id: 'quote', label: 'Phiếu báo giá chặng bay' }],
+  },
+  {
+    id: 'booking',
+    label: '2. Đặt chỗ & Xác nhận',
+    defaultMode: 'confirm',
+    modes: [
+      { id: 'confirm', label: 'Xác nhận đặt vé' },
+      { id: 'pnr', label: 'Mã đặt chỗ (PNR)' },
+    ],
+  },
+  {
+    id: 'ticket',
+    label: '3. Vé điện tử & Thẻ lên bay',
+    defaultMode: 'eticket',
+    modes: [
+      { id: 'eticket', label: 'Vé điện tử (E-Ticket)' },
+      { id: 'boarding', label: 'Thẻ lên máy bay' },
+    ],
+  },
+  {
+    id: 'invoice',
+    label: '4. Hóa đơn thanh toán',
+    defaultMode: 'invoice',
+    modes: [{ id: 'invoice', label: 'Hóa đơn thanh toán' }],
+  },
 ];
 
-function loadInitialAgency(): AgencyConfig {
-  try {
-    return {
-      name: localStorage.getItem('agentdesk_agency_name') || 'Phòng Vé Hàng Không SkyLine',
-      phone: localStorage.getItem('agentdesk_agency_phone') || '0909 888 999',
-      bankName: localStorage.getItem('agentdesk_agency_bank_name') || 'Vietcombank - CN TP.HCM',
-      bankAccountNumber: localStorage.getItem('agentdesk_agency_bank_account') || '0071 0012 34567',
-      bankAccountHolder:
-        localStorage.getItem('agentdesk_agency_bank_holder') || 'PHONG VE HANG KHONG SKYLINE',
-    };
-  } catch {
-    return {
-      name: 'Phòng Vé Hàng Không SkyLine',
-      phone: '0909 888 999',
-      bankName: 'Vietcombank - CN TP.HCM',
-      bankAccountNumber: '0071 0012 34567',
-      bankAccountHolder: 'PHONG VE HANG KHONG SKYLINE',
-    };
-  }
-}
+const MODE_TO_TAB_GROUP: Record<AppMode, TabGroupId> = {
+  quote: 'quote',
+  confirm: 'booking',
+  pnr: 'booking',
+  eticket: 'ticket',
+  boarding: 'ticket',
+  invoice: 'invoice',
+};
 
 function loadInitialSavedBookings(): SavedBooking[] {
   try {
@@ -109,9 +160,13 @@ function loadInitialSavedBookings(): SavedBooking[] {
 
 export default function App() {
   const [mode, setMode] = useState<AppMode>('quote');
-  const [airlineCode, setAirlineCode] = useState<AirlineCode>('VNA');
+  const lastModeByGroupRef = useRef<Record<TabGroupId, AppMode>>({
+    quote: 'quote',
+    booking: 'confirm',
+    ticket: 'eticket',
+    invoice: 'invoice',
+  });
   const [routeType, setRouteType] = useState<RouteType>('domestic');
-  const [selectedFareIdx, setSelectedFareIdx] = useState<number>(1);
   const {
     flight,
     updateFlight: setFlight,
@@ -123,6 +178,53 @@ export default function App() {
     redoCount: flightRedoCount,
     maxHistory: flightMaxHistory,
   } = useFlightHistory(INITIAL_FLIGHT_INFO);
+  const [airlineCode, setAirlineCode] = useState<AirlineCode>('VNA');
+  const [selectedFareIdx, setSelectedFareIdx] = useState<number>(1);
+  const airline = AIRLINES[airlineCode];
+
+  const handleSelectAirline = useCallback(
+    (code: AirlineCode, applyDefaults: boolean) => {
+      const prevVerifyPrefix = AIRLINES[airlineCode].verifyUrl;
+      const cfg = AIRLINES[code];
+      setAirlineCode(code);
+
+      setPassengers((prev) =>
+        prev.map((p, idx) => ({
+          ...p,
+          ticketNumber: normalizeTicketNumber(p.ticketNumber, cfg.ticketPrefix, idx),
+        })),
+      );
+
+      setFlight((prev) => {
+        const shouldSyncVerifyUrl =
+          Boolean(prev.qrCustomData) && prev.qrCustomData.startsWith(prevVerifyPrefix);
+        const nextQr = shouldSyncVerifyUrl
+          ? buildAirlineVerifyUrl(code, prev.pnr)
+          : prev.qrCustomData;
+
+        if (!applyDefaults) {
+          return nextQr === prev.qrCustomData ? prev : { ...prev, qrCustomData: nextQr };
+        }
+
+        const defaultFareIdx = code === 'VNA' ? 1 : 0;
+        const preset = cfg.fareClasses[defaultFareIdx];
+        setSelectedFareIdx(defaultFareIdx);
+
+        const numMatch = prev.flightNo.trim().toUpperCase().match(/^(?:VN|VJ|QH|VU|BL)(\d+)$/);
+        return {
+          ...prev,
+          flightNo: numMatch ? `${cfg.iata}${numMatch[1]}` : cfg.defaultFlight,
+          aircraft: cfg.fleet[0],
+          cabin: preset ? preset.cabin : prev.cabin,
+          baggageChecked: preset ? preset.checked : prev.baggageChecked,
+          baggageCarry: preset ? preset.carry : prev.baggageCarry,
+          qrCustomData: nextQr,
+        };
+      });
+    },
+    [airlineCode, setFlight],
+  );
+
   const [passengers, setPassengers] = useState<Passenger[]>(INITIAL_PASSENGERS);
   const [passengerPrivacy, setPassengerPrivacy] = useState<PassengerPrivacyConfig>({
     showIdNumber: true,
@@ -130,6 +232,9 @@ export default function App() {
     maskSensitive: false,
   });
   const [pricing, setPricing] = useState<PricingInfo>(INITIAL_PRICING);
+  const [payment, setPayment] = useState<PaymentInfo>({ status: 'auto', method: 'VNPay', paidAmount: '' });
+  const [vnpayLoading, setVnpayLoading] = useState(false);
+  const [ticketVisibility, setTicketVisibility] = useState<TicketVisibility>(DEFAULT_TICKET_VISIBILITY);
   const [rawPaste, setRawPaste] = useState<string>('');
   const [pastedImage, setPastedImage] = useState<PastedImageAsset | null>(null);
   const [isAnalyzingQuickFill, setIsAnalyzingQuickFill] = useState<boolean>(false);
@@ -145,22 +250,179 @@ export default function App() {
   const [savedContacts, setSavedContacts] = useState<SavedContact[]>(loadSavedContacts);
   const [addressBookOpen, setAddressBookOpen] = useState<boolean>(false);
   const [addressBookTargetIdx, setAddressBookTargetIdx] = useState<number | null>(null);
-  const [agency, setAgency] = useState<AgencyConfig>(loadInitialAgency);
+  const initialAgencyState = useRef(loadAgencyState());
+  const [agencyProfiles, setAgencyProfiles] = useState<AgencyProfile[]>(
+    initialAgencyState.current.profiles,
+  );
+  const [activeAgencyId, setActiveAgencyId] = useState<string | null>(
+    initialAgencyState.current.activeId,
+  );
+  const [agency, setAgency] = useState<AgencyConfig>(() => {
+    const { profiles, activeId } = initialAgencyState.current;
+    return profiles.find((p) => p.id === activeId)?.config ?? EMPTY_AGENCY_CONFIG;
+  });
   const [agencyModalOpen, setAgencyModalOpen] = useState<boolean>(false);
   const [mobileView, setMobileView] = useState<'form' | 'preview'>('form');
+  const [seatNumber, setSeatNumber] = useState<string>('');
+  const [boardingGate, setBoardingGate] = useState<string>('');
+  const [boardingTime, setBoardingTime] = useState<string>('');
+  const [boardingGroup, setBoardingGroup] = useState<string>('');
+  const [checkInCounter, setCheckInCounter] = useState<string>('');
   const [isExporting, setIsExporting] = useState<boolean>(false);
-  const [emailCopied, setEmailCopied] = useState<boolean>(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [vnpayResults, setVnpayResults] = useState<VnpayReturnResult[]>(loadVnpayResults);
+
+  // VNPay sends the payer back with signed vnp_* params and a full page load that resets the form.
+  // Verify the params server-side once, reopen the ticket saved for that vnp_TxnRef, apply the
+  // verified result to it, then strip the params so a refresh cannot replay the result.
+  useEffect(() => {
+    const params = extractVnpayReturnParams(window.location.search);
+    if (!params) return;
+    let cancelled = false;
+    void (async () => {
+      const result = await verifyVnpayReturnWithServer(params);
+      if (cancelled) return;
+      setVnpayResults(saveVnpayResult(result));
+      const draft = result.txnRef ? takeVnpayDraft(result.txnRef) : null;
+      if (draft) {
+        const nextPayment = applyVnpayResult(draft.payment, computeFinalPrice(draft.pricing), result);
+        setRouteType(draft.routeType);
+        setAirlineCode(draft.airlineCode);
+        setSelectedFareIdx(draft.selectedFareIdx);
+        setFlight(draft.flight);
+        setPassengers(draft.passengers);
+        setPassengerPrivacy(draft.passengerPrivacy);
+        setPricing(draft.pricing);
+        setPayment(nextPayment);
+        setTicketVisibility(draft.ticketVisibility);
+        setSeatNumber(draft.boardingPass.seatNumber);
+        setBoardingGate(draft.boardingPass.boardingGate);
+        setBoardingTime(draft.boardingPass.boardingTime);
+        setBoardingGroup(draft.boardingPass.boardingGroup);
+        setCheckInCounter(draft.boardingPass.checkInCounter);
+        setMode(draft.mode);
+        lastModeByGroupRef.current[MODE_TO_TAB_GROUP[draft.mode]] = draft.mode;
+      }
+      setToastMessage(
+        draft || !result.valid
+          ? describeVnpayResult(result)
+          : `${describeVnpayResult(result)} Không tìm thấy phiếu của giao dịch này trên máy, mở lại phiếu và đối chiếu mã giao dịch.`,
+      );
+      clearVnpayReturnParams();
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // Runs once on load; setters are stable.
+  }, []);
+
+  // While a VNPay link is open (not yet paid), keep a snapshot of the ticket under its vnp_TxnRef so
+  // the return redirect can reopen it. Edits made after creating the link are kept too.
+  useEffect(() => {
+    const txnRef = payment.gatewayTxnRef;
+    if (!txnRef || !payment.gatewayUrl || payment.gatewayResponseCode === '00') return;
+    saveVnpayDraft(txnRef, {
+      mode,
+      routeType,
+      airlineCode,
+      selectedFareIdx,
+      flight,
+      passengers,
+      passengerPrivacy,
+      pricing,
+      payment,
+      ticketVisibility,
+      boardingPass: { seatNumber, boardingGate, boardingTime, boardingGroup, checkInCounter },
+    });
+  }, [
+    mode,
+    routeType,
+    airlineCode,
+    selectedFareIdx,
+    flight,
+    passengers,
+    passengerPrivacy,
+    pricing,
+    payment,
+    ticketVisibility,
+    seatNumber,
+    boardingGate,
+    boardingTime,
+    boardingGroup,
+    checkInCounter,
+  ]);
 
   const toastTimerRef = useRef<number | null>(null);
-  const emailCopiedTimerRef = useRef<number | null>(null);
   const previewWrapperRef = useRef<HTMLDivElement | null>(null);
   const scaleWrapperRef = useRef<HTMLDivElement | null>(null);
   const captureRef = useRef<HTMLDivElement | null>(null);
+  const importFileRef = useRef<HTMLInputElement | null>(null);
   const [previewScale, setPreviewScale] = useState<number>(1);
   const [scaledHeight, setScaledHeight] = useState<number | undefined>(undefined);
 
-  const airline = AIRLINES[airlineCode];
+  // Trạng thái ẩn/hiển các mục chính trong form
+  const [sectionVisibility, setSectionVisibility] = useState<Record<string, boolean>>({
+    quickFill: true,
+    airline: true,
+    passengers: true,
+    boarding: true,
+    flight: true,
+    pricing: true,
+    addOns: true,
+    pnr: true,
+    booking: true,
+    payment: true,
+  });
+
+  const SECTION_LABELS: Record<string, string> = {
+    quickFill: 'Nhập nhanh',
+    airline: 'Hãng bay',
+    passengers: 'Hành khách',
+    boarding: 'Lên máy bay',
+    flight: 'Chuyến bay',
+    pricing: 'Giá vé',
+    addOns: 'Dịch vụ thêm',
+    pnr: 'Mã PNR',
+    booking: 'Đặt chỗ',
+    payment: 'Thanh toán',
+  };
+
+  const toggleSection = (key: string) => {
+    setSectionVisibility((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
+
+  // Accordion cards: clicking a card's title bar folds/unfolds its body to save space.
+  const [collapsedCards, setCollapsedCards] = useState<Record<string, boolean>>({
+    savedBookings: true,
+    airline: true,
+    pnr: false,
+    booking: true,
+    boarding: true,
+    passengers: false,
+    flight: true,
+    pricing: false,
+    payment: true,
+  });
+  const toggleCard = (key: string) => setCollapsedCards((prev) => ({ ...prev, [key]: !prev[key] }));
+  // Controls inside the title bar (undo/redo, route switch, checkboxes) must not fold the card.
+  const handleAccHeadClick = (e: React.MouseEvent<HTMLElement>, key: string) =>
+    accHeadClick(e, () => toggleCard(key));
+
+  const toggleAllSections = (next: boolean) => {
+    setCollapsedCards((prev) => Object.fromEntries(Object.keys(prev).map((k) => [k, !next])));
+    setSectionVisibility({
+      quickFill: next,
+      airline: next,
+      passengers: next,
+      boarding: next,
+      flight: next,
+      pricing: next,
+      addOns: next,
+      pnr: next,
+      booking: next,
+      payment: next,
+    });
+  };
 
   const showToast = useCallback((msg: string) => {
     setToastMessage(msg);
@@ -171,6 +433,55 @@ export default function App() {
       setToastMessage(null);
     }, 2800);
   }, []);
+
+  const handleCreateVnpayLink = async () => {
+    const total = computeFinalPrice(pricing);
+    const { status, remaining } = resolvePayment(payment, mode, total);
+    if (remaining < 5000) {
+      const enteredPaid = parseCurrency(payment.paidAmount || '');
+      showToast(
+        status === 'paid'
+          ? 'Phiếu đang ở trạng thái "Đã thanh toán", không cần tạo link VNPay'
+          : status === 'partial' && enteredPaid >= total
+            ? `Số tiền đã thanh toán (${formatCurrency(enteredPaid)} đ) không nhỏ hơn tổng hóa đơn (${formatCurrency(total)} đ). Kiểm tra lại số tiền.`
+            : 'Số tiền còn phải thanh toán dưới 5.000 đ, VNPay không nhận giao dịch này',
+      );
+      return;
+    }
+    const pnr = flight.pnr.trim().toUpperCase();
+    const payer = (passengers[0]?.name || '').toUpperCase();
+    setVnpayLoading(true);
+    try {
+      const res = await fetch('/api/vnpay/create-payment-url', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          amount: remaining,
+          txnRef: `${pnr || 'AD'}${Date.now().toString().slice(-8)}`,
+          orderInfo: `Thanh toan ve may bay ${pnr} ${payer}`.trim(),
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        url?: string;
+        txnRef?: string;
+        expiresAt?: string;
+        error?: string;
+      };
+      if (!res.ok || !data.url) throw new Error(data.error || 'Không tạo được link VNPay');
+      setPayment((prev) => ({
+        ...prev,
+        gatewayUrl: data.url,
+        gatewayAmount: remaining,
+        gatewayTxnRef: data.txnRef,
+        gatewayExpires: data.expiresAt,
+      }));
+      showToast('Đã tạo link thanh toán VNPay');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Không tạo được link VNPay');
+    } finally {
+      setVnpayLoading(false);
+    }
+  };
 
   const handleUndoFlight = useCallback(() => {
     if (!canUndoFlight) return;
@@ -216,9 +527,6 @@ export default function App() {
       if (toastTimerRef.current) {
         window.clearTimeout(toastTimerRef.current);
       }
-      if (emailCopiedTimerRef.current) {
-        window.clearTimeout(emailCopiedTimerRef.current);
-      }
     };
   }, []);
 
@@ -232,14 +540,17 @@ export default function App() {
     root.style.setProperty('--brand-border', airline.border);
   }, [airline]);
 
-  // Fit 460px ticket preview cleanly inside its container across desktop, tablet, and mobile
+  // Fit the responsive ticket canvas cleanly inside its container across desktop, tablet, and mobile.
   const updatePreviewScale = useCallback(() => {
     const wrapper = previewWrapperRef.current;
     const card = captureRef.current;
     if (!wrapper || !card) return;
 
-    const availableWidth = wrapper.clientWidth - 20;
-    const cardWidth = 460;
+    // clientWidth includes the wrapper's padding; measure the content box the card actually sits in.
+    const style = window.getComputedStyle(wrapper);
+    const availableWidth =
+      wrapper.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+    const cardWidth = card.offsetWidth;
     if (availableWidth < cardWidth && availableWidth > 180) {
       const nextScale = availableWidth / cardWidth;
       setPreviewScale(nextScale);
@@ -262,6 +573,8 @@ export default function App() {
     passengerPrivacy,
     flight,
     pricing,
+    payment,
+    ticketVisibility,
     airlineCode,
     mobileView,
   ]);
@@ -280,50 +593,6 @@ export default function App() {
       window.removeEventListener('resize', updatePreviewScale);
     };
   }, [updatePreviewScale]);
-
-  // Select airline & synchronize flight defaults, fare class, and e-ticket prefixes
-  const handleSelectAirline = useCallback(
-    (code: AirlineCode, applyDefaults: boolean) => {
-      const prevVerifyPrefix = AIRLINES[airlineCode].verifyUrl;
-      const cfg = AIRLINES[code];
-      setAirlineCode(code);
-
-      setPassengers((prev) =>
-        prev.map((p, idx) => ({
-          ...p,
-          ticketNumber: normalizeTicketNumber(p.ticketNumber, cfg.ticketPrefix, idx),
-        })),
-      );
-
-      setFlight((prev) => {
-        const shouldSyncVerifyUrl =
-          Boolean(prev.qrCustomData) && prev.qrCustomData.startsWith(prevVerifyPrefix);
-        const nextQr = shouldSyncVerifyUrl
-          ? buildAirlineVerifyUrl(code, prev.pnr)
-          : prev.qrCustomData;
-
-        if (!applyDefaults) {
-          return nextQr === prev.qrCustomData ? prev : { ...prev, qrCustomData: nextQr };
-        }
-
-        const defaultFareIdx = code === 'VNA' ? 1 : 0;
-        const preset = cfg.fareClasses[defaultFareIdx];
-        setSelectedFareIdx(defaultFareIdx);
-
-        const numMatch = prev.flightNo.trim().toUpperCase().match(/^(?:VN|VJ|QH|VU|BL)(\d+)$/);
-        return {
-          ...prev,
-          flightNo: numMatch ? `${cfg.iata}${numMatch[1]}` : cfg.defaultFlight,
-          aircraft: cfg.fleet[0],
-          cabin: preset ? preset.cabin : prev.cabin,
-          baggageChecked: preset ? preset.checked : prev.baggageChecked,
-          baggageCarry: preset ? preset.carry : prev.baggageCarry,
-          qrCustomData: nextQr,
-        };
-      });
-    },
-    [airlineCode, setFlight],
-  );
 
   const handleApplyFarePreset = useCallback(
     (idx: number) => {
@@ -344,13 +613,14 @@ export default function App() {
   const handleSwitchMode = useCallback(
     (nextMode: AppMode, overrideAirlineCode?: AirlineCode) => {
       setMode(nextMode);
-      if (nextMode === 'quote') {
+      lastModeByGroupRef.current[MODE_TO_TAB_GROUP[nextMode]] = nextMode;
+      if (nextMode === 'quote' || nextMode === 'invoice') {
         setPricing((prev) => ({ ...prev, showPrice: true }));
       } else {
         setPricing((prev) => ({ ...prev, showPrice: false }));
       }
 
-      if (nextMode === 'eticket') {
+      if (nextMode === 'eticket' || nextMode === 'boarding') {
         const effectiveCode = overrideAirlineCode ?? airlineCode;
         const prefix = AIRLINES[effectiveCode].ticketPrefix;
         setFlight((prev) => ({ ...prev, status: 'Đã xuất vé điện tử' }));
@@ -360,6 +630,12 @@ export default function App() {
             ticketNumber: normalizeTicketNumber(p.ticketNumber, prefix, idx),
           })),
         );
+      }
+
+      if (nextMode === 'boarding') {
+        setCollapsedCards((prev) => ({ ...prev, boarding: false }));
+      } else if (nextMode === 'invoice') {
+        setCollapsedCards((prev) => ({ ...prev, payment: false }));
       }
     },
     [airlineCode, setFlight],
@@ -384,7 +660,7 @@ export default function App() {
         const result = await runSmartQuickFillParse({
           text: textToParse,
           image: imageToParse
-            ? { mimeType: imageToParse.mimeType, data: imageToParse.data }
+            ? { mimeType: imageToParse.mimeType, data: imageToParse.data, qrText: imageToParse.qrText }
             : null,
           fallbackAirline: airlineCode,
         });
@@ -424,6 +700,13 @@ export default function App() {
 
         if (result.routeType) {
           setRouteType(result.routeType);
+        }
+
+        // Prevent stale hold deadline from leaking onto a brand-new PNR
+        const incomingPnr = effectiveFlightUpdates.pnr?.trim().toUpperCase();
+        const previousPnr = flight.pnr.trim().toUpperCase();
+        if (incomingPnr && incomingPnr !== previousPnr && effectiveFlightUpdates.timeLimit === undefined) {
+          effectiveFlightUpdates.timeLimit = '';
         }
 
         const mergedFlight: FlightInfo = {
@@ -520,13 +803,24 @@ export default function App() {
         }
         setPassengers(nextPassengers);
 
-        // Apply pricing updates
+        // Apply pricing updates (reset old booking's fee/promo/discount when a new basePrice arrives)
         const hasPricingUpdate = Object.keys(result.pricingUpdates).length > 0;
-        const nextPricing: PricingInfo = {
-          ...pricing,
-          ...result.pricingUpdates,
-          showPrice: hasPricingUpdate ? true : pricing.showPrice,
-        };
+        const hasNewBasePrice = result.pricingUpdates.basePrice !== undefined;
+        const nextPricing: PricingInfo = hasNewBasePrice
+          ? {
+              ...pricing,
+              basePrice: result.pricingUpdates.basePrice!,
+              serviceFee: result.pricingUpdates.serviceFee ?? '0',
+              promoCode: result.pricingUpdates.promoCode ?? '',
+              discountType: result.pricingUpdates.discountType ?? 'amount',
+              discountVal: result.pricingUpdates.discountVal ?? '0',
+              showPrice: true,
+            }
+          : {
+              ...pricing,
+              ...result.pricingUpdates,
+              showPrice: hasPricingUpdate ? true : pricing.showPrice,
+            };
         if (hasPricingUpdate) {
           setPricing(nextPricing);
         }
@@ -535,31 +829,14 @@ export default function App() {
         const hasBookingOrPaxInfo =
           Boolean(result.flightUpdates.pnr) || result.passengers.length > 0 || result.requestedPassengerCount > 0;
         if (mode === 'quote' && hasBookingOrPaxInfo) {
-          setMode('confirm');
+          handleSwitchMode('confirm', nextAirlineCode);
           if (!hasPricingUpdate) {
             setPricing((prev) => ({ ...prev, showPrice: false }));
           }
         }
 
         // Compute summary for the 2-second check bar & badge
-        const baseVal = parseCurrency(nextPricing.basePrice);
-        const feeVal = parseCurrency(nextPricing.serviceFee);
-        const addOnVal = nextPricing.addOns
-          .filter((a) => a.selected && a.quantity > 0)
-          .reduce((sum, a) => sum + parseCurrency(a.unitPrice) * a.quantity, 0);
-        const subVal = baseVal + feeVal + addOnVal;
-        const discVal =
-          nextPricing.discountType === 'amount'
-            ? parseCurrency(nextPricing.discountVal)
-            : Math.round(
-                subVal *
-                  (Math.min(
-                    100,
-                    parseFloat(String(nextPricing.discountVal).replace(/[^\d.]/g, '')) || 0,
-                  ) /
-                    100),
-              );
-        const finalVal = Math.max(0, subVal - discVal);
+        const finalVal = computeFinalPrice(nextPricing);
         const totalFormatted = `${formatCurrency(finalVal)}đ`;
         const pnrDisplay = mergedFlight.pnr.trim().toUpperCase() || 'CHƯA CÓ';
         const routeDisplay = `${mergedFlight.originCode.toUpperCase()}-${mergedFlight.destCode.toUpperCase()}`;
@@ -580,15 +857,18 @@ export default function App() {
           totalFormatted,
           filledFieldsCount: result.filledFieldsCount,
           noticeText,
+          warning: result.warning,
         });
 
         setParseStatus(
-          result.source === 'gemini'
-            ? `AI Gemini đã bóc tách & điền ${result.filledFieldsCount} trường dữ liệu.`
-            : `Đã bóc tách ngoại tuyến & điền ${result.filledFieldsCount} trường dữ liệu.`,
+          result.warning
+            ? result.warning
+            : result.source === 'gemini'
+              ? `AI Gemini đã bóc tách & điền ${result.filledFieldsCount} trường dữ liệu.`
+              : `Đã bóc tách ngoại tuyến & điền ${result.filledFieldsCount} trường dữ liệu.`,
         );
         setIsDetailedFormOpen(false);
-        showToast(noticeText);
+        showToast(result.warning || noticeText);
       } catch (err) {
         const msg =
           err instanceof Error
@@ -600,7 +880,7 @@ export default function App() {
         setIsAnalyzingQuickFill(false);
       }
     },
-    [airlineCode, flight, mode, passengers, pastedImage, pricing, rawPaste, setFlight, showToast],
+    [airlineCode, flight, handleSwitchMode, mode, passengers, pastedImage, pricing, rawPaste, setFlight, showToast],
   );
 
   const handleImageAssetSelected = useCallback(
@@ -639,6 +919,45 @@ export default function App() {
     showToast(`Đã tạo mã đặt chỗ mới: ${nextCode}`);
   };
 
+  // Validation dữ liệu đặt chỗ trước khi lưu/xuất.
+  // Báo giá (quote) in phiếu trước khi khách chốt: không đòi PNR/CCCD/ngày sinh, và form hành khách
+  // bị ẩn ở chế độ này nên đòi sẽ chặn cứng người dùng. Hóa đơn chỉ cần PNR + tên để đối chiếu.
+  const validateBookingData = (): boolean => {
+    const isQuoteMode = mode === 'quote';
+    const isInvoiceMode = mode === 'invoice';
+    const pnr = flight.pnr.trim().toUpperCase();
+    if (!pnr && !isQuoteMode) {
+      showToast('Vui lòng nhập mã đặt chỗ (PNR) trước khi tiếp tục');
+      return false;
+    }
+    if (isQuoteMode) return true;
+    for (const p of passengers) {
+      if (!p.name.trim()) {
+        showToast(`Vui lòng nhập họ tên hành khách #${passengers.indexOf(p) + 1}`);
+        return false;
+      }
+      if (isInvoiceMode) continue;
+      if (!p.dob.trim()) {
+        showToast(`Vui lòng nhập ngày sinh cho ${p.name}`);
+        return false;
+      }
+      const isIntl = routeType === 'international';
+      if (isIntl && !p.passportNumber.trim()) {
+        showToast(`Vui lòng nhập số hộ chiếu cho ${p.name} (chuyến quốc tế)`);
+        return false;
+      }
+      if (!isIntl && !p.idNumber.trim()) {
+        showToast(`Vui lòng nhập số CCCD cho ${p.name} (chuyến nội địa)`);
+        return false;
+      }
+      if (!p.phone.trim()) {
+        showToast(`Vui lòng nhập số điện thoại cho ${p.name}`);
+        return false;
+      }
+    }
+    return true;
+  };
+
   const handleSaveBookingRecord = () => {
     const pnr = flight.pnr.trim().toUpperCase();
     if (!pnr) {
@@ -674,7 +993,72 @@ export default function App() {
     showToast(`Đã xóa mã đặt chỗ ${pnr} khỏi sổ`);
   };
 
+  // Export/Import danh sách đặt chỗ (JSON backup)
+  const handleExportBookings = () => {
+    if (savedBookings.length === 0) {
+      showToast('Không có mã đặt chỗ nào để xuất');
+      return;
+    }
+    const data = {
+      exportedAt: new Date().toISOString(),
+      agency: agency.name,
+      bookings: savedBookings,
+    };
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.download = `AgentDesk_bookings_${new Date().toISOString().slice(0, 10)}.json`;
+    link.href = url;
+    link.click();
+    URL.revokeObjectURL(url);
+    showToast(`Đã xuất ${savedBookings.length} mã đặt chỗ ra file JSON`);
+  };
+
+  const handleImportBookings = async (file: File) => {
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text);
+      const bookings = parsed.bookings || parsed;
+      if (!Array.isArray(bookings) || bookings.length === 0) {
+        showToast('File không chứa danh sách đặt chỗ hợp lệ');
+        return;
+      }
+      const validBookings = bookings.filter(
+        (b: SavedBooking) =>
+          b &&
+          typeof b.pnr === 'string' &&
+          b.pnr.trim() &&
+          // An unknown carrier code makes AIRLINES[code] undefined and crashes the form on apply.
+          typeof b.airline === 'string' &&
+          AIRLINE_ORDER.includes(b.airline as AirlineCode) &&
+          typeof b.route === 'string' &&
+          b.route.trim(),
+      );
+      if (validBookings.length === 0) {
+        showToast('Không tìm thấy mã đặt chỗ hợp lệ trong file');
+        return;
+      }
+      const merged = [...validBookings, ...savedBookings].filter(
+        (b, idx, self) => idx === self.findIndex((x) => x.pnr === b.pnr),
+      ).slice(0, 15);
+      setSavedBookings(merged);
+      try {
+        localStorage.setItem('agentdesk_bookings', JSON.stringify(merged));
+      } catch {
+        // Ignore storage quota errors
+      }
+      showToast(`Đã nhập ${validBookings.length} mã đặt chỗ từ file`);
+    } catch {
+      showToast('Không thể đọc file JSON, vui lòng kiểm tra lại định dạng');
+    }
+  };
+
   const handleApplySavedBooking = (booking: SavedBooking, targetMode: AppMode) => {
+    // Defensive: old localStorage records or hand-edited backups can carry a carrier code we dropped.
+    if (!AIRLINES[booking.airline]) {
+      showToast(`Hãng ${booking.airline} không còn được hỗ trợ, không thể mở mã đặt chỗ này`);
+      return;
+    }
     handleSelectAirline(booking.airline, false);
     const [orig, dest] = booking.route.split('-').map((s) => s.trim().toUpperCase());
     setFlight((prev) => ({
@@ -867,7 +1251,7 @@ export default function App() {
           discountVal: amountNum > 100 ? '10' : String(amountNum),
         };
       }
-      const pctNum = Math.round(parseFloat(String(prev.discountVal).replace(/[^\d.]/g, '')) || 0);
+      const pctNum = Math.round(parsePercentValue(prev.discountVal));
       return {
         ...prev,
         discountType: nextType,
@@ -967,20 +1351,82 @@ export default function App() {
     showToast(`Đã đồng bộ số lượng dịch vụ theo ${paxCount} hành khách`);
   };
 
-  // Agency config persistence
-  const handleSaveAgency = (next: AgencyConfig) => {
-    setAgency(next);
-    try {
-      localStorage.setItem('agentdesk_agency_name', next.name);
-      localStorage.setItem('agentdesk_agency_phone', next.phone);
-      localStorage.setItem('agentdesk_agency_bank_name', next.bankName);
-      localStorage.setItem('agentdesk_agency_bank_account', next.bankAccountNumber);
-      localStorage.setItem('agentdesk_agency_bank_holder', next.bankAccountHolder);
-    } catch {
-      // Ignore storage errors
+  // Multi-agency profile management
+  const handleSelectAgencyProfile = (profileId: string | null) => {
+    setActiveAgencyId(profileId);
+    if (!profileId) {
+      setAgency(EMPTY_AGENCY_CONFIG);
+      persistAgencyState(agencyProfiles, null);
+      showToast('Đã chuyển sang chế độ phiếu trung lập (không gắn đại lý)');
+      return;
     }
+    const found = agencyProfiles.find((p) => p.id === profileId);
+    if (found) {
+      setAgency(found.config);
+      persistAgencyState(agencyProfiles, profileId);
+      showToast(`Đã chọn đại lý: ${found.config.name}`);
+    }
+  };
+
+  const handleSaveAgencyProfile = (next: AgencyConfig, targetProfileId: string | null) => {
+    const now = Date.now();
+    let nextProfiles: AgencyProfile[];
+    let nextActiveId: string;
+    if (targetProfileId && agencyProfiles.some((p) => p.id === targetProfileId)) {
+      nextActiveId = targetProfileId;
+      nextProfiles = agencyProfiles.map((p) =>
+        p.id === targetProfileId ? { ...p, config: next, updatedAt: now } : p,
+      );
+    } else {
+      nextActiveId = `agency-${now}-${Math.random().toString(36).slice(2, 6)}`;
+      nextProfiles = [{ id: nextActiveId, config: next, updatedAt: now }, ...agencyProfiles];
+    }
+    setAgencyProfiles(nextProfiles);
+    setActiveAgencyId(nextActiveId);
+    setAgency(next);
+    persistAgencyState(nextProfiles, nextActiveId);
     setAgencyModalOpen(false);
-    showToast('Đã lưu thông tin phòng vé & tài khoản ngân hàng');
+    showToast(`Đã lưu hồ sơ đại lý: ${next.name}`);
+  };
+
+  const handleDeleteAgencyProfile = (id: string) => {
+    const remaining = agencyProfiles.filter((p) => p.id !== id);
+    const nextActiveId = activeAgencyId === id ? remaining[0]?.id ?? null : activeAgencyId;
+    setAgencyProfiles(remaining);
+    setActiveAgencyId(nextActiveId);
+    setAgency(remaining.find((p) => p.id === nextActiveId)?.config ?? EMPTY_AGENCY_CONFIG);
+    persistAgencyState(remaining, nextActiveId);
+    showToast('Đã xóa hồ sơ đại lý');
+  };
+
+  const handleImportAgencyProfiles = (imported: AgencyProfile[]) => {
+    const byName = new Map<string, AgencyProfile>();
+    for (const p of agencyProfiles) {
+      byName.set(p.config.name.trim().toLowerCase(), p);
+    }
+    for (const p of imported) {
+      byName.set(p.config.name.trim().toLowerCase(), p);
+    }
+    const merged = Array.from(byName.values());
+    const nextActiveId = activeAgencyId && merged.some((p) => p.id === activeAgencyId)
+      ? activeAgencyId
+      : merged[0]?.id ?? null;
+    setAgencyProfiles(merged);
+    setActiveAgencyId(nextActiveId);
+    setAgency(merged.find((p) => p.id === nextActiveId)?.config ?? EMPTY_AGENCY_CONFIG);
+    persistAgencyState(merged, nextActiveId);
+    showToast(`Đã nhập ${imported.length} hồ sơ đại lý`);
+  };
+
+  const handleInlineAgencyUpdate = (next: AgencyConfig) => {
+    setAgency(next);
+    if (activeAgencyId) {
+      const updated = agencyProfiles.map((p) =>
+        p.id === activeAgencyId ? { ...p, config: next, updatedAt: Date.now() } : p,
+      );
+      setAgencyProfiles(updated);
+      persistAgencyState(updated, activeAgencyId);
+    }
   };
 
   // High-res 3x PNG export via html2canvas
@@ -1012,6 +1458,7 @@ export default function App() {
           }
         }),
       );
+      const { default: html2canvas } = await import('html2canvas');
       const canvas = await html2canvas(card, {
         scale: 3,
         useCORS: true,
@@ -1035,8 +1482,31 @@ export default function App() {
     });
   };
 
+  // Text version of the ticket for Zalo/email/SMS: agents usually forward text, not an image.
+  const handleCopyEmailContent = async () => {
+    if (!validateBookingData()) return;
+    const content = buildCustomerEmailContent({
+      mode,
+      airline,
+      routeType,
+      flight,
+      passengers,
+      pricing,
+      agency,
+      passengerPrivacy,
+      boardingPass: { seatNumber, boardingGate, boardingTime },
+    });
+    try {
+      await navigator.clipboard.writeText(content);
+      showToast('Đã copy nội dung vé dạng văn bản để gửi khách');
+    } catch {
+      showToast('Trình duyệt chặn clipboard, vui lòng dùng nút Tải PDF');
+    }
+  };
+
   const handleDownloadPng = async () => {
     if (isExporting) return;
+    if (!validateBookingData()) return;
     setIsExporting(true);
     showToast('Đang xuất ảnh phiếu chất lượng cao 3x...');
     try {
@@ -1056,10 +1526,12 @@ export default function App() {
 
   const handleDownloadPdf = async () => {
     if (isExporting) return;
+    if (!validateBookingData()) return;
     setIsExporting(true);
     showToast('Đang tạo tài liệu PDF A4...');
     try {
       const cardCanvas = await captureTicketCanvas();
+      const { exportTicketToPdf } = await import('./utils/pdfExport');
       exportTicketToPdf({
         cardCanvas,
         airline,
@@ -1077,6 +1549,7 @@ export default function App() {
 
   const handleCopyImage = async () => {
     if (isExporting) return;
+    if (!validateBookingData()) return;
     setIsExporting(true);
     showToast('Đang sao chép ảnh vào bộ nhớ tạm...');
     try {
@@ -1091,61 +1564,10 @@ export default function App() {
     }
   };
 
-  const handleCopyEmailContent = async () => {
-    const emailText = buildCustomerEmailContent({
-      mode,
-      airline,
-      routeType,
-      flight,
-      passengers,
-      pricing,
-      agency,
-      passengerPrivacy,
-    });
-
-    let copied = false;
-    try {
-      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-        await navigator.clipboard.writeText(emailText);
-        copied = true;
-      }
-    } catch {
-      copied = false;
-    }
-
-    if (!copied) {
-      try {
-        const textarea = document.createElement('textarea');
-        textarea.value = emailText;
-        textarea.style.position = 'fixed';
-        textarea.style.opacity = '0';
-        textarea.style.pointerEvents = 'none';
-        document.body.appendChild(textarea);
-        textarea.focus();
-        textarea.select();
-        copied = document.execCommand('copy');
-        document.body.removeChild(textarea);
-      } catch {
-        copied = false;
-      }
-    }
-
-    if (copied) {
-      setEmailCopied(true);
-      if (emailCopiedTimerRef.current) {
-        window.clearTimeout(emailCopiedTimerRef.current);
-      }
-      emailCopiedTimerRef.current = window.setTimeout(() => {
-        setEmailCopied(false);
-      }, 2200);
-      showToast('Đã sao chép nội dung email gồm chuyến bay, hành khách, giá vé & STK đại lý');
-    } else {
-      showToast('Không thể sao chép tự động, vui lòng kiểm tra quyền clipboard của trình duyệt');
-    }
-  };
-
   const handleShareImage = async () => {
     if (isExporting) return;
+    // Same gate as PNG/PDF/copy so every export path behaves identically.
+    if (!validateBookingData()) return;
     setIsExporting(true);
     try {
       const canvas = await captureTicketCanvas();
@@ -1178,66 +1600,110 @@ export default function App() {
   };
 
   const isQuote = mode === 'quote';
-  const isPnr = mode === 'pnr';
-  const isEticket = mode === 'eticket';
+  const isBoarding = mode === 'boarding';
+  const isEticket = mode === 'eticket' || isBoarding;
+  const activeTabGroupId = MODE_TO_TAB_GROUP[mode];
+  const activeTabGroup = MODE_TABS.find((tab) => tab.id === activeTabGroupId) ?? MODE_TABS[0];
+  // Ticket type follows the route: any known non-Vietnamese airport makes it international.
+  // A manual pick in the passenger panel must win, otherwise the button looks broken: the agent
+  // toggles it and the next keystroke in the airport code snaps it back. We remember which route the
+  // auto value was derived from, and only re-apply the automatic value when the route actually changes.
+  const autoRouteTypeRef = useRef<{ route: string } | null>(null);
+  useEffect(() => {
+    const orig = flight.originCode.trim().toUpperCase();
+    const dest = flight.destCode.trim().toUpperCase();
+    if (!AIRPORT_DICTIONARY[orig] || !AIRPORT_DICTIONARY[dest]) return;
+    const autoValue: RouteType =
+      DOMESTIC_AIRPORT_CODES.has(orig) && DOMESTIC_AIRPORT_CODES.has(dest)
+        ? 'domestic'
+        : 'international';
+    const routeKey = `${orig}-${dest}`;
+    const previous = autoRouteTypeRef.current;
+    autoRouteTypeRef.current = { route: routeKey };
+    // Same route as last time means the agent overrode the value on purpose: leave it alone.
+    if (previous && previous.route === routeKey) return;
+    setRouteType(autoValue);
+  }, [flight.originCode, flight.destCode]);
+
   const isIntl = routeType === 'international';
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#F1F5F9] text-slate-900">
+    <div className="min-h-screen flex flex-col bg-[#F4F5F6] text-slate-900">
       {/* HEADER ỨNG DỤNG */}
       <header
-        className="sticky top-0 z-40 shadow-md transition-all duration-200 text-white"
-        style={{ background: airline.headerGradient }}
+        className="sticky top-0 z-40 border-b border-[#D7DBDF]"
+        style={{ backgroundColor: '#FFFFFF' }}
       >
         <div className="max-w-7xl mx-auto px-3 sm:px-6 py-2.5 flex items-center justify-between gap-4">
           <div className="flex items-center gap-2.5 min-w-0">
             <div
-              className="w-10 h-9 rounded-lg bg-white/12 border border-white/25 flex items-center justify-center shrink-0"
-              style={{ borderBottom: `2px solid ${airline.accent}` }}
+              className="w-10 h-9 rounded-[4px] bg-white flex items-center justify-center shrink-0"
             >
               <AirlineLogoMini airline={airlineCode} />
             </div>
-            <h1 className="text-base sm:text-lg font-bold tracking-tight text-white leading-tight whitespace-nowrap shrink-0">
+            <h1 className="text-base sm:text-lg font-semibold text-[#1C1917] leading-tight whitespace-nowrap shrink-0">
               AgentDesk
             </h1>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-2 shrink-0 flex-wrap justify-end">
+            {agencyProfiles.length > 0 && (
+              <select
+                aria-label="Chọn nhanh hồ sơ đại lý"
+                value={activeAgencyId ?? ''}
+                onChange={(e) => handleSelectAgencyProfile(e.target.value || null)}
+                className="rounded-[6px] px-2.5 py-1.5 text-xs font-semibold bg-white text-[#1C1917] max-w-[180px] sm:max-w-[220px] cursor-pointer"
+                style={{ minHeight: '36px', border: '1px solid rgba(255,255,255,0.8)' }}
+              >
+                {agencyProfiles.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.config.name}
+                  </option>
+                ))}
+                <option value="">— Phiếu trung lập —</option>
+              </select>
+            )}
             <button
               type="button"
               onClick={() => openAddressBook(null)}
-              className="px-3 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 border border-white/25 text-white text-xs font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="btn btn-header"
             >
-              <BookUser className="w-3.5 h-3.5" />
+              <BookUser className="w-4 h-4" />
               <span className="hidden sm:inline">Sổ hành khách ({savedContacts.length})</span>
               <span className="sm:hidden">Sổ HK</span>
             </button>
             <button
               type="button"
               onClick={() => setAgencyModalOpen(true)}
-              className="px-3 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 border border-white/25 text-white text-xs font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="btn btn-header"
             >
-              <Building2 className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Cấu hình đại lý</span>
+              <Building2 className="w-4 h-4" />
+              <span className="hidden sm:inline">
+                {agencyProfiles.length > 0 ? `Hồ sơ đại lý (${agencyProfiles.length})` : 'Thiết lập đại lý'}
+              </span>
               <span className="sm:hidden">Đại lý</span>
             </button>
           </div>
         </div>
 
         {/* THANH 4 PHÂN HỆ NGHIỆP VỤ */}
-        <div className="bg-black/15 border-t border-white/15">
+        <div className="border-t border-[#E5E7EB]">
           <div className="max-w-7xl mx-auto px-3 sm:px-6 flex overflow-x-auto scroll-smooth no-scrollbar gap-1 pr-4 sm:pr-6">
             {MODE_TABS.map((tab) => {
-              const active = mode === tab.id;
+              const active = activeTabGroupId === tab.id;
               return (
                 <button
                   key={tab.id}
                   type="button"
-                  onClick={() => handleSwitchMode(tab.id)}
-                  className={`flex-1 min-w-max py-2.5 px-2.5 sm:px-3 text-[12px] sm:text-[12.5px] font-semibold border-b-[3px] flex items-center justify-center gap-1 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                  onClick={() => {
+                    if (active) return;
+                    handleSwitchMode(lastModeByGroupRef.current[tab.id] ?? tab.defaultMode);
+                  }}
+                  aria-current={active ? 'page' : undefined}
+                  className={`flex-1 min-w-max py-3 px-3 sm:px-4 text-sm font-semibold border-b-[3px] flex items-center justify-center gap-1 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                     active
-                      ? 'text-white border-white bg-white/15'
-                      : 'text-white/80 hover:text-white border-transparent'
+                      ? 'text-[#1C1917] border-[#374151] bg-[#F3F4F6]'
+                      : 'text-[#52525B] hover:text-[#1C1917] border-transparent'
                   }`}
                 >
                   <span>{tab.label}</span>
@@ -1246,17 +1712,45 @@ export default function App() {
             })}
           </div>
         </div>
-        {/* 3px signature brand accent stripe */}
-        <div className="h-[3px] w-full brand-accent-bg transition-colors duration-200" />
+        <div className="h-[2px] w-full transition-colors duration-200" style={{ backgroundColor: airline.accent }} />
       </header>
 
+      {/* KẾT QUẢ THANH TOÁN VNPAY: hiện ngay dưới header vì sau khi redirect app trở về tab báo giá,
+          nơi khối thanh toán bị ẩn, nên kết quả phải nhìn thấy được ở cấp trang. */}
+      {vnpayResults.length > 0 && (
+        <div className="max-w-[1440px] w-full mx-auto px-4 sm:px-6 pt-3">
+          {vnpayResults.slice(0, 2).map((item) => {
+            const ok = item.valid && isVnpaySuccess(item);
+            return (
+              <div
+                key={`${item.txnRef}-${item.responseCode}-${item.transactionNo}`}
+                className="mb-2 px-3 py-2 rounded-[6px] text-xs leading-snug"
+                style={{
+                  backgroundColor: ok ? '#ECFDF5' : '#FEF2F2',
+                  color: ok ? '#065F46' : '#991B1B',
+                  border: `1px solid ${ok ? '#A7F3D0' : '#FECACA'}`,
+                }}
+              >
+                <b>{ok ? 'VNPay xác thực giao dịch thành công' : 'Có kết quả VNPay chưa thành công'}</b>
+                {' · '}
+                <span className="font-mono-num">{item.txnRef}</span>
+                {item.valid
+                  ? ` · ${item.responseCode} · ${item.message}`
+                  : ' · chữ ký không hợp lệ'}
+                {item.amount > 0 ? ` · ${formatCurrency(item.amount)} đ` : ''}
+              </div>
+            );
+          })}
+        </div>
+      )}
+
       {/* THANH CHUYỂN NHANH TRÊN MOBILE / TABLET */}
-      <div className="lg:hidden sticky top-[91px] z-30 bg-white border-b border-slate-200 px-3 py-2 flex gap-2 shadow-sm">
+      <div className="lg:hidden sticky top-[114px] z-30 bg-white border-b border-[#E4DFD4] px-3 py-2 flex gap-2">
         <button
           type="button"
           onClick={() => setMobileView('form')}
-          className={`flex-1 py-2 px-3 rounded-lg text-xs font-bold text-center transition-colors cursor-pointer ${
-            mobileView === 'form' ? 'surface-brand' : 'bg-slate-100 text-slate-900'
+          className={`flex-1 min-h-[44px] py-2 px-3 rounded-[6px] border text-xs font-bold text-center transition-colors cursor-pointer ${
+            mobileView === 'form' ? 'surface-brand border-transparent' : 'bg-white border-[#E4DFD4] text-slate-900'
           }`}
         >
           1. Nhập dữ liệu
@@ -1264,8 +1758,8 @@ export default function App() {
         <button
           type="button"
           onClick={() => setMobileView('preview')}
-          className={`flex-1 py-2 px-3 rounded-lg text-xs font-bold text-center transition-colors cursor-pointer ${
-            mobileView === 'preview' ? 'surface-brand' : 'bg-slate-100 text-slate-900'
+          className={`flex-1 min-h-[44px] py-2 px-3 rounded-[6px] border text-xs font-bold text-center transition-colors cursor-pointer ${
+            mobileView === 'preview' ? 'surface-brand border-transparent' : 'bg-white border-[#E4DFD4] text-slate-900'
           }`}
         >
           2. Xem & Xuất phiếu
@@ -1273,39 +1767,66 @@ export default function App() {
       </div>
 
       {/* KHÔNG GIAN LÀM VIỆC CHÍNH */}
-      <main className="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 py-4 sm:py-6 grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        {/* CỘT TRÁI: BIỂU MẪU NGHIỆP VỤ (7 CỘT) */}
+      <main className="flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-4 sm:py-6 grid grid-cols-1 lg:grid-cols-[minmax(320px,0.6fr)_minmax(0,1.4fr)] xl:grid-cols-[minmax(380px,0.68fr)_minmax(0,1.32fr)] lg:items-start gap-5 lg:gap-6">
+        {/* CỘT TRÁI: BIỂU MẪU NGHIỆP VỤ */}
         <section
-          className={`lg:col-span-7 space-y-4 ${
+          className={`@container min-w-0 space-y-4 lg:sticky lg:top-[118px] lg:max-h-[calc(100vh-130px)] lg:overflow-y-auto lg:overflow-x-hidden lg:pr-2 scroll-thin ${
             mobileView === 'preview' ? 'hidden lg:block' : 'block'
           }`}
         >
-          {/* TRUNG TÂM NHẬP LIỆU NHANH THÔNG MINH (ĐẦU TRANG) */}
-          {(() => {
-            const baseVal = parseCurrency(pricing.basePrice);
-            const feeVal = parseCurrency(pricing.serviceFee);
-            const addOnVal = pricing.addOns
-              .filter((a) => a.selected && a.quantity > 0)
-              .reduce((sum, a) => sum + parseCurrency(a.unitPrice) * a.quantity, 0);
-            const subVal = baseVal + feeVal + addOnVal;
-            const discVal =
-              pricing.discountType === 'amount'
-                ? parseCurrency(pricing.discountVal)
-                : Math.round(
-                    subVal *
-                      (Math.min(
-                        100,
-                        parseFloat(String(pricing.discountVal).replace(/[^\d.]/g, '')) || 0,
-                      ) /
-                        100),
-                  );
-            const grandTotal = Math.max(0, subVal - discVal);
+          {/* TOOLBAR ĐIỀU KHIỂN ẨN/HIỂN TOÀN BỘ MỤC FORM */}
+          <div
+            className="flex flex-wrap items-center justify-between gap-2 mb-3 p-3 rounded-lg bg-slate-50 border border-slate-200"
+          >
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                Hiển thị mục
+              </span>
+              <button
+                type="button"
+                onClick={() => toggleAllSections(true)}
+                className="btn btn-secondary btn-sm"
+              >
+                Mở rộng tất cả
+              </button>
+              <button
+                type="button"
+                onClick={() => toggleAllSections(false)}
+                className="btn btn-secondary btn-sm"
+              >
+                Thu gọn tất cả
+              </button>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {Object.entries(sectionVisibility).map(([key, visible]) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => toggleSection(key)}
+                  className={`btn btn-sm ${visible ? 'btn-chip-on' : 'btn-secondary'}`}
+                >
+                  {visible ? <ChevronUp className="w-3 h-3 mr-1" /> : <ChevronDown className="w-3 h-3 mr-1" />}
+                  {SECTION_LABELS[key] ?? key}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {sectionVisibility.quickFill && (
+            <>
+              {/* TRUNG TÂM NHẬP LIỆU NHANH THÔNG MINH (ĐẦU TRANG) */}
+              {(() => {
+            const grandTotal = computeFinalPrice(pricing);
             return (
               <SmartQuickFillPanel
                 rawPaste={rawPaste}
                 onRawPasteChange={setRawPaste}
                 pastedImage={pastedImage}
                 onImageSelected={handleImageAssetSelected}
+                onImageError={(msg) => {
+                  setParseError(msg);
+                  showToast(msg);
+                }}
                 onAnalyze={(overrideTxt, overrideImg) =>
                   void runSmartQuickFill(overrideTxt, overrideImg)
                 }
@@ -1327,131 +1848,161 @@ export default function App() {
               />
             );
           })()}
+            </>
+          )}
 
           {isDetailedFormOpen && (
             <div className="space-y-4">
               {/* CHỌN HÃNG HÀNG KHÔNG (KÈM LOGO MINI & MÀU THỰC TẾ) */}
-              <div className="surface-white rounded-xl border border-slate-200 p-4 shadow-sm">
-                <div className="flex items-center justify-between gap-2 mb-3">
-                  <h2 className="text-sm font-bold text-slate-900">Hãng hàng không khai thác</h2>
-                  <span className="text-xs font-mono-num font-bold text-slate-700">
+              {sectionVisibility.airline && (
+              <div className="acc-card bg-white rounded-[6px] border border-[#E4DFD4] p-4" data-collapsed={collapsedCards.airline ? 'true' : 'false'}>
+                <div className="acc-head flex items-center justify-between gap-2 mb-3" onClick={(e) => handleAccHeadClick(e, 'airline')}>
+                  <div className="flex items-center gap-2">
+                    <h2 className="form-title">Hãng hàng không khai thác</h2>
+                    <AccChevron open={!collapsedCards.airline} />
+                  </div>
+                  <span className="text-xs font-mono-num font-bold text-[#1C1917]">
                     {airline.iata} · {airline.ticketPrefix}
                   </span>
                 </div>
 
-                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
-                  {AIRLINE_ORDER.map((code, idx) => {
+                <div className="grid grid-cols-2 gap-2.5">
+                  {AIRLINE_ORDER.map((code) => {
                     const cfg = AIRLINES[code];
                     const isSelected = airlineCode === code;
-                    const colSpan = idx === 4 ? 'col-span-2 sm:col-span-1' : '';
                     return (
                       <button
                         key={cfg.code}
                         type="button"
                         onClick={() => handleSelectAirline(cfg.code, true)}
                         style={{
-                          borderColor: isSelected ? cfg.primary : '#E2E8F0',
+                          borderColor: isSelected ? cfg.primary : '#E4DFD4',
                           backgroundColor: isSelected ? cfg.soft : '#FFFFFF',
+                          boxShadow: isSelected ? `0 0 0 1px ${cfg.primary}` : 'none',
                         }}
-                        className={`p-2.5 rounded-lg text-left transition-all cursor-pointer ${
-                          isSelected ? 'border-2 shadow-xs' : 'border hover:border-slate-300'
-                        } ${colSpan}`}
+                        className={`relative overflow-hidden p-2 rounded-[6px] text-left transition-colors duration-150 cursor-pointer ${
+                          isSelected ? 'border-2' : 'border hover:border-[#CFC8B8]'
+                        }`}
                       >
-                        <div className="flex items-center gap-2 mb-1.5">
+                        {isSelected && (
+                          <span
+                            className="absolute inset-x-0 top-0 h-1"
+                            style={{ backgroundColor: cfg.primary }}
+                          />
+                        )}
+                                                <div className="relative z-10 flex items-center gap-2 mb-1">
                           <div
-                            className="w-9 h-7 rounded-md flex items-center justify-center shrink-0"
+                            className="w-8 h-8 rounded-[6px] flex items-center justify-center shrink-0"
                             style={{
-                              background: cfg.headerGradient,
-                              borderBottom: `2px solid ${cfg.accent}`,
+                              backgroundColor: '#FFFFFF',
+                              border: `2px solid ${cfg.primary}`,
+                              boxShadow: '0 2px 8px rgba(0, 0, 0, 0.06)',
                             }}
                           >
-                            <AirlineLogoMini airline={cfg.code} />
+                            <AirlineLogoMini airline={cfg.code} size={28} />
                           </div>
                           <span
-                            className="text-[11px] font-mono-num font-bold whitespace-nowrap"
-                            style={{ color: isSelected ? cfg.primary : '#0F172A' }}
+                            className={`text-scale-sm font-mono-num ${isSelected ? 'font-bold' : 'font-normal'} whitespace-nowrap`}
+                            style={{ color: '#1C1917' }}
                           >
                             {cfg.iata} · {cfg.ticketPrefix}
                           </span>
                         </div>
-                        <div className="font-bold text-xs text-slate-900 leading-tight truncate">
+                        <div className={`relative z-10 ${isSelected ? 'font-bold' : 'font-normal'} text-scale-base text-[#1C1917] leading-tight`}>
                           {cfg.name}
                         </div>
                       </button>
                     );
                   })}
+                  <div
+                    className="relative col-span-2 overflow-hidden rounded-[6px] border border-[#E4DFD4] bg-[#F7F4EC] px-2.5 py-2"
+                    style={{ borderLeftColor: airline.primary, borderLeftWidth: '3px' }}
+                  >
+                                        <div className="relative z-10">
+                      <div className="text-xs font-normal uppercase tracking-[0.08em] text-[#1C1917]">
+                        Thông tin hãng đang chọn
+                      </div>
+                      <div className="mt-1 text-xs font-normal leading-snug text-[#1C1917]">
+                        Đội bay chính: <span className="font-normal">{airline.fleet.slice(0, 2).join(', ')}</span>
+                      </div>
+                      <div className="mt-1.5 text-xs font-normal text-[#1C1917]">
+                        Tổng đài hãng: <span className="font-mono-num font-bold text-[#1C1917]">{airline.hotline}</span>
+                      </div>
+                    </div>
+                  </div>
                 </div>
 
-                <div className="mt-3 pt-2.5 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-700">
-                  <span>Đội bay chính: {airline.fleet.join(', ')}</span>
-                  <span className="font-tabular font-bold text-slate-900">
-                    Tổng đài hãng: {airline.hotline}
-                  </span>
-                </div>
-
-                {airlineCode === 'VNA' && (
-                  <div className="mt-2.5 pt-2.5 border-t border-sky-100 flex items-center justify-between gap-3">
-                    <img
-                      src="/assets/aistudio/Vietnam_Airlines_logo_PNG__4__91e09065.png"
-                      alt="Vietnam Airlines Reach Further SkyTeam"
-                      referrerPolicy="no-referrer"
-                      onError={(e) => {
-                        e.currentTarget.style.display = 'none';
-                      }}
-                      className="h-7 w-auto object-contain"
-                    />
-                    <img
-                      src="/assets/aistudio/Vietnam_Airlines_logo_PNG__14__4fdac2be.png"
-                      alt="Đuôi tàu bay Vietnam Airlines Bông Sen Vàng"
-                      referrerPolicy="no-referrer"
-                      onError={(e) => {
-                        e.currentTarget.style.display = 'none';
-                      }}
-                      className="h-8 w-auto object-contain"
-                    />
-                  </div>
-                )}
-
-                {airlineCode === 'VJ' && (
-                  <div className="mt-2.5 pt-2.5 border-t border-red-100 flex items-center justify-between gap-3">
-                    <img
-                      src="/assets/aistudio/VietJet_Air_logo_PNG__3__9200ac45.png"
-                      alt="Fly into the future with Vietjet"
-                      referrerPolicy="no-referrer"
-                      onError={(e) => {
-                        e.currentTarget.style.display = 'none';
-                      }}
-                      className="h-7 w-auto object-contain"
-                    />
-                    <img
-                      src="/assets/aistudio/VietJet_Air_logo_PNG__2__2514248a.png"
-                      alt="Tàu bay Vietjet Air"
-                      referrerPolicy="no-referrer"
-                      onError={(e) => {
-                        e.currentTarget.style.display = 'none';
-                      }}
-                      className="h-8 w-auto object-contain"
-                    />
-                  </div>
-                )}
               </div>
+              )}
+            </div>
+          )}
 
-          {/* KHỐI 3: CÔNG CỤ TẠO & QUẢN LÝ MÃ ĐẶT CHỖ (CHỈ HIỆN Ở TAB 3) */}
-          {isPnr && (
-            <div className="surface-white rounded-xl border border-slate-200 p-4 shadow-sm space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <h2 className="text-sm font-bold text-slate-900">Tạo & lưu sổ mã đặt chỗ (PNR)</h2>
+          {/* KHỐI 3: CÔNG CỤ TẠO & QUẢN LÝ MÃ ĐẶT CHỖ (HIỆN Ở TAB ĐẶT CHỖ & XÁC NHẬN) */}
+          {activeTabGroupId === 'booking' && sectionVisibility.pnr && (
+            <div className="acc-card bg-white rounded-[6px] border border-[#E4DFD4] p-4 space-y-3" data-collapsed={collapsedCards.pnr ? 'true' : 'false'}>
+              <div className="acc-head flex flex-wrap items-center justify-between gap-2" onClick={(e) => handleAccHeadClick(e, 'pnr')}>
+                <div className="flex items-center gap-2">
+                  <h2 className="form-title">Tạo & lưu sổ mã đặt chỗ (PNR)</h2>
+                  <AccChevron open={!collapsedCards.pnr} />
+                </div>
                 <button
                   type="button"
                   onClick={handleGeneratePNR}
-                  className="px-3 py-1.5 rounded-lg surface-brand text-xs font-bold hover:opacity-95 transition-opacity whitespace-nowrap cursor-pointer"
+                  className="btn btn-primary btn-sm"
                 >
                   + Tạo mã PNR mới
                 </button>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              {isQuote && (
+              <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end">
                 <div>
-                  <label className="block text-xs font-bold text-slate-900 mb-1">
+                  <label className="block text-xs font-medium text-slate-900 mb-1">
+                    Kính gửi khách hàng / Công ty (trên báo giá)
+                  </label>
+                  <input
+                    type="text"
+                    value={pricing.quoteRecipient ?? ''}
+                    onChange={(e) =>
+                      setPricing((prev) => ({ ...prev, quoteRecipient: e.target.value }))
+                    }
+                    placeholder="VD: Anh Minh / Công ty TNHH ABC"
+                    className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 bg-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-900 mb-1">
+                    Số lượng hành khách báo giá
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const last = passengers[passengers.length - 1];
+                        if (last) handleRemovePassenger(last.id);
+                      }}
+                      disabled={passengers.length <= 1}
+                      className="btn btn-secondary btn-sm"
+                    >
+                      -
+                    </button>
+                    <span className="font-tabular text-sm font-semibold px-2">
+                      {passengers.length} hành khách
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleAddPassenger}
+                      className="btn btn-secondary btn-sm"
+                    >
+                      +
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 @min-[440px]:grid-cols-3 gap-2.5">
+                <div>
+                  <label className="block text-xs font-medium text-slate-900 mb-1">
                     Mã đặt chỗ (PNR)
                   </label>
                   <input
@@ -1463,11 +2014,11 @@ export default function App() {
                         'pnr',
                       )
                     }
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono-num font-bold uppercase bg-white"
+                  className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 font-mono-num font-medium uppercase bg-white"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-slate-900 mb-1">
+                  <label className="block text-xs font-medium text-slate-900 mb-1">
                     Thời hạn xuất vé (Time Limit)
                   </label>
                   <input
@@ -1476,26 +2027,62 @@ export default function App() {
                     onChange={(e) =>
                       setFlight((prev) => ({ ...prev, timeLimit: e.target.value }), 'timeLimit')
                     }
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 bg-white"
+                className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 bg-white"
                   />
                 </div>
                 <div className="flex items-end">
                   <button
                     type="button"
                     onClick={handleSaveBookingRecord}
-                    className="w-full py-2 px-3 rounded-lg bg-slate-900 text-white text-xs font-bold hover:bg-slate-800 transition-colors whitespace-nowrap cursor-pointer"
+                    className="btn btn-primary w-full"
                   >
                     Lưu vào sổ booking
                   </button>
                 </div>
               </div>
-              <div>
-                <h3 className="text-xs font-bold text-slate-900 mb-1.5">
-                  Danh sách mã đặt chỗ đã lưu
+              <div className="acc-inline" data-collapsed={collapsedCards.savedBookings ? 'true' : 'false'}>
+                <h3
+                  className="acc-head flex items-center justify-between gap-2 text-xs font-bold text-slate-900 mb-1.5"
+                  onClick={(e) => handleAccHeadClick(e, 'savedBookings')}
+                >
+                  <span>Danh sách mã đặt chỗ đã lưu ({savedBookings.length})</span>
+                  <AccChevron open={!collapsedCards.savedBookings} />
                 </h3>
+                <div className="flex items-center gap-2 mb-1.5">
+                  <button
+                    type="button"
+                    disabled={savedBookings.length === 0}
+                    onClick={handleExportBookings}
+                    className="btn btn-secondary btn-sm"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>Xuất JSON</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => importFileRef.current?.click()}
+                    className="btn btn-secondary btn-sm"
+                  >
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>Nhập JSON</span>
+                  </button>
+                  <input
+                    ref={importFileRef}
+                    type="file"
+                    accept=".json"
+                    className="hidden"
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0];
+                      if (file) {
+                        await handleImportBookings(file);
+                      }
+                      e.target.value = '';
+                    }}
+                  />
+                </div>
                 <div className="space-y-1.5 max-h-52 overflow-y-auto">
                   {savedBookings.length === 0 ? (
-                    <div className="text-xs text-slate-700 p-3 bg-slate-50 rounded-lg border border-slate-200">
+                    <div className="text-xs text-[#1C1917] p-3 bg-slate-50 rounded-lg border border-slate-200">
                       Chưa có mã đặt chỗ nào được lưu. Nhấn &ldquo;Lưu vào sổ booking&rdquo; để lưu mã hiện tại.
                     </div>
                   ) : (
@@ -1509,7 +2096,7 @@ export default function App() {
                             <span className="font-mono-num font-bold">{b.pnr}</span> ·{' '}
                             <span className="font-bold">{b.flightNo}</span> ({b.route})
                           </div>
-                          <div className="text-[11px] text-slate-700 truncate">
+                          <div className="text-xs text-[#1C1917] truncate">
                             {b.pax} · Hạn: {b.timeLimit}
                           </div>
                         </div>
@@ -1532,7 +2119,7 @@ export default function App() {
                             type="button"
                             onClick={() => handleDeleteSavedBooking(b.pnr)}
                             aria-label={`Xóa mã ${b.pnr}`}
-                            className="p-1.5 rounded text-slate-500 hover:text-red-600 hover:bg-slate-200/70 transition-colors cursor-pointer"
+                            className="p-1.5 rounded text-[#1C1917] hover:text-[#1C1917] hover:bg-slate-200/70 transition-colors cursor-pointer"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -1546,14 +2133,20 @@ export default function App() {
           )}
 
           {/* THÔNG TIN MÃ ĐẶT CHỖ & TRẠNG THÁI (HIỆN Ở TAB 2, 3, 4) */}
-          {!isQuote && (
-            <div className="surface-white rounded-xl border border-slate-200 p-4 shadow-sm">
-              <h2 className="text-sm font-bold text-slate-900 mb-3">
-                Thông tin đặt chỗ & trạng thái vé
-              </h2>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          {!isQuote && sectionVisibility.booking && (
+            <div className="acc-card bg-white rounded-[6px] border border-[#E4DFD4] p-4" data-collapsed={collapsedCards.booking ? 'true' : 'false'}>
+              <div className="acc-head flex items-center justify-between gap-2 mb-3" onClick={(e) => handleAccHeadClick(e, 'booking')}>
+                <div className="flex items-center gap-2">
+                  <h2 className="form-title">
+                    Đặt chỗ & trạng thái vé
+                  </h2>
+                  <AccChevron open={!collapsedCards.booking} />
+                </div>
+                <span className="text-xs font-semibold text-slate-500">PNR / Trạng thái</span>
+              </div>
+              <div className="grid grid-cols-1 @min-[440px]:grid-cols-3 gap-3">
                 <div>
-                  <label className="block text-xs font-bold text-slate-900 mb-1">
+                  <label className="block text-xs font-medium text-slate-900 mb-1">
                     Mã đặt chỗ (PNR)
                   </label>
                   <input
@@ -1565,11 +2158,11 @@ export default function App() {
                         'pnr',
                       )
                     }
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono-num font-bold uppercase bg-white"
+                  className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 font-mono-num font-medium uppercase bg-white"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-slate-900 mb-1">
+                  <label className="block text-xs font-medium text-slate-900 mb-1">
                     Trạng thái đặt chỗ
                   </label>
                   <select
@@ -1577,7 +2170,7 @@ export default function App() {
                     onChange={(e) =>
                       setFlight((prev) => ({ ...prev, status: e.target.value }))
                     }
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 bg-white"
+                className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 bg-white"
                   >
                     {STATUS_OPTIONS.map((opt) => (
                       <option key={opt} value={opt}>
@@ -1587,7 +2180,7 @@ export default function App() {
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-slate-900 mb-1">
+                  <label className="block text-xs font-medium text-slate-900 mb-1">
                     Thời hạn giữ chỗ
                   </label>
                   <input
@@ -1596,18 +2189,110 @@ export default function App() {
                     onChange={(e) =>
                       setFlight((prev) => ({ ...prev, timeLimit: e.target.value }), 'timeLimit')
                     }
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 bg-white"
+                className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 bg-white"
                   />
                 </div>
               </div>
             </div>
           )}
 
+          {/* THÔNG TIN THẺ LÊN MÁY BAY (BOARDING PASS) - HIỆN Ở TAB 4 & 5 */}
+          {isEticket && sectionVisibility.boarding && (
+            <div className="acc-card bg-white rounded-[6px] border border-[#E4DFD4] p-4 space-y-3" data-collapsed={collapsedCards.boarding ? 'true' : 'false'}>
+              <div className="acc-head flex items-center justify-between gap-2" onClick={(e) => handleAccHeadClick(e, 'boarding')}>
+                <div className="flex items-center gap-2">
+                  <h2 className="form-title">
+                    Thẻ lên máy bay (Boarding Pass)
+                  </h2>
+                  <AccChevron open={!collapsedCards.boarding} />
+                </div>
+                <span className="text-xs font-semibold text-slate-500">
+                  {isBoarding ? 'Thẻ lên máy bay' : 'Tùy chọn thêm'}
+                </span>
+              </div>
+              <div className="grid grid-cols-1 @min-[440px]:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-slate-900 mb-1">
+                    Số ghế (Seat)
+                  </label>
+                  <input
+                    type="text"
+                    value={seatNumber}
+                    onChange={(e) => setSeatNumber(e.target.value.toUpperCase())}
+                    placeholder="VD: 12A"
+                    className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 font-mono-num font-medium uppercase bg-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-900 mb-1">
+                    Cửa ra tàu bay (Gate)
+                  </label>
+                  <input
+                    type="text"
+                    value={boardingGate}
+                    onChange={(e) => setBoardingGate(e.target.value.toUpperCase())}
+                    placeholder="VD: 14 hoặc A4"
+                    className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 font-mono-num font-medium uppercase bg-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-900 mb-1">
+                    Giờ lên máy bay (Boarding)
+                  </label>
+                  <input
+                    type="text"
+                    value={boardingTime}
+                    onChange={(e) => setBoardingTime(e.target.value)}
+                    placeholder="VD: 18:45"
+                    className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 font-mono-num bg-white"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-slate-900 mb-1">
+                    Nhóm lên tàu (Zone / Group)
+                  </label>
+                  <input
+                    type="text"
+                    value={boardingGroup}
+                    onChange={(e) => setBoardingGroup(e.target.value.toUpperCase())}
+                    placeholder="VD: ZONE 1 / SKYPRIORITY"
+                    className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 font-mono-num font-medium uppercase bg-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-900 mb-1">
+                    Quầy thủ tục (Check-in Counter)
+                  </label>
+                  <input
+                    type="text"
+                    value={checkInCounter}
+                    onChange={(e) => setCheckInCounter(e.target.value.toUpperCase())}
+                    placeholder="VD: C01-C12"
+                    className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 font-mono-num font-medium uppercase bg-white"
+                  />
+                </div>
+              </div>
+              <div className="pt-2.5 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs text-slate-600">
+                  Chặng bay: {flight.flightNo.toUpperCase()} · {flight.originCity}-{flight.destCity}
+                </span>
+                <span className="text-xs text-slate-600 font-mono-num">
+                  PNR: {flight.pnr.toUpperCase() || '---'}
+                </span>
+              </div>
+            </div>
+          )}
+
           {/* THÔNG TIN HÀNH KHÁCH (NỘI ĐỊA / QUỐC TẾ) - HIỆN Ở TAB 2, 3, 4 */}
-          {!isQuote && (
-            <div className="surface-white rounded-xl border border-slate-200 p-4 shadow-sm space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="text-sm font-bold text-slate-900">Thông tin hành khách đặt vé</h2>
+          {!isQuote && sectionVisibility.passengers && (
+            <div className="acc-card bg-white rounded-[6px] border border-[#E4DFD4] p-4 space-y-3" data-collapsed={collapsedCards.passengers ? 'true' : 'false'}>
+              <div className="acc-head flex flex-wrap items-center justify-between gap-2" onClick={(e) => handleAccHeadClick(e, 'passengers')}>
+                <div className="flex items-center gap-2">
+                  <h2 className="form-title">Thông tin hành khách đặt vé</h2>
+                  <AccChevron open={!collapsedCards.passengers} />
+                </div>
                 <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-lg">
                   <button
                     type="button"
@@ -1673,10 +2358,10 @@ export default function App() {
                     }))
                   }
                   title="Che một phần số giữa khi gửi ảnh công khai/Zalo (VD: 0011****2345 / 0912***678)"
-                  className={`px-2.5 py-1 rounded-md text-[11px] font-bold border flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+                  className={`px-2.5 py-1 rounded-md text-xs font-bold border flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
                     passengerPrivacy.maskSensitive
                       ? 'brand-border brand-bg-soft brand-text'
-                      : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
+                      : 'border-slate-300 bg-white text-[#1C1917] hover:bg-slate-100'
                   }`}
                 >
                   <Shield className="w-3.5 h-3.5" />
@@ -1710,7 +2395,7 @@ export default function App() {
                         <button
                           type="button"
                           onClick={() => handleSavePassengerToAddressBook(p)}
-                          className="text-xs font-bold text-slate-700 hover:text-slate-900 flex items-center gap-1 whitespace-nowrap cursor-pointer"
+                          className="text-xs font-bold text-[#1C1917] hover:text-[#1C1917] flex items-center gap-1 whitespace-nowrap cursor-pointer"
                         >
                           <BookmarkPlus className="w-3.5 h-3.5" />
                           <span>Lưu vào sổ</span>
@@ -1719,7 +2404,7 @@ export default function App() {
                           <button
                             type="button"
                             onClick={() => handleRemovePassenger(p.id)}
-                            className="text-xs font-bold text-slate-600 hover:text-red-600 transition-colors cursor-pointer"
+                            className="text-xs font-bold text-[#1C1917] hover:text-[#1C1917] transition-colors cursor-pointer"
                           >
                             Xóa
                           </button>
@@ -1727,9 +2412,9 @@ export default function App() {
                       </div>
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <div className="grid grid-cols-1 @min-[440px]:grid-cols-3 gap-2">
                       <div className="sm:col-span-2">
-                        <label className="block text-[11px] font-bold text-slate-900 mb-0.5">
+                        <label className="block text-xs font-medium text-slate-900 mb-0.5">
                           Họ và tên (không dấu)
                         </label>
                         <input
@@ -1738,11 +2423,11 @@ export default function App() {
                           onChange={(e) =>
                             updatePassengerField(p.id, 'name', e.target.value.toUpperCase())
                           }
-                          className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 uppercase font-bold"
+                            className="w-full rounded-[6px] border border-[#E4DFD4] bg-white px-2.5 py-1.5 uppercase font-medium"
                         />
                       </div>
                       <div>
-                        <label className="block text-[11px] font-bold text-slate-900 mb-0.5">
+                        <label className="block text-xs font-medium text-slate-900 mb-0.5">
                           Giới tính
                         </label>
                         <select
@@ -1750,7 +2435,7 @@ export default function App() {
                           onChange={(e) =>
                             updatePassengerField(p.id, 'gender', e.target.value as 'Nam' | 'Nữ')
                           }
-                          className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5"
+                          className="w-full rounded-[6px] border border-[#E4DFD4] bg-white px-2.5 py-1.5"
                         >
                           <option value="Nam">Nam</option>
                           <option value="Nữ">Nữ</option>
@@ -1758,23 +2443,23 @@ export default function App() {
                       </div>
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <div className="grid grid-cols-1 @min-[440px]:grid-cols-3 gap-2">
                       {!isIntl ? (
                         <div>
-                          <label className="block text-[11px] font-bold text-slate-900 mb-0.5">
+                        <label className="block text-xs font-medium text-slate-900 mb-0.5">
                             Số CCCD
                           </label>
                           <input
                             type="text"
                             value={p.idNumber}
                             onChange={(e) => updatePassengerField(p.id, 'idNumber', e.target.value)}
-                            className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-tabular"
+                            className="w-full rounded-[6px] border border-[#E4DFD4] bg-white px-2.5 py-1.5 font-tabular"
                           />
                         </div>
                       ) : (
                         <>
                           <div>
-                            <label className="block text-[11px] font-bold text-slate-900 mb-0.5">
+                        <label className="block text-xs font-medium text-slate-900 mb-0.5">
                               Số hộ chiếu (Passport)
                             </label>
                             <input
@@ -1787,11 +2472,11 @@ export default function App() {
                                   e.target.value.toUpperCase(),
                                 )
                               }
-                              className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-mono-num uppercase"
+                              className="w-full rounded-[6px] border border-[#E4DFD4] bg-white px-2.5 py-1.5 font-mono-num uppercase"
                             />
                           </div>
                           <div>
-                            <label className="block text-[11px] font-bold text-slate-900 mb-0.5">
+                        <label className="block text-xs font-medium text-slate-900 mb-0.5">
                               Ngày hết hạn hộ chiếu
                             </label>
                             <input
@@ -1800,38 +2485,99 @@ export default function App() {
                               onChange={(e) =>
                                 updatePassengerField(p.id, 'passportExpiry', e.target.value)
                               }
-                              className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-tabular"
+                            className="w-full rounded-[6px] border border-[#E4DFD4] bg-white px-2.5 py-1.5 font-tabular"
                             />
                           </div>
                         </>
                       )}
                       <div>
-                        <label className="block text-[11px] font-bold text-slate-900 mb-0.5">
+                        <label className="block text-xs font-medium text-slate-900 mb-0.5">
                           Ngày tháng năm sinh
                         </label>
                         <input
                           type="text"
                           value={p.dob}
                           onChange={(e) => updatePassengerField(p.id, 'dob', e.target.value)}
-                          className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-tabular"
+                            className="w-full rounded-[6px] border border-[#E4DFD4] bg-white px-2.5 py-1.5 font-tabular"
                         />
                       </div>
                       <div className={isIntl ? 'sm:col-span-3' : ''}>
-                        <label className="block text-[11px] font-bold text-slate-900 mb-0.5">
+                        <label className="block text-xs font-medium text-slate-900 mb-0.5">
                           Số điện thoại
                         </label>
                         <input
                           type="text"
                           value={p.phone}
                           onChange={(e) => updatePassengerField(p.id, 'phone', e.target.value)}
-                          className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-tabular"
+                            className="w-full rounded-[6px] border border-[#E4DFD4] bg-white px-2.5 py-1.5 font-tabular"
                         />
                       </div>
                     </div>
 
+                    {(activeTabGroupId === 'booking' || isEticket) && (
+                      <div className="grid grid-cols-2 gap-3 pt-1">
+                        <div>
+                          <label className="block text-xs font-medium text-slate-900 mb-0.5">
+                            Ghế chiều đi
+                          </label>
+                          <input
+                            type="text"
+                            value={p.seatOutbound ?? ''}
+                            placeholder="VD: 12A"
+                            onChange={(e) =>
+                              updatePassengerField(p.id, 'seatOutbound', e.target.value.toUpperCase())
+                            }
+                            className="w-full rounded-[6px] border border-[#E4DFD4] bg-white px-2.5 py-1.5 font-tabular"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-medium text-slate-900 mb-0.5">
+                            Ghế chiều về
+                          </label>
+                          <input
+                            type="text"
+                            value={p.seatReturn ?? ''}
+                            placeholder="VD: 14C"
+                            onChange={(e) =>
+                              updatePassengerField(p.id, 'seatReturn', e.target.value.toUpperCase())
+                            }
+                            className="w-full rounded-[6px] border border-[#E4DFD4] bg-white px-2.5 py-1.5 font-tabular"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-medium text-slate-900 mb-0.5">
+                            Hành lý chiều đi (kg)
+                          </label>
+                          <input
+                            type="text"
+                            value={p.baggageOutbound ?? ''}
+                            placeholder="VD: 23KG"
+                            onChange={(e) =>
+                              updatePassengerField(p.id, 'baggageOutbound', e.target.value.toUpperCase())
+                            }
+                            className="w-full rounded-[6px] border border-[#E4DFD4] bg-white px-2.5 py-1.5 font-tabular"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-medium text-slate-900 mb-0.5">
+                            Hành lý chiều về (kg)
+                          </label>
+                          <input
+                            type="text"
+                            value={p.baggageReturn ?? ''}
+                            placeholder="VD: 23KG"
+                            onChange={(e) =>
+                              updatePassengerField(p.id, 'baggageReturn', e.target.value.toUpperCase())
+                            }
+                            className="w-full rounded-[6px] border border-[#E4DFD4] bg-white px-2.5 py-1.5 font-tabular"
+                          />
+                        </div>
+                      </div>
+                    )}
+
                     {isEticket && (
                       <div>
-                        <label className="block text-[11px] font-bold text-slate-900 mb-0.5">
+                        <label className="block text-xs font-medium text-slate-900 mb-0.5">
                           Số vé điện tử (13 số IATA)
                         </label>
                         <input
@@ -1840,7 +2586,7 @@ export default function App() {
                           onChange={(e) =>
                             updatePassengerField(p.id, 'ticketNumber', e.target.value)
                           }
-                          className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-mono-num font-bold"
+                          className="w-full rounded-[6px] border border-[#E4DFD4] bg-white px-2.5 py-1.5 font-mono-num font-medium"
                         />
                       </div>
                     )}
@@ -1863,7 +2609,7 @@ export default function App() {
                     onClick={() => openAddressBook(null)}
                     className="px-3 py-1.5 rounded-lg border brand-border brand-bg-soft brand-text hover:opacity-90 text-xs font-bold flex items-center gap-1.5 transition-opacity whitespace-nowrap cursor-pointer"
                   >
-                    <BookUser className="w-3.5 h-3.5" />
+                    <BookUser className="w-4 h-4" />
                     <span>Nhập hành khách ({savedContacts.length})</span>
                   </button>
                 </div>
@@ -1881,19 +2627,24 @@ export default function App() {
           )}
 
           {/* CHI TIẾT CHẶNG BAY */}
-          <div className="surface-white rounded-xl border border-slate-200 p-4 shadow-sm space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
+          {sectionVisibility.flight && (
+            <div className="acc-card bg-white rounded-[6px] border border-[#E4DFD4] p-4 space-y-3" data-collapsed={collapsedCards.flight ? 'true' : 'false'}>
+            <div className="acc-head flex flex-wrap items-center justify-between gap-2" onClick={(e) => handleAccHeadClick(e, 'flight')}>
               <div className="flex items-center gap-2 min-w-0">
-                <h2 className="text-sm font-bold text-slate-900">Thông tin chi tiết chặng bay</h2>
-                <span className="hidden sm:inline text-xs text-slate-500">·</span>
-                <span className="hidden sm:inline text-xs font-semibold text-slate-600 truncate">
+                <div className="flex items-center gap-2">
+                  <h2 className="form-title">Thông tin chi tiết chặng bay</h2>
+                  <AccChevron open={!collapsedCards.flight} />
+                </div>
+                <span className="hidden sm:inline text-xs text-[#1C1917]">·</span>
+                <span className="hidden sm:inline text-xs text-[#1C1917]">·</span>
+                <span className="hidden sm:inline text-xs font-normal text-[#1C1917] truncate">
                   {airline.name}
                 </span>
               </div>
 
               {/* Thanh Hoàn tác / Làm lại lịch sử chỉnh sửa (tối đa 5 bước) */}
               <div className="flex items-center gap-1.5 shrink-0">
-                <span className="text-[11px] font-tabular text-slate-500 mr-0.5">
+                <span className="text-xs font-tabular text-[#1C1917] mr-0.5">
                   Lịch sử: {flightUndoCount}/{flightMaxHistory}
                 </span>
                 <button
@@ -1919,17 +2670,18 @@ export default function App() {
               </div>
             </div>
 
+            <div className="space-y-3">
             {/* CHỌN NHANH HẠNG VÉ & HÀNH LÝ THEO TỪNG HÃNG */}
             <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="text-[11px] font-bold text-slate-900">
+                <div className="text-xs font-bold text-slate-900">
                   Chọn nhanh hạng vé & tiêu chuẩn hành lý của hãng:
                 </div>
-                <span className="text-[11px] font-mono-num text-slate-600">
+                <span className="text-xs font-mono-num text-[#1C1917]">
                   {airline.iata} · {airline.ticketPrefix}
                 </span>
               </div>
-              <div className="flex flex-wrap gap-1.5">
+              <div className="flex gap-1.5 overflow-x-auto pb-1 scroll-thin">
                 {airline.fareClasses.map((fc, idx) => {
                   const active = idx === selectedFareIdx;
                   return (
@@ -1937,7 +2689,7 @@ export default function App() {
                       key={fc.label}
                       type="button"
                       onClick={() => handleApplyFarePreset(idx)}
-                      className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition-colors whitespace-nowrap cursor-pointer ${
+                      className={`shrink-0 px-2.5 py-1.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
                         active
                           ? 'surface-brand shadow-xs'
                           : 'bg-white border border-slate-300 text-slate-900 hover:bg-slate-100'
@@ -1960,32 +2712,32 @@ export default function App() {
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-bold text-slate-900 mb-1">Thành phố đi</label>
+                <label className="block text-xs font-medium text-slate-900 mb-1">Thành phố đi</label>
                 <input
                   type="text"
                   value={flight.originCity}
                   onChange={(e) =>
                     setFlight((prev) => ({ ...prev, originCity: e.target.value }), 'originCity')
                   }
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 bg-white"
+                className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 bg-white"
                 />
               </div>
               <div>
-                <label className="block text-xs font-bold text-slate-900 mb-1">Thành phố đến</label>
+                <label className="block text-xs font-medium text-slate-900 mb-1">Thành phố đến</label>
                 <input
                   type="text"
                   value={flight.destCity}
                   onChange={(e) =>
                     setFlight((prev) => ({ ...prev, destCity: e.target.value }), 'destCity')
                   }
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 bg-white"
+                className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 bg-white"
                 />
               </div>
             </div>
 
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
               <div>
-                <label className="block text-xs font-bold text-slate-900 mb-1">
+                  <label className="block text-xs font-medium text-slate-900 mb-1">
                   Mã sân bay đi
                 </label>
                 <input
@@ -1997,11 +2749,11 @@ export default function App() {
                       'originCode',
                     )
                   }
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono-num font-bold uppercase bg-white"
+                  className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 font-mono-num font-medium uppercase bg-white"
                 />
               </div>
               <div>
-                <label className="block text-xs font-bold text-slate-900 mb-1">
+                  <label className="block text-xs font-medium text-slate-900 mb-1">
                   Giờ khởi hành
                 </label>
                 <input
@@ -2010,11 +2762,11 @@ export default function App() {
                   onChange={(e) =>
                     setFlight((prev) => ({ ...prev, depTime: e.target.value }), 'depTime')
                   }
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 font-tabular font-semibold bg-white"
+                  className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 font-tabular font-semibold bg-white"
                 />
               </div>
               <div>
-                <label className="block text-xs font-bold text-slate-900 mb-1">
+                  <label className="block text-xs font-medium text-slate-900 mb-1">
                   Mã sân bay đến
                 </label>
                 <input
@@ -2026,25 +2778,72 @@ export default function App() {
                       'destCode',
                     )
                   }
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono-num font-bold uppercase bg-white"
+                  className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 font-mono-num font-medium uppercase bg-white"
                 />
               </div>
               <div>
-                <label className="block text-xs font-bold text-slate-900 mb-1">Giờ hạ cánh</label>
+                <label className="block text-xs font-medium text-slate-900 mb-1">Giờ hạ cánh</label>
                 <input
                   type="text"
                   value={flight.arrTime}
                   onChange={(e) =>
                     setFlight((prev) => ({ ...prev, arrTime: e.target.value }), 'arrTime')
                   }
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 font-tabular font-semibold bg-white"
+                  className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 font-tabular font-semibold bg-white"
                 />
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            {isQuote && (
+              <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end">
+                <div>
+                  <label className="block text-xs font-medium text-slate-900 mb-1">
+                    Kính gửi khách hàng / Công ty (trên báo giá)
+                  </label>
+                  <input
+                    type="text"
+                    value={pricing.quoteRecipient ?? ''}
+                    onChange={(e) =>
+                      setPricing((prev) => ({ ...prev, quoteRecipient: e.target.value }))
+                    }
+                    placeholder="VD: Anh Minh / Công ty TNHH ABC"
+                    className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 bg-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-900 mb-1">
+                    Số lượng hành khách báo giá
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const last = passengers[passengers.length - 1];
+                        if (last) handleRemovePassenger(last.id);
+                      }}
+                      disabled={passengers.length <= 1}
+                      className="btn btn-secondary btn-sm"
+                    >
+                      -
+                    </button>
+                    <span className="font-tabular text-sm font-semibold px-2">
+                      {passengers.length} hành khách
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleAddPassenger}
+                      className="btn btn-secondary btn-sm"
+                    >
+                      +
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 @min-[440px]:grid-cols-3 gap-2.5">
               <div>
-                <label className="block text-xs font-bold text-slate-900 mb-1">
+                  <label className="block text-xs font-medium text-slate-900 mb-1">
                   Ngày khởi hành
                 </label>
                 <input
@@ -2053,11 +2852,11 @@ export default function App() {
                   onChange={(e) =>
                     setFlight((prev) => ({ ...prev, date: e.target.value }), 'date')
                   }
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 bg-white"
+                className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 bg-white"
                 />
               </div>
               <div>
-                <label className="block text-xs font-bold text-slate-900 mb-1">
+                  <label className="block text-xs font-medium text-slate-900 mb-1">
                   Thời gian bay
                 </label>
                 <input
@@ -2066,11 +2865,11 @@ export default function App() {
                   onChange={(e) =>
                     setFlight((prev) => ({ ...prev, duration: e.target.value }), 'duration')
                   }
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 bg-white"
+                className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 bg-white"
                 />
               </div>
               <div>
-                <label className="block text-xs font-bold text-slate-900 mb-1">
+                  <label className="block text-xs font-medium text-slate-900 mb-1">
                   Số hiệu chuyến bay
                 </label>
                 <input
@@ -2082,14 +2881,14 @@ export default function App() {
                       'flightNo',
                     )
                   }
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono-num font-bold uppercase bg-white"
+                  className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 font-mono-num font-medium uppercase bg-white"
                 />
               </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <div>
-                <label className="block text-xs font-bold text-slate-900 mb-1">Sân bay đi</label>
+                <label className="block text-xs font-medium text-slate-900 mb-1">Sân bay đi</label>
                 <input
                   type="text"
                   value={flight.originAirport}
@@ -2099,11 +2898,11 @@ export default function App() {
                       'originAirport',
                     )
                   }
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 bg-white"
+                className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 bg-white"
                 />
               </div>
               <div>
-                <label className="block text-xs font-bold text-slate-900 mb-1">
+                  <label className="block text-xs font-medium text-slate-900 mb-1">
                   Sân bay đến & Nhà ga
                 </label>
                 <input
@@ -2112,14 +2911,14 @@ export default function App() {
                   onChange={(e) =>
                     setFlight((prev) => ({ ...prev, destAirport: e.target.value }), 'destAirport')
                   }
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 bg-white"
+                className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 bg-white"
                 />
               </div>
             </div>
 
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
               <div>
-                <label className="block text-xs font-bold text-slate-900 mb-1">Tàu bay</label>
+                <label className="block text-xs font-medium text-slate-900 mb-1">Tàu bay</label>
                 <input
                   type="text"
                   list="aircraft-suggestions"
@@ -2127,7 +2926,7 @@ export default function App() {
                   onChange={(e) =>
                     setFlight((prev) => ({ ...prev, aircraft: e.target.value }), 'aircraft')
                   }
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 bg-white"
+                className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 bg-white"
                 />
                 <datalist id="aircraft-suggestions">
                   {airline.fleet.map((f) => (
@@ -2136,18 +2935,18 @@ export default function App() {
                 </datalist>
               </div>
               <div>
-                <label className="block text-xs font-bold text-slate-900 mb-1">Hạng ghế</label>
+                <label className="block text-xs font-medium text-slate-900 mb-1">Hạng ghế</label>
                 <input
                   type="text"
                   value={flight.cabin}
                   onChange={(e) =>
                     setFlight((prev) => ({ ...prev, cabin: e.target.value }), 'cabin')
                   }
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 bg-white"
+                className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 bg-white"
                 />
               </div>
               <div>
-                <label className="block text-xs font-bold text-slate-900 mb-1">
+                  <label className="block text-xs font-medium text-slate-900 mb-1">
                   Hành lý ký gửi
                 </label>
                 <input
@@ -2159,11 +2958,11 @@ export default function App() {
                       'baggageChecked',
                     )
                   }
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 bg-white"
+                className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 bg-white"
                 />
               </div>
               <div>
-                <label className="block text-xs font-bold text-slate-900 mb-1">
+                  <label className="block text-xs font-medium text-slate-900 mb-1">
                   Hành lý xách tay
                 </label>
                 <input
@@ -2175,7 +2974,7 @@ export default function App() {
                       'baggageCarry',
                     )
                   }
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 bg-white"
+                className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 bg-white"
                 />
               </div>
             </div>
@@ -2199,7 +2998,7 @@ export default function App() {
                         'qrCustomData',
                       )
                     }
-                    className="px-2 py-1 rounded-md border brand-border brand-bg-soft brand-text hover:opacity-90 text-[11px] font-bold flex items-center gap-1 transition-opacity whitespace-nowrap cursor-pointer"
+                    className="px-2 py-1 rounded-md border brand-border brand-bg-soft brand-text hover:opacity-90 text-xs font-bold flex items-center gap-1 transition-opacity whitespace-nowrap cursor-pointer"
                   >
                     <Link2 className="w-3 h-3" />
                     <span>Link tra cứu {airline.iata}</span>
@@ -2215,7 +3014,7 @@ export default function App() {
                         'qrCustomData',
                       )
                     }
-                    className="px-2 py-1 rounded-md border border-slate-300 bg-white hover:bg-slate-100 text-[11px] font-bold text-slate-800 transition-colors whitespace-nowrap cursor-pointer"
+                    className="px-2 py-1 rounded-md border border-slate-300 bg-white hover:bg-slate-100 text-xs font-bold text-slate-800 transition-colors whitespace-nowrap cursor-pointer"
                   >
                     Tóm tắt chuyến bay
                   </button>
@@ -2225,7 +3024,7 @@ export default function App() {
                       onClick={() =>
                         setFlight((prev) => ({ ...prev, qrCustomData: '' }), 'qrCustomData')
                       }
-                      className="px-2 py-1 rounded-md border border-slate-300 bg-white hover:bg-slate-100 text-[11px] font-bold text-slate-700 flex items-center gap-1 transition-colors whitespace-nowrap cursor-pointer"
+                      className="px-2 py-1 rounded-md border border-slate-300 bg-white hover:bg-slate-100 text-xs font-bold text-[#1C1917] flex items-center gap-1 transition-colors whitespace-nowrap cursor-pointer"
                     >
                       <RotateCcw className="w-3 h-3" />
                       <span>Mặc định</span>
@@ -2244,10 +3043,10 @@ export default function App() {
                   )
                 }
                 placeholder={`Để trống để dùng mặc định (${airline.ticketPrefix}-${flight.pnr.trim().toUpperCase() || 'PENDING'}) hoặc dán URL tra cứu...`}
-                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-mono-num text-slate-900"
+                className="w-full rounded-[6px] border border-[#E4DFD4] bg-white px-3 py-2 text-xs font-mono-num text-slate-900"
               />
 
-              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#1C1917]">
                 <span className="truncate">
                   Đang mã hóa vào QR:{' '}
                   <span className="font-mono-num font-bold text-slate-900">
@@ -2260,15 +3059,21 @@ export default function App() {
                 </span>
               </div>
             </div>
+            </div>
           </div>
+          )}
 
           {/* BẢNG GIÁ & MÃ GIẢM GIÁ */}
-          <div className="surface-white rounded-xl border border-slate-200 p-4 shadow-sm space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="text-sm font-bold text-slate-900">
-                Chiết tính giá vé & áp mã giảm giá
+          {sectionVisibility.pricing && (
+            <div className="acc-card bg-white rounded-[6px] border border-[#E4DFD4] p-4 space-y-3" data-collapsed={collapsedCards.pricing ? 'true' : 'false'}>
+            <div className="acc-head flex items-center justify-between gap-2" onClick={(e) => handleAccHeadClick(e, 'pricing')}>
+              <div className="flex items-center gap-2">
+                <h2 className="form-title">
+                Chiết tính giá vé & mã giảm giá
               </h2>
-              <label className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-900 cursor-pointer">
+                <AccChevron open={!collapsedCards.pricing} />
+              </div>
+              <label className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-900 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={pricing.showPrice}
@@ -2281,31 +3086,78 @@ export default function App() {
               </label>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            {isQuote && (
+              <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end">
+                <div>
+                  <label className="block text-xs font-medium text-slate-900 mb-1">
+                    Kính gửi khách hàng / Công ty (trên báo giá)
+                  </label>
+                  <input
+                    type="text"
+                    value={pricing.quoteRecipient ?? ''}
+                    onChange={(e) =>
+                      setPricing((prev) => ({ ...prev, quoteRecipient: e.target.value }))
+                    }
+                    placeholder="VD: Anh Minh / Công ty TNHH ABC"
+                    className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 bg-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-900 mb-1">
+                    Số lượng hành khách báo giá
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const last = passengers[passengers.length - 1];
+                        if (last) handleRemovePassenger(last.id);
+                      }}
+                      disabled={passengers.length <= 1}
+                      className="btn btn-secondary btn-sm"
+                    >
+                      -
+                    </button>
+                    <span className="font-tabular text-sm font-semibold px-2">
+                      {passengers.length} hành khách
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleAddPassenger}
+                      className="btn btn-secondary btn-sm"
+                    >
+                      +
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 @min-[440px]:grid-cols-3 gap-2.5">
               <div>
-                <label className="block text-xs font-bold text-slate-900 mb-1">
+                  <label className="block text-xs font-medium text-slate-900 mb-1">
                   Giá vé gốc hãng (VNĐ)
                 </label>
                 <input
                   type="text"
                   value={pricing.basePrice}
                   onChange={(e) => handleCurrencyFieldChange('basePrice', e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 font-tabular font-bold bg-white"
+                className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 font-tabular font-medium bg-white"
                 />
               </div>
               <div>
-                <label className="block text-xs font-bold text-slate-900 mb-1">
+                  <label className="block text-xs font-medium text-slate-900 mb-1">
                   Phí dịch vụ xuất vé (VNĐ)
                 </label>
                 <input
                   type="text"
                   value={pricing.serviceFee}
                   onChange={(e) => handleCurrencyFieldChange('serviceFee', e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 font-tabular bg-white"
+                className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 font-tabular bg-white"
                 />
               </div>
               <div>
-                <label className="block text-xs font-bold text-slate-900 mb-1">
+                  <label className="block text-xs font-medium text-slate-900 mb-1">
                   Mã giảm giá (Promo Code)
                 </label>
                 <input
@@ -2314,37 +3166,37 @@ export default function App() {
                   onChange={(e) =>
                     setPricing((prev) => ({ ...prev, promoCode: e.target.value.toUpperCase() }))
                   }
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono-num font-bold uppercase bg-white"
+                  className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 font-mono-num font-medium uppercase bg-white"
                 />
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-end">
+            <div className="grid grid-cols-1 @min-[440px]:grid-cols-3 gap-2.5 items-end">
               <div>
-                <label className="block text-xs font-bold text-slate-900 mb-1">
+                  <label className="block text-xs font-medium text-slate-900 mb-1">
                   Loại ưu đãi giảm giá
                 </label>
                 <select
                   value={pricing.discountType}
                   onChange={(e) => handleDiscountTypeChange(e.target.value as DiscountType)}
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 bg-white"
+                className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 bg-white"
                 >
                   <option value="amount">Giảm trực tiếp (VNĐ)</option>
                   <option value="percent">Giảm theo phần trăm (%)</option>
                 </select>
               </div>
               <div>
-                <label className="block text-xs font-bold text-slate-900 mb-1">
+                  <label className="block text-xs font-medium text-slate-900 mb-1">
                   Mức giảm áp dụng
                 </label>
                 <input
                   type="text"
                   value={pricing.discountVal}
                   onChange={(e) => handleDiscountValChange(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 font-tabular font-bold bg-white"
+                className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 font-tabular font-medium bg-white"
                 />
               </div>
-              <div className="flex gap-1.5">
+              <div className="flex flex-wrap gap-1.5">
                 <button
                   type="button"
                   onClick={() => applyQuickPromo('UUDAI150', 'amount', '150.000')}
@@ -2369,6 +3221,7 @@ export default function App() {
               </div>
             </div>
 
+            {sectionVisibility.addOns && (
             <AddOnServicesPanel
               addOns={pricing.addOns}
               passengerCount={passengers.length}
@@ -2380,36 +3233,21 @@ export default function App() {
               onClearSelectedAddOns={handleClearSelectedAddOns}
               onSyncQtyWithPassengers={handleSyncAddOnQtyWithPassengers}
             />
+            )}
 
             {(() => {
-              const baseVal = parseCurrency(pricing.basePrice);
-              const feeVal = parseCurrency(pricing.serviceFee);
-              const addOnVal = pricing.addOns
-                .filter((a) => a.selected && a.quantity > 0)
-                .reduce((sum, a) => sum + parseCurrency(a.unitPrice) * a.quantity, 0);
-              const subVal = baseVal + feeVal + addOnVal;
-              const discVal =
-                pricing.discountType === 'amount'
-                  ? parseCurrency(pricing.discountVal)
-                  : Math.round(
-                      subVal *
-                        (Math.min(
-                          100,
-                          parseFloat(String(pricing.discountVal).replace(/[^\d.]/g, '')) || 0,
-                        ) /
-                          100),
-                    );
-              const grandTotal = Math.max(0, subVal - discVal);
+              const { subtotal: subVal, addOns: addOnVal, finalPrice: grandTotal } =
+                computePriceBreakdown(pricing);
               return (
                 <div className="p-3 rounded-lg brand-bg-soft border brand-border flex flex-wrap items-center justify-between gap-2 text-xs">
-                  <div className="text-slate-700 space-y-0.5">
+                  <div className="text-[#1C1917] space-y-0.5">
                     <div>
                       Tạm tính:{' '}
                       <span className="font-tabular font-bold text-slate-900">
                         {formatCurrency(subVal)} đ
                       </span>
                       {addOnVal > 0 && (
-                        <span className="text-slate-600">
+                        <span className="text-[#1C1917]">
                           {' '}
                           (gồm +{formatCurrency(addOnVal)} đ dịch vụ)
                         </span>
@@ -2426,84 +3264,601 @@ export default function App() {
               );
             })()}
             </div>
-          </div>
+          )}
+
+          {/* THANH TOÁN */}
+          {sectionVisibility.payment && mode !== 'quote' && mode !== 'confirm' && (
+            <div className="acc-card bg-white rounded-[6px] border border-[#E4DFD4] p-4 space-y-3" data-collapsed={collapsedCards.payment ? 'true' : 'false'}>
+              <div className="acc-head flex items-center gap-2" onClick={(e) => handleAccHeadClick(e, 'payment')}>
+                <h2 className="form-title">Thanh toán</h2>
+                <AccChevron open={!collapsedCards.payment} />
+              </div>
+
+            <div className="grid grid-cols-1 @min-[440px]:grid-cols-3 gap-2.5">
+                <div>
+                  <label className="block text-xs font-medium text-slate-900 mb-1">
+                    Trạng thái thanh toán
+                  </label>
+                  <select
+                    value={payment.status}
+                    onChange={(e) =>
+                      setPayment((prev) => ({ ...prev, status: e.target.value as PaymentInfo['status'] }))
+                    }
+                    className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 bg-white"
+                  >
+                    <option value="auto">Mặc định: chưa thanh toán</option>
+                    <option value="unpaid">Chưa thanh toán</option>
+                    <option value="partial">Thanh toán một phần</option>
+                    <option value="paid">Đã thanh toán</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-900 mb-1">
+                    Hình thức thanh toán
+                  </label>
+                  <select
+                    value={payment.method}
+                    onChange={(e) => setPayment((prev) => ({ ...prev, method: e.target.value }))}
+                    className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 bg-white"
+                  >
+                    <option>VNPay</option>
+                    <option>Tiền mặt</option>
+                    <option>Chuyển khoản</option>
+                    <option>Thẻ ATM / Visa / Master</option>
+                    <option>Ví điện tử (MoMo / ZaloPay)</option>
+                    <option>Công nợ đại lý</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-900 mb-1">
+                    Số tiền đã thanh toán (VNĐ)
+                  </label>
+                  <input
+                    type="text"
+                    value={payment.paidAmount}
+                    placeholder="VD: 2.000.000"
+                    onChange={(e) => {
+                      const formatted = e.target.value.replace(/[^\d]/g, '').replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+                      // Typing an amount means a partial payment unless the agent already marked it paid.
+                      setPayment((prev) => ({
+                        ...prev,
+                        paidAmount: formatted,
+                        status: formatted && prev.status !== 'paid' ? 'partial' : prev.status,
+                      }));
+                    }}
+                    className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 font-tabular bg-white disabled:bg-slate-100"
+                  />
+                  {payment.status === 'partial' &&
+                    computeFinalPrice(pricing) > 0 &&
+                    parseCurrency(payment.paidAmount || '') >= computeFinalPrice(pricing) && (
+                      <div className="mt-1 text-xs leading-snug" style={{ color: 'var(--warning)' }}>
+                        Số tiền đã thanh toán không nhỏ hơn tổng hóa đơn ({formatCurrency(computeFinalPrice(pricing))} đ).
+                        Hãy sửa lại số tiền, hoặc chọn trạng thái &quot;Đã thanh toán&quot; nếu khách đã trả đủ.
+                      </div>
+                    )}
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-900 mb-1">
+                  Hạn thanh toán (hiện trên hóa đơn chưa thanh toán)
+                </label>
+                <input
+                  type="text"
+                  value={payment.paymentDueDate ?? ''}
+                  onChange={(e) =>
+                    setPayment((prev) => ({ ...prev, paymentDueDate: e.target.value }))
+                  }
+                  placeholder="VD: Trước 18:00 ngày 24/12/2026 (để trống sẽ lấy theo Hạn giữ chỗ)"
+                  className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 bg-white"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="text-xs font-semibold" style={{ color: 'var(--ink)' }}>
+                  Thông tin tạo mã QR chuyển khoản
+                </div>
+                <div className="grid grid-cols-1 gap-2.5">
+                  <div>
+                    <label className="block text-xs font-medium text-slate-900 mb-1">Ngân hàng</label>
+                    <input
+                      type="text"
+                      list="agentdesk-bank-suggestions-inline"
+                      value={agency.bankName}
+                      onChange={(e) => handleInlineAgencyUpdate({ ...agency, bankName: e.target.value })}
+                      placeholder="Ví dụ: Vietcombank"
+                      className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 bg-white"
+                    />
+                    <datalist id="agentdesk-bank-suggestions-inline">
+                      {BANK_SUGGESTIONS.map((b) => (
+                        <option key={b} value={b} />
+                      ))}
+                    </datalist>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-900 mb-1">Số tài khoản</label>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      value={agency.bankAccountNumber}
+                      onChange={(e) => handleInlineAgencyUpdate({ ...agency, bankAccountNumber: e.target.value })}
+                      placeholder="Số tài khoản nhận tiền"
+                      className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 font-tabular bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-900 mb-1">Chủ tài khoản</label>
+                    <input
+                      type="text"
+                      value={agency.bankAccountHolder}
+                      onChange={(e) => handleInlineAgencyUpdate({ ...agency, bankAccountHolder: e.target.value.toUpperCase() })}
+                      placeholder="TEN CHU TAI KHOAN"
+                      className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-900 mb-1">Nội dung chuyển khoản</label>
+                    <input
+                      type="text"
+                      maxLength={80}
+                      value={payment.transferNote ?? ''}
+                      onChange={(e) => setPayment((prev) => ({ ...prev, transferNote: e.target.value }))}
+                      placeholder={`Để trống: Thanh toan ve may bay ${flight.pnr.trim().toUpperCase()}`}
+                      className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 bg-white"
+                    />
+                  </div>
+                </div>
+                <div className="text-xs" style={{ color: buildVietQrPayload(agency.bankName, agency.bankAccountNumber) ? 'var(--success)' : 'var(--danger)' }}>
+                  {buildVietQrPayload(agency.bankName, agency.bankAccountNumber)
+                    ? 'Đã nhận diện ngân hàng, mã QR hiện trên phiếu. Khách tự nhập số tiền và nội dung.'
+                    : 'Chưa nhận diện được ngân hàng hoặc số tài khoản, mã QR chưa hiện trên phiếu.'}
+                </div>
+              </div>
+
+              {mode === 'invoice' && (
+                <div className="pt-2 border-t border-[#E4DFD4] space-y-2">
+                  <div className="text-xs font-semibold" style={{ color: 'var(--ink)' }}>
+                    Thông tin bên mua / Xuất hóa đơn VAT (tùy chọn)
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div className="sm:col-span-2">
+                      <label className="block text-xs font-medium text-slate-900 mb-1">
+                        Tên đơn vị / Người mua hàng
+                      </label>
+                      <input
+                        type="text"
+                        value={payment.buyerName ?? ''}
+                        onChange={(e) => setPayment((prev) => ({ ...prev, buyerName: e.target.value }))}
+                        placeholder="VD: CÔNG TY TNHH ABC (để trống nếu xuất theo tên khách)"
+                        className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-slate-900 mb-1">Mã số thuế</label>
+                      <input
+                        type="text"
+                        value={payment.buyerTaxCode ?? ''}
+                        onChange={(e) => setPayment((prev) => ({ ...prev, buyerTaxCode: e.target.value }))}
+                        placeholder="VD: 0312345678"
+                        className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 font-tabular bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-slate-900 mb-1">Email nhận hóa đơn</label>
+                      <input
+                        type="email"
+                        value={payment.buyerEmail ?? ''}
+                        onChange={(e) => setPayment((prev) => ({ ...prev, buyerEmail: e.target.value }))}
+                        placeholder="VD: ketoan@congty.vn"
+                        className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 bg-white"
+                      />
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label className="block text-xs font-medium text-slate-900 mb-1">Địa chỉ đơn vị</label>
+                      <input
+                        type="text"
+                        value={payment.buyerAddress ?? ''}
+                        onChange={(e) => setPayment((prev) => ({ ...prev, buyerAddress: e.target.value }))}
+                        placeholder="VD: 123 Lê Lợi, Quận 1, TP.HCM"
+                        className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 bg-white"
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center gap-3 pt-1">
+                <button
+                  type="button"
+                  onClick={handleCreateVnpayLink}
+                  disabled={vnpayLoading}
+                  className="btn btn-primary"
+                >
+                  {vnpayLoading ? 'Đang tạo link...' : 'Tạo link thanh toán VNPay'}
+                </button>
+                {payment.gatewayUrl ? (
+                  <>
+                    <span className="text-xs" style={{ color: '#44403C' }}>
+                      Đã tạo link cho{' '}
+                      <b className="font-tabular">{formatCurrency(payment.gatewayAmount ?? 0)} đ</b> · mã{' '}
+                      <span className="font-mono-num">{payment.gatewayTxnRef}</span>
+                    </span>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => {
+                        navigator.clipboard?.writeText(payment.gatewayUrl as string);
+                        showToast('Đã sao chép link thanh toán VNPay');
+                      }}
+                    >
+                      Sao chép link
+                    </button>
+                  </>
+                ) : (
+                  <span className="text-xs" style={{ color: '#6B655C' }}>
+                    Tạo link theo số tiền còn phải thanh toán; mã QR hiện trên phiếu mã đặt chỗ và hóa đơn.
+                  </span>
+                )}
+              </div>
+
+              {vnpayResults.length > 0 && (
+                <div className="pt-2 border-t border-[#E4DFD4] space-y-1.5">
+                  <div className="text-xs font-semibold" style={{ color: 'var(--ink)' }}>
+                    Kết quả thanh toán VNPay đã xác thực chữ ký
+                  </div>
+                  {vnpayResults.slice(0, 3).map((item) => (
+                    <div
+                      key={`${item.txnRef}-${item.responseCode}-${item.transactionNo}`}
+                      className="text-xs px-2 py-1.5 rounded-[6px]"
+                      style={{
+                        backgroundColor: item.valid && isVnpaySuccess(item) ? '#ECFDF5' : '#FEF2F2',
+                        color: item.valid && isVnpaySuccess(item) ? '#065F46' : '#991B1B',
+                      }}
+                    >
+                      <b className="font-mono-num">{item.txnRef}</b>
+                      {item.valid ? ` · ${item.responseCode} · ${item.message}` : ' · chữ ký không hợp lệ'}
+                      {item.amount > 0 ? ` · ${formatCurrency(item.amount)} đ` : ''}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           )}
         </section>
 
-        {/* CỘT PHẢI: XEM TRƯỚC PHIẾU & XUẤT ẢNH (5 CỘT) */}
+        {/* CỘT PHẢI: XEM TRƯỚC PHIẾU & XUẤT ẢNH */}
         <section
-          className={`lg:col-span-5 space-y-3 lg:sticky lg:top-[108px] ${
+          className={`min-w-0 space-y-3 lg:sticky lg:top-[118px] lg:max-h-[calc(100vh-130px)] lg:overflow-y-auto lg:pr-2 ${
             mobileView === 'form' ? 'hidden lg:block' : 'block'
           }`}
         >
+          {/* CHỌN LOẠI PHIẾU TRONG TAB ĐANG MỞ (KHI TAB GỒM NHIỀU MẪU PHIẾU) */}
+          {activeTabGroup.modes.length > 1 && (
+            <div className="bg-white rounded-[6px] border border-[#E4DFD4] px-3 py-2 flex flex-wrap items-center gap-x-3 gap-y-1.5">
+              <span className="form-title whitespace-nowrap">Loại phiếu:</span>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {activeTabGroup.modes.map((sub) => {
+                  const selected = mode === sub.id;
+                  return (
+                    <button
+                      key={sub.id}
+                      type="button"
+                      aria-pressed={selected}
+                      onClick={() => handleSwitchMode(sub.id)}
+                      className={`btn btn-sm ${selected ? 'btn-primary' : 'btn-secondary'}`}
+                    >
+                      {sub.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* NHẮC CHỌN / THIẾT LẬP HỒ SƠ ĐẠI LÝ KHI CHƯA CÓ ĐẠI LÝ ĐANG CHỌN */}
+          {!isAgencyConfigured(agency) && ticketVisibility.agencyBranding && (
+            <div
+              className="rounded-[6px] border px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs"
+              style={{ backgroundColor: '#FFFBEB', borderColor: '#FDE68A', color: '#92400E' }}
+            >
+              <span>
+                {agencyProfiles.length > 0
+                  ? 'Đang ở chế độ phiếu trung lập (chưa gắn tên đại lý). Chọn hồ sơ đại lý ở góc trên nếu muốn in tên & hotline phòng vé.'
+                  : 'Chưa thiết lập hồ sơ đại lý — phiếu hiện chỉ hiển thị thông tin hãng bay. Mỗi đại lý tự nhập hồ sơ riêng để in lên phiếu.'}
+              </span>
+              <button
+                type="button"
+                onClick={() => setAgencyModalOpen(true)}
+                className="btn btn-sm btn-secondary"
+              >
+                {agencyProfiles.length > 0 ? 'Chọn / Quản lý đại lý' : 'Thiết lập đại lý'}
+              </button>
+            </div>
+          )}
+
           {/* THANH CÔNG CỤ XUẤT ẢNH & PDF */}
-          <div className="surface-white rounded-xl border border-slate-200 p-3 shadow-sm flex flex-wrap items-center justify-between gap-2">
-            <span className="text-xs font-bold text-slate-900 whitespace-nowrap">
-              Xuất phiếu gửi khách:
+          <div className="bg-white rounded-[6px] border border-[#E4DFD4] px-3 py-2 flex flex-wrap items-center gap-x-3 gap-y-1.5">
+            <span className="form-title whitespace-nowrap">
+              Xuất phiếu:
             </span>
-            <div className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto">
+            <div className="flex flex-wrap items-center gap-1.5">
               <button
                 type="button"
                 disabled={isExporting}
                 onClick={handleShareImage}
-                className="flex-1 sm:flex-initial px-3 py-2 rounded-lg surface-brand text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm hover:opacity-95 disabled:opacity-60 transition-opacity whitespace-nowrap shrink-0 cursor-pointer"
+                className="btn btn-primary"
               >
-                <Share2 className="w-3.5 h-3.5" />
+                {isExporting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Share2 className="w-4 h-4" />}
                 <span>Gửi Zalo / Chia sẻ</span>
               </button>
               <button
                 type="button"
                 disabled={isExporting}
                 onClick={handleCopyImage}
-                className="px-2.5 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-900 text-xs font-bold flex items-center gap-1 disabled:opacity-60 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                className="btn btn-secondary"
               >
-                <Copy className="w-3.5 h-3.5" />
+                {isExporting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Copy className="w-4 h-4" />}
                 <span>Copy ảnh</span>
               </button>
               <button
                 type="button"
                 disabled={isExporting}
                 onClick={handleDownloadPng}
-                className="px-2.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center gap-1 disabled:opacity-60 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                className="btn btn-secondary"
               >
-                <Download className="w-3.5 h-3.5" />
+                {isExporting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
                 <span>Tải PNG</span>
               </button>
               <button
                 type="button"
                 disabled={isExporting}
                 onClick={handleDownloadPdf}
-                className="px-2.5 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-900 text-xs font-bold flex items-center gap-1 disabled:opacity-60 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                className="btn btn-secondary"
               >
-                <FileText className="w-3.5 h-3.5" />
+                {isExporting ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileText className="w-4 h-4" />}
                 <span>Tải PDF</span>
               </button>
               <button
                 type="button"
+                disabled={isExporting}
                 onClick={handleCopyEmailContent}
-                className="px-2.5 py-2 rounded-lg border brand-border brand-bg-soft brand-text hover:opacity-90 text-xs font-bold flex items-center gap-1.5 transition-opacity whitespace-nowrap shrink-0 cursor-pointer"
+                className="btn btn-secondary"
               >
-                {emailCopied ? (
-                  <Check className="w-3.5 h-3.5" />
-                ) : (
-                  <Mail className="w-3.5 h-3.5" />
-                )}
-                <span>{emailCopied ? 'Đã sao chép email' : 'Sao chép nội dung email'}</span>
+                <Copy className="w-4 h-4" />
+                <span>Copy nội dung gửi khách</span>
               </button>
             </div>
           </div>
 
+          {/* NÚT ẨN / HIỆN THÔNG TIN TRÊN PHIẾU */}
+          {(() => {
+            type VisItem = { id: string; label: string; modes: AppMode[]; on: boolean; toggle: () => void; locked?: boolean };
+            const flip = (key: keyof TicketVisibility) =>
+              setTicketVisibility((prev) => ({ ...prev, [key]: !prev[key] }));
+            const items: VisItem[] = [
+              {
+                id: 'quoteRecipient',
+                label: 'Khách & SL dự kiến',
+                modes: ['quote'],
+                on: ticketVisibility.quoteRecipient,
+                toggle: () => flip('quoteRecipient'),
+              },
+              {
+                id: 'bookingStatus',
+                label: 'Trạng thái',
+                modes: ['confirm', 'pnr', 'eticket'],
+                on: ticketVisibility.bookingStatus,
+                toggle: () => flip('bookingStatus'),
+              },
+              {
+                id: 'paymentStatus',
+                label: 'Tình trạng thanh toán',
+                modes: ['confirm', 'pnr', 'eticket'],
+                on: ticketVisibility.paymentStatus,
+                toggle: () => flip('paymentStatus'),
+              },
+              {
+                id: 'holdDeadline',
+                label: mode === 'eticket' ? 'Ngày xuất vé' : 'Hạn giữ chỗ',
+                modes: ['confirm', 'pnr', 'eticket'],
+                on: ticketVisibility.holdDeadline,
+                toggle: () => flip('holdDeadline'),
+              },
+              {
+                id: 'qr',
+                label: 'Mã QR tra cứu',
+                modes: ['confirm', 'pnr', 'eticket', 'boarding', 'invoice'],
+                on: ticketVisibility.qr,
+                toggle: () => flip('qr'),
+              },
+              {
+                id: 'ticketNumber',
+                label: 'Số vé (13 số)',
+                modes: ['eticket', 'boarding', 'invoice'],
+                on: ticketVisibility.ticketNumber,
+                toggle: () => flip('ticketNumber'),
+              },
+              {
+                id: 'id',
+                label: 'CCCD / Hộ chiếu',
+                modes: ['confirm', 'pnr', 'eticket'],
+                on: passengerPrivacy.showIdNumber,
+                toggle: () => setPassengerPrivacy((prev) => ({ ...prev, showIdNumber: !prev.showIdNumber })),
+              },
+              {
+                id: 'dob',
+                label: 'Ngày sinh',
+                modes: ['confirm', 'pnr', 'eticket'],
+                on: ticketVisibility.dob,
+                toggle: () => flip('dob'),
+              },
+              {
+                id: 'phone',
+                label: 'Điện thoại',
+                modes: ['confirm', 'pnr', 'eticket', 'invoice'],
+                on: passengerPrivacy.showPhone,
+                toggle: () => setPassengerPrivacy((prev) => ({ ...prev, showPhone: !prev.showPhone })),
+              },
+              {
+                id: 'paxExtras',
+                label: 'Ghế & hành lý từng khách',
+                modes: ['confirm', 'pnr', 'eticket'],
+                on: ticketVisibility.paxExtras,
+                toggle: () => flip('paxExtras'),
+              },
+              {
+                id: 'terminalInfo',
+                label: 'Sân bay, nhà ga & tàu bay',
+                modes: ['quote', 'confirm', 'pnr', 'eticket', 'boarding', 'invoice'],
+                on: ticketVisibility.terminalInfo,
+                toggle: () => flip('terminalInfo'),
+              },
+              {
+                id: 'baggage',
+                label: 'Hành lý',
+                modes: ['quote', 'confirm', 'pnr', 'eticket', 'boarding', 'invoice'],
+                on: ticketVisibility.baggage,
+                toggle: () => flip('baggage'),
+              },
+              {
+                id: 'price',
+                label: 'Giá vé',
+                modes: ['quote', 'confirm', 'pnr', 'eticket', 'invoice'],
+                on: pricing.showPrice || mode === 'invoice',
+                locked: mode === 'invoice',
+                toggle: () => setPricing((prev) => ({ ...prev, showPrice: !prev.showPrice })),
+              },
+              {
+                id: 'amountInWords',
+                label: 'Số tiền bằng chữ',
+                modes: ['quote', 'confirm', 'pnr', 'eticket', 'invoice'],
+                on: ticketVisibility.amountInWords,
+                toggle: () => flip('amountInWords'),
+              },
+              {
+                id: 'fareConditions',
+                label: 'Điều kiện vé & hiệu lực',
+                modes: ['quote', 'confirm', 'eticket'],
+                on: ticketVisibility.fareConditions,
+                toggle: () => flip('fareConditions'),
+              },
+              {
+                id: 'notices',
+                label: 'Lưu ý làm thủ tục',
+                modes: ['pnr', 'eticket', 'boarding'],
+                on: ticketVisibility.notices,
+                toggle: () => flip('notices'),
+              },
+              {
+                id: 'boardingDisclaimer',
+                label: 'Khuyến cáo thẻ lên máy bay',
+                modes: ['boarding'],
+                on: ticketVisibility.boardingDisclaimer,
+                toggle: () => flip('boardingDisclaimer'),
+              },
+              {
+                id: 'invoiceStamp',
+                label: 'Dấu trạng thái thanh toán',
+                modes: ['invoice'],
+                on: ticketVisibility.invoiceStamp,
+                toggle: () => flip('invoiceStamp'),
+              },
+              {
+                id: 'buyerInfo',
+                label: 'Thông tin xuất hóa đơn',
+                modes: ['invoice'],
+                on: ticketVisibility.buyerInfo,
+                toggle: () => flip('buyerInfo'),
+              },
+              {
+                id: 'bankTransfer',
+                label: 'Chuyển khoản & VietQR',
+                modes: ['invoice'],
+                on: ticketVisibility.bankTransfer,
+                toggle: () => flip('bankTransfer'),
+              },
+              {
+                id: 'onlinePayment',
+                label: 'Cổng VNPAY',
+                modes: ['invoice'],
+                on: ticketVisibility.onlinePayment,
+                toggle: () => flip('onlinePayment'),
+              },
+              {
+                id: 'signatures',
+                label: 'Chữ ký & xác nhận',
+                modes: ['confirm'],
+                on: ticketVisibility.signatures,
+                toggle: () => flip('signatures'),
+              },
+              {
+                id: 'agencyBranding',
+                label: 'Thông tin đại lý',
+                modes: ['quote', 'confirm', 'pnr', 'eticket', 'boarding', 'invoice'],
+                on: ticketVisibility.agencyBranding,
+                toggle: () => flip('agencyBranding'),
+              },
+              {
+                id: 'legalFooter',
+                label: 'Pháp lý chân phiếu',
+                modes: ['quote', 'confirm', 'pnr', 'eticket', 'boarding', 'invoice'],
+                on: ticketVisibility.legalFooter,
+                toggle: () => flip('legalFooter'),
+              },
+            ];
+            const visible = items.filter((item) => item.modes.includes(mode));
+            if (visible.length === 0) return null;
+            const hiddenCount = visible.filter((item) => !item.on).length;
+            return (
+              <div className="bg-white rounded-[6px] border border-[#E4DFD4] px-3 py-2 flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                <span className="form-title whitespace-nowrap">Ẩn / hiện trên phiếu</span>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {visible.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      disabled={item.locked}
+                      aria-pressed={item.on}
+                      title={item.locked ? 'Hóa đơn luôn hiển thị giá' : item.on ? 'Bấm để ẩn' : 'Bấm để hiện'}
+                      onClick={item.toggle}
+                      className={`btn btn-sm ${item.on ? 'btn-chip-on' : 'btn-secondary'}`}
+                    >
+                      {item.on ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+                      <span style={item.on ? undefined : { textDecoration: 'line-through', opacity: 0.7 }}>
+                        {item.label}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+                {hiddenCount > 0 && (
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-secondary ml-auto"
+                    onClick={() => {
+                      setTicketVisibility(DEFAULT_TICKET_VISIBILITY);
+                      setPassengerPrivacy((prev) => ({ ...prev, showIdNumber: true, showPhone: true }));
+                      setPricing((prev) => ({ ...prev, showPrice: true }));
+                    }}
+                  >
+                    Hiện tất cả
+                  </button>
+                )}
+              </div>
+            );
+          })()}
+
           {/* KHUNG CO GIÃN ĐA THIẾT BỊ */}
           <div
             ref={previewWrapperRef}
-            className="w-full flex justify-center overflow-hidden bg-slate-200/70 rounded-xl p-2 sm:p-3 border border-slate-300"
+            className="w-full flex justify-center overflow-hidden bg-[#E9ECEF] rounded-[4px] p-2 sm:p-3 border border-[#E4DFD4]"
           >
             <div
-              className="flex justify-center"
+              className="flex justify-center w-full"
               style={{ height: scaledHeight ? `${scaledHeight}px` : 'auto' }}
             >
               <div
                 ref={scaleWrapperRef}
+                className="w-[460px] lg:w-[820px] shrink-0"
                 style={{
                   transform: `scale(${previewScale})`,
                   transformOrigin: 'top center',
@@ -2517,8 +3872,17 @@ export default function App() {
                   flight={flight}
                   passengers={passengers}
                   pricing={pricing}
+                  payment={payment}
                   agency={agency}
                   passengerPrivacy={passengerPrivacy}
+                  boardingPass={{
+                    seatNumber,
+                    boardingGate,
+                    boardingTime,
+                    boardingGroup,
+                    checkInCounter,
+                  }}
+                  visibility={ticketVisibility}
                 />
               </div>
             </div>
@@ -2526,12 +3890,17 @@ export default function App() {
         </section>
       </main>
 
-      {/* MODAL CẤU HÌNH PHÒNG VÉ / ĐẠI LÝ */}
+      {/* MODAL QUẢN LÝ HỒ SƠ NHIỀU ĐẠI LÝ / PHÒNG VÉ */}
       <AgencyModal
         isOpen={agencyModalOpen}
-        agency={agency}
+        profiles={agencyProfiles}
+        activeProfileId={activeAgencyId}
+        currentAgency={agency}
         onClose={() => setAgencyModalOpen(false)}
-        onSave={handleSaveAgency}
+        onSelectProfile={handleSelectAgencyProfile}
+        onSaveProfile={handleSaveAgencyProfile}
+        onDeleteProfile={handleDeleteAgencyProfile}
+        onImportProfiles={handleImportAgencyProfiles}
       />
 
       {/* MODAL SỔ HÀNH KHÁCH THÂN THIẾT (ADDRESS BOOK) */}
@@ -2548,7 +3917,7 @@ export default function App() {
 
       {/* TOAST THÔNG BÁO */}
       {toastMessage && (
-        <div className="fixed bottom-4 right-4 z-50 surface-brand px-4 py-2.5 rounded-lg shadow-lg text-xs font-bold text-white">
+        <div className="fixed bottom-4 right-4 z-50 surface-brand px-4 py-2.5 rounded-[6px] text-xs font-medium text-white">
           {toastMessage}
         </div>
       )}

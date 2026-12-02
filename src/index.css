@@ -1,11 +1,76 @@
 @import "tailwindcss";
 
 :root {
-  --brand-primary: #006885;
-  --brand-secondary: #004459;
-  --brand-accent: #DCA226;
-  --brand-soft: #EEF7FA;
-  --brand-border: #9ED3E3;
+  /* Brand colors (synced from airline config via App.tsx) */
+  --brand-primary: #00798C;
+  --brand-secondary: #00505E;
+  --brand-accent: #E2B007;
+  --brand-soft: #E3F3F5;
+  --brand-border: #BCDDE2;
+  --text-muted: #6B655C;
+
+  /* Ink hierarchy + semantic colors */
+  --ink: #1C1917;
+  --ink-2: #44403C;
+  --ink-3: #6B655C;
+  --success: #047857;
+  --danger: #B91C1C;
+  --warning: #92400E;
+  --info: #1D4ED8;
+
+  /* Brand RGB for rgba() usage in shadows/gradients */
+  --brand-primary-rgb: 0, 121, 140;
+  --brand-secondary-rgb: 0, 80, 94;
+  --brand-accent-rgb: 226, 176, 7;
+
+  /* Typography scale — fixed sizes so the exported ticket looks identical on every screen (min 12px) */
+  --scale-xs: 0.75rem;
+  --scale-sm: 0.8125rem;
+  --scale-base: 0.875rem;
+  --scale-lg: 1rem;
+  --scale-xl: 1.25rem;
+  --scale-2xl: 1.5rem;
+  --scale-3xl: 1.75rem;
+
+  /* Tail fin sizing — responsive, used via var(--tail-fin-*) */
+  --tail-fin-sm: clamp(20px, 18px + 1vw, 28px);   /* selector cards */
+  --tail-fin-md: clamp(28px, 24px + 2vw, 40px);   /* ticket body route line */
+  --tail-fin-lg: clamp(36px, 30px + 3vw, 52px);   /* ticket footer */
+
+  /* Spacing scale — consistent rhythm */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+
+  /* Border radius */
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 12px;
+
+  /* Shadows — brand-aware */
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.05);
+  --shadow-md: 0 4px 8px rgba(0, 0, 0, 0.08);
+  --shadow-lg: 0 8px 24px rgba(0, 0, 0, 0.1);
+  --shadow-brand: 0 0 0 1px var(--brand-primary), 0 4px 16px rgba(var(--brand-primary-rgb, 0, 95, 134), 0.15);
+
+  /* Transitions */
+  --transition-fast: 120ms ease;
+  --transition-base: 200ms ease;
+  --transition-slow: 300ms ease;
+
+  /* Z-index layers */
+  --z-base: 1;
+  --z-raised: 10;
+  --z-overlay: 100;
+  --z-modal: 1000;
+  --z-toast: 2000;
 }
 
 * {
@@ -14,19 +79,27 @@
 }
 
 body {
-  font-family: 'Be Vietnam Pro', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
-  background-color: #F1F5F9;
-  color: #0F172A;
+  font-family: Arial, 'Helvetica Neue', sans-serif;
+  background-color: #F4F5F6;
+  color: #1C1917;
   overflow-x: hidden;
   margin: 0;
 }
 
 h1, h2, h3, .font-heading {
-  font-family: 'Be Vietnam Pro', 'Inter', sans-serif;
+  font-family: Arial, 'Helvetica Neue', sans-serif;
+}
+
+.font-serif {
+  font-family: 'Source Serif 4', Georgia, serif;
+}
+
+.text-muted {
+  color: var(--ink-3);
 }
 
 .font-tabular {
-  font-family: 'Be Vietnam Pro', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  font-family: Arial, 'Helvetica Neue', sans-serif;
   font-variant-numeric: tabular-nums;
 }
 
@@ -38,7 +111,7 @@ h1, h2, h3, .font-heading {
 /* Ensure inputs do not auto-zoom on iOS */
 input, select, textarea {
   font-size: 15px;
-  color: #0F172A;
+  color: var(--ink);
 }
 
 .brand-bg {
@@ -49,6 +122,7 @@ input, select, textarea {
 }
 .brand-bg-soft {
   background-color: var(--brand-soft);
+  color: #1C1917;
 }
 .brand-accent-bg {
   background-color: var(--brand-accent);
@@ -60,7 +134,7 @@ input, select, textarea {
   border-color: var(--brand-border);
 }
 .brand-text {
-  color: var(--brand-primary);
+  color: var(--ink);
 }
 
 input:focus, select:focus, textarea:focus {
@@ -80,11 +154,11 @@ input:focus, select:focus, textarea:focus {
 /* Standard contrast surfaces */
 .surface-white {
   background-color: #FFFFFF;
-  color: #0F172A;
+  color: #1C1917;
 }
 .surface-white-muted {
-  background-color: #F8FAFC;
-  color: #0F172A;
+  background-color: #F7F4EC;
+  color: #1C1917;
 }
 .surface-brand {
   background-color: var(--brand-primary);
@@ -95,23 +169,48 @@ input:focus, select:focus, textarea:focus {
   color: #FFFFFF;
 }
 
+/* Text hierarchy: three ink levels + semantic colors (all AA on white). */
+.text-slate-900, .text-slate-800 { color: var(--ink); }
+.text-slate-700, .text-slate-600, .text-gray-600 { color: var(--ink-2); }
+.text-slate-500, .text-slate-400, .text-gray-500 { color: var(--ink-3); }
+.text-red-600, .text-red-700 { color: var(--danger); }
+.text-emerald-600 { color: var(--success); }
+.text-blue-700 { color: var(--info); }
+
+.surface-brand *, .surface-brand-dark *, .brand-bg *, .brand-bg-dark *,
+.bg-slate-900.text-white, .bg-slate-900.text-white * {
+  color: #FFFFFF;
+}
+
+label { font-weight: 500; color: var(--ink-2); }
+input::placeholder, textarea::placeholder { color: var(--ink-3); }
+
+h1, h2, h3, h4, .font-heading { font-weight: 700; }
+
+button:focus-visible, [role="tab"]:focus-visible, a:focus-visible {
+  outline: 2px solid var(--brand-primary);
+  outline-offset: 2px;
+}
+
 /*
  * Explicit HEX/RGBA classes for the 460px PNG capture card (#ticket-capture-area)
  * so html2canvas never encounters Tailwind v4 oklch()/oklab() colors.
  */
 #ticket-capture-area {
-  width: 460px;
   background-color: #FFFFFF;
-  color: #0F172A;
-  transform-origin: top center;
-  border: 1px solid #E2E8F0;
-  border-radius: 8px;
-  overflow: hidden;
-  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
+  color: #1C1917;
+  font-family: Arial, 'Helvetica Neue', sans-serif;
+}
+#ticket-capture-area * {
+  box-sizing: border-box;
+}
+#ticket-capture-area svg {
+  shape-rendering: geometricPrecision;
+  text-rendering: geometricPrecision;
 }
 
 .tk-text-ink {
-  color: #0F172A;
+  color: #1C1917;
 }
 .tk-text-white {
   color: #FFFFFF;
@@ -120,20 +219,146 @@ input:focus, select:focus, textarea:focus {
   background-color: #FFFFFF;
 }
 .tk-bg-muted {
-  background-color: #F8FAFC;
+  background-color: #F7F4EC;
 }
 .tk-bg-glass {
-  background-color: rgba(255, 255, 255, 0.16);
+  background-color: #FFFFFF;
 }
 .tk-border-glass {
-  border: 1px solid rgba(255, 255, 255, 0.3);
+  border: 1px solid #E4DFD4;
 }
 .tk-border-light {
-  border-color: #E2E8F0;
+  border-color: #E4DFD4;
 }
 .tk-border-mid {
-  border-color: #CBD5E1;
+  border-color: #D4CFC3;
 }
 .tk-divider-line {
-  background-color: #94A3B8;
+  background-color: #C9C3B6;
 }
+
+/* Utility classes using design tokens */
+.text-scale-xs { font-size: var(--scale-xs); }
+.text-scale-sm { font-size: var(--scale-sm); }
+.text-scale-base { font-size: var(--scale-base); }
+.text-scale-lg { font-size: var(--scale-lg); }
+.text-scale-xl { font-size: var(--scale-xl); }
+.text-scale-2xl { font-size: var(--scale-2xl); }
+.text-scale-3xl { font-size: var(--scale-3xl); }
+
+.shadow-brand { box-shadow: var(--shadow-brand); }
+.shadow-sm { box-shadow: var(--shadow-sm); }
+.shadow-md { box-shadow: var(--shadow-md); }
+.shadow-lg { box-shadow: var(--shadow-lg); }
+
+.transition-fast { transition: var(--transition-fast); }
+.transition-base { transition: var(--transition-base); }
+.transition-slow { transition: var(--transition-slow); }
+
+
+/* ---- Shared controls (P2) ---- */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  min-height: 36px; padding: 0 14px; border-radius: 4px;
+  font-size: 13px; font-weight: 500; line-height: 1; white-space: nowrap;
+  border: 1px solid transparent; cursor: pointer; flex-shrink: 0;
+  transition: background-color var(--transition-fast), border-color var(--transition-fast), opacity var(--transition-fast);
+}
+.btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.btn-sm { min-height: 30px; padding: 0 10px; font-size: 12px; border-radius: 6px; }
+.btn-primary { background: var(--brand-primary); color: #fff; font-weight: 600; }
+.btn-primary:hover:not(:disabled) { background: var(--brand-secondary); }
+.btn-primary * { color: #fff; }
+.btn-secondary { background: #fff; color: var(--ink); border-color: #D4CFC3; }
+.btn-secondary:hover:not(:disabled) { background: #F7F4EC; border-color: #B8B2A4; }
+.btn-chip-on { background: #F1F3F5; color: var(--ink); border-color: #ADB5BD; font-weight: 500; }
+.btn-header { background: #FFFFFF; color: var(--ink); border-color: #D7DBDF; }
+.btn-header:hover { background: #F1F3F5; }
+.btn-header * { color: inherit; }
+
+input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]), select {
+  min-height: 40px;
+}
+@media (max-width: 639px) {
+  .btn { min-height: 44px; }
+  .btn-sm { min-height: 36px; }
+  input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]), select { min-height: 44px; }
+}
+
+/* Form section titles — match the ticket's section bands */
+.form-title {
+  display: flex; align-items: center; gap: 8px;
+  font-size: 14px; font-weight: 700; line-height: 1.3;
+  text-transform: none; letter-spacing: 0;
+  color: var(--ink);
+}
+.form-title::before { content: none; }
+
+/* === UNIFORM INPUT SIZING === */
+
+/* Use inline styles or Tailwind utilities directly on inputs for html2canvas compatibility */
+input.uniform-input,
+textarea.uniform-input,
+select.uniform-input {
+  font-size: 14px;
+  height: 40px;
+  padding: 8px 12px;
+  border-radius: 6px;
+  border: 1px solid var(--brand-border);
+  color: var(--ink);
+}
+
+/* Placeholder color - use inline style for better html2canvas compatibility */
+input.uniform-input::placeholder,
+textarea.uniform-input::placeholder {
+  color: var(--ink-3);
+}
+
+/* Focus state */
+input.uniform-input:focus,
+textarea.uniform-input:focus {
+  outline: none;
+  border-color: var(--brand-primary);
+  box-shadow: 0 0 0 3px var(--brand-soft);
+}
+
+/* Responsive: mobile minimum height */
+@media (max-width: 639px) {
+  input.uniform-input,
+  textarea.uniform-input {
+    min-height: 44px;
+    padding: 10px 14px;
+  }
+}
+
+/* Apply uniform sizing to inputs inside AgencyModal */
+.agency-modal-input {
+  font-size: 14px !important;
+  height: 40px !important;
+  padding: 8px 12px !important;
+  border-radius: 6px !important;
+  border: 1px solid var(--brand-border) !important;
+  color: var(--ink) !important;
+}
+
+/* Thin scrollbars for in-form lists (flight detail body, fare-class chips) */
+.scroll-thin { scrollbar-width: thin; scrollbar-color: #C9C3B5 transparent; }
+.scroll-thin::-webkit-scrollbar { width: 6px; height: 6px; }
+.scroll-thin::-webkit-scrollbar-thumb { background: #C9C3B5; border-radius: 6px; }
+
+/* Accordion cards in the input column: the title bar stays, the body folds away. */
+.acc-head { cursor: pointer; }
+.acc-card[data-collapsed="true"] > :not(.acc-head) { display: none; }
+.acc-card[data-collapsed="true"] > .acc-head { margin-bottom: 0; }
+
+/* Accordion title bar: title on one line, chevron pinned to the far right edge (cards). */
+.acc-card { position: relative; }
+.acc-card > .acc-head { padding-right: 36px; }
+.acc-card .acc-head .form-title { white-space: nowrap; }
+.acc-card .acc-head [data-acc-chevron] { position: absolute; top: 16px; right: 16px; }
+.acc-card > .acc-head > span:not([data-acc-chevron]) { display: none; }
+
+/* Inline accordions (quick-fill, add-ons, saved bookings): chevron sits at the end of the title bar. */
+.acc-inline > .acc-head { cursor: pointer; }
+.acc-inline[data-collapsed="true"] > :not(.acc-head) { display: none; }
+.acc-inline[data-collapsed="true"] > .acc-head { margin-bottom: 0; }

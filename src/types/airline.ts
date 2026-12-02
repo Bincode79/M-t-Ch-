@@ -1,6 +1,14 @@
 export type AirlineCode = 'VNA' | 'VJ' | 'QH' | 'VU' | 'BL';
 
-export type AppMode = 'quote' | 'confirm' | 'pnr' | 'eticket';
+export type AppMode = 'quote' | 'confirm' | 'pnr' | 'eticket' | 'boarding' | 'invoice';
+
+export interface BoardingPassInfo {
+  seatNumber: string;
+  boardingGate: string;
+  boardingTime: string;
+  boardingGroup?: string;
+  checkInCounter?: string;
+}
 
 export type RouteType = 'domestic' | 'international';
 
@@ -11,6 +19,15 @@ export interface FareClassPreset {
   cabin: string;
   checked: string;
   carry: string;
+}
+
+export interface AirlineTheme {
+  titleFont: 'serif' | 'sans';
+  band: 'solid' | 'outline' | 'tint';
+  radius: number; // px, for section bands and route banner
+  topStripe: number; // px height of the main top stripe
+  accentStripe: number; // px height of the accent stripe under it (0 = none)
+  accentRule: boolean; // accent underline on solid bands
 }
 
 export interface AirlineConfig {
@@ -32,6 +49,11 @@ export interface AirlineConfig {
   soft: string;
   border: string;
   headerGradient: string;
+  primaryRgb: string; // e.g. "0, 95, 134"
+  secondaryRgb: string;
+  accentRgb: string;
+  // Per-airline ticket styling so each brand looks like its own document, not one template
+  theme: AirlineTheme;
 }
 
 export interface Passenger {
@@ -44,6 +66,11 @@ export interface Passenger {
   dob: string;
   phone: string;
   ticketNumber: string;
+  // Per-passenger seat and baggage for the outbound / return legs (PNR ticket)
+  seatOutbound?: string;
+  seatReturn?: string;
+  baggageOutbound?: string;
+  baggageReturn?: string;
 }
 
 export interface FlightInfo {
@@ -80,6 +107,30 @@ export interface AddOnServiceItem {
   isCustom?: boolean;
 }
 
+export type PaymentStatus = 'auto' | 'unpaid' | 'partial' | 'paid';
+
+export interface PaymentInfo {
+  status: PaymentStatus; // 'auto' follows the ticket type (PNR = unpaid, e-ticket = paid)
+  method: string;
+  paidAmount: string;
+  transferNote?: string; // custom bank-transfer note shown on the invoice; empty = auto
+  paymentDueDate?: string; // due date shown on unpaid/partial invoices
+  // Optional B2B / VAT buyer details for invoice
+  buyerName?: string;
+  buyerTaxCode?: string;
+  buyerAddress?: string;
+  buyerEmail?: string;
+  // VNPay payment link created for the amount currently due
+  gatewayUrl?: string;
+  gatewayAmount?: number;
+  gatewayTxnRef?: string;
+  gatewayExpires?: string; // yyyyMMddHHmmss (GMT+7)
+  // Result of the signed VNPay redirect, filled in after /api/vnpay/verify-return
+  gatewayResponseCode?: string;
+  gatewayMessage?: string;
+  gatewayTransactionNo?: string;
+}
+
 export interface PricingInfo {
   showPrice: boolean;
   basePrice: string;
@@ -87,6 +138,7 @@ export interface PricingInfo {
   promoCode: string;
   discountType: DiscountType;
   discountVal: string;
+  quoteRecipient?: string;
   addOns: AddOnServiceItem[];
 }
 
@@ -105,6 +157,22 @@ export interface AgencyConfig {
   bankName: string;
   bankAccountNumber: string;
   bankAccountHolder: string;
+  // Legal / contact details printed in the ticket footer (all optional)
+  legalName?: string;
+  address?: string;
+  taxCode?: string;
+  license?: string;
+  email?: string;
+  website?: string;
+  issuerName?: string;
+  quoteValidityHours?: number;
+  logo?: string; // data URL of the agency's own logo, shown in the ticket header
+}
+
+export interface AgencyProfile {
+  id: string;
+  config: AgencyConfig;
+  updatedAt: number;
 }
 
 export interface SavedContact {
@@ -142,6 +210,7 @@ export interface SmartParseNormalizedResult {
   requestedPassengerCount: number;
   pricingUpdates: Partial<Pick<PricingInfo, 'basePrice' | 'serviceFee' | 'promoCode' | 'discountType' | 'discountVal'>>;
   filledFieldsCount: number;
+  warning?: string;
 }
 
 export interface SmartQuickFillSummary {
@@ -154,7 +223,57 @@ export interface SmartQuickFillSummary {
   totalFormatted: string;
   filledFieldsCount: number;
   noticeText: string;
+  warning?: string;
 }
+
+// Extra show/hide switches for the ticket preview (price, ID and phone live in PricingInfo / PassengerPrivacyConfig)
+export interface TicketVisibility {
+  dob: boolean;
+  qr: boolean;
+  baggage: boolean;
+  paxExtras: boolean; // per-passenger seat & baggage cards
+  notices: boolean;
+  bookingStatus: boolean; // "Trạng thái" badge in the booking panel
+  paymentStatus: boolean; // "Thanh toán" badge in the booking panel
+  holdDeadline: boolean; // "Hạn giữ chỗ" / issue date line in the booking panel
+  invoiceStamp: boolean; // payment-status stamp (e.g. "CHƯA THANH TOÁN") on the invoice
+  ticketNumber: boolean; // 13-digit e-ticket number on e-ticket, boarding pass & invoice
+  quoteRecipient: boolean; // customer name & passenger count summary on quote
+  fareConditions: boolean; // fare conditions & validity block
+  terminalInfo: boolean; // airports, terminal & aircraft metadata
+  amountInWords: boolean; // Vietnamese words below total amount
+  buyerInfo: boolean; // buyer / VAT details block on invoice
+  signatures: boolean; // confirmation / signature block on confirm
+  bankTransfer: boolean; // bank account & VietQR on the invoice
+  onlinePayment: boolean; // VNPAY gateway QR on the invoice
+  boardingDisclaimer: boolean; // clear reference disclaimer on boarding pass
+  agencyBranding: boolean; // agency name, logo & hotline on ticket header/footer
+  legalFooter: boolean; // legal / contact line in ticket footer
+}
+
+export const DEFAULT_TICKET_VISIBILITY: TicketVisibility = {
+  dob: true,
+  qr: true,
+  baggage: true,
+  paxExtras: true,
+  notices: true,
+  bookingStatus: true,
+  paymentStatus: true,
+  holdDeadline: true,
+  invoiceStamp: true,
+  ticketNumber: true,
+  quoteRecipient: true,
+  fareConditions: true,
+  terminalInfo: true,
+  amountInWords: true,
+  buyerInfo: true,
+  signatures: true,
+  bankTransfer: true,
+  onlinePayment: true,
+  boardingDisclaimer: true,
+  agencyBranding: true,
+  legalFooter: true,
+};
 
 export interface PassengerPrivacyConfig {
   showIdNumber: boolean;

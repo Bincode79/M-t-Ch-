@@ -1,5 +1,6 @@
-import React, { useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowRight,
   CheckCircle2,
   ChevronDown,
@@ -7,18 +8,20 @@ import {
   ImagePlus,
   Loader2,
   MessageSquareText,
-  Sparkles,
+  FileText,
   Upload,
   X,
 } from 'lucide-react';
 import { AIRLINE_ORDER, SAMPLE_GDS_TEXT } from '../data/airlines';
 import { AirlineCode, SmartQuickFillSummary } from '../types/airline';
+import { AccChevron, accHeadClick } from './Accordion';
 
 export interface PastedImageAsset {
   mimeType: string;
   data: string;
   previewUrl: string;
   name: string;
+  qrText?: string;
 }
 
 interface SmartQuickFillPanelProps {
@@ -26,6 +29,7 @@ interface SmartQuickFillPanelProps {
   onRawPasteChange: (val: string) => void;
   pastedImage: PastedImageAsset | null;
   onImageSelected: (asset: PastedImageAsset | null, autoRun?: boolean) => void;
+  onImageError?: (message: string) => void;
   onAnalyze: (overrideText?: string, overrideImage?: PastedImageAsset | null) => void;
   onLoadSampleGds: (code: AirlineCode) => void;
   isAnalyzing: boolean;
@@ -47,7 +51,38 @@ interface SmartQuickFillPanelProps {
 const ZALO_CHAT_SAMPLE =
   'Đặt 2 vé VN930 ngày 25/12 LPQ-HAN 19:25-20:30, khách DO THI HOE 12/05/1988 CCCD 001188012345 SĐT 0912345678, giá 4tr250 giảm 250k';
 
+const SUPPORTED_SERVER_IMAGE_MIMES = new Set(['image/png', 'image/jpeg', 'image/webp']);
+
+function isImageFileLike(file: File): boolean {
+  if (file.type.startsWith('image/')) return true;
+  if (!file.type && /\.(png|jpe?g|webp|gif|bmp|avif|heic|heif)$/i.test(file.name)) return true;
+  return false;
+}
+
+async function detectQrPayloadFromImage(source: HTMLImageElement): Promise<string | undefined> {
+  try {
+    const DetectorCtor = (
+      window as unknown as {
+        BarcodeDetector?: new (opts?: { formats?: string[] }) => {
+          detect: (img: ImageBitmapSource) => Promise<Array<{ rawValue?: string }>>;
+        };
+      }
+    ).BarcodeDetector;
+    if (!DetectorCtor) return undefined;
+    const detector = new DetectorCtor({ formats: ['qr_code'] });
+    const hits = await detector.detect(source);
+    const val = hits.find((item) => typeof item.rawValue === 'string' && item.rawValue.trim())?.rawValue?.trim();
+    return val || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 async function fileToCompressedImageAsset(file: File): Promise<PastedImageAsset> {
+  if (file.size === 0) {
+    throw new Error('Tệp ảnh rỗng hoặc không đọc được.');
+  }
+
   const rawDataUrl = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result || ''));
@@ -55,19 +90,25 @@ async function fileToCompressedImageAsset(file: File): Promise<PastedImageAsset>
     reader.readAsDataURL(file);
   });
 
-  // Downscale oversized screenshots (>1600px) so extraction stays fast under payload limits
-  return new Promise<PastedImageAsset>((resolve) => {
+  const normalizedMime = file.type.toLowerCase() === 'image/jpg' ? 'image/jpeg' : file.type.toLowerCase();
+
+  // Downscale oversized screenshots (>1600px) and normalize non-PNG/JPG/WEBP images to JPEG
+  return new Promise<PastedImageAsset>((resolve, reject) => {
     const img = new Image();
-    img.onload = () => {
+    img.onload = async () => {
+      const qrText = await detectQrPayloadFromImage(img);
       const maxDim = 1600;
       const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
-      if (scale === 1 && rawDataUrl.length < 4 * 1024 * 1024) {
+      const serverSafeMime = SUPPORTED_SERVER_IMAGE_MIMES.has(normalizedMime);
+
+      if (scale === 1 && serverSafeMime && rawDataUrl.length < 4 * 1024 * 1024) {
         const [, base64 = ''] = rawDataUrl.split(',');
         resolve({
-          mimeType: file.type || 'image/png',
+          mimeType: normalizedMime,
           data: base64,
           previewUrl: rawDataUrl,
           name: file.name || 'anh-dan.png',
+          qrText,
         });
         return;
       }
@@ -77,34 +118,54 @@ async function fileToCompressedImageAsset(file: File): Promise<PastedImageAsset>
       canvas.height = Math.max(1, Math.round(img.height * scale));
       const ctx = canvas.getContext('2d');
       if (!ctx) {
+        if (!serverSafeMime) {
+          reject(new Error('Trình duyệt không thể chuyển đổi ảnh này sang JPG.'));
+          return;
+        }
         const [, base64 = ''] = rawDataUrl.split(',');
         resolve({
-          mimeType: file.type || 'image/png',
+          mimeType: normalizedMime,
           data: base64,
           previewUrl: rawDataUrl,
           name: file.name || 'anh-dan.png',
+          qrText,
         });
         return;
       }
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
       ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
       const outMime = 'image/jpeg';
-      const outUrl = canvas.toDataURL(outMime, 0.88);
+      let quality = 0.88;
+      let outUrl = canvas.toDataURL(outMime, quality);
+      // Keep base64 safely under the 10MB server limit even on high-res complex documents
+      while (outUrl.length > 9 * 1024 * 1024 && quality > 0.5) {
+        quality -= 0.14;
+        outUrl = canvas.toDataURL(outMime, quality);
+      }
       const [, base64 = ''] = outUrl.split(',');
       resolve({
         mimeType: outMime,
         data: base64,
         previewUrl: outUrl,
         name: file.name || 'anh-dan.jpg',
+        qrText,
       });
     };
     img.onerror = () => {
-      const [, base64 = ''] = rawDataUrl.split(',');
-      resolve({
-        mimeType: file.type || 'image/png',
-        data: base64,
-        previewUrl: rawDataUrl,
-        name: file.name || 'anh-dan.png',
-      });
+      if (SUPPORTED_SERVER_IMAGE_MIMES.has(normalizedMime)) {
+        const [, base64 = ''] = rawDataUrl.split(',');
+        if (base64) {
+          resolve({
+            mimeType: normalizedMime,
+            data: base64,
+            previewUrl: rawDataUrl,
+            name: file.name || 'anh-dan.png',
+          });
+          return;
+        }
+      }
+      reject(new Error('Định dạng ảnh không được hỗ trợ hoặc tệp bị hỏng. Vui lòng dùng PNG, JPG hoặc WEBP.'));
     };
     img.src = rawDataUrl;
   });
@@ -115,6 +176,7 @@ export const SmartQuickFillPanel: React.FC<SmartQuickFillPanelProps> = ({
   onRawPasteChange,
   pastedImage,
   onImageSelected,
+  onImageError,
   onAnalyze,
   onLoadSampleGds,
   isAnalyzing,
@@ -126,33 +188,77 @@ export const SmartQuickFillPanel: React.FC<SmartQuickFillPanelProps> = ({
   onGoToPreview,
   compactSummary,
 }) => {
+  const containerRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [isDragging, setIsDragging] = useState(false);
+  const [collapsed, setCollapsed] = useState(false);
 
-  const handleImageFile = async (file: File, autoRun = true) => {
-    if (!file.type.startsWith('image/')) return;
-    const asset = await fileToCompressedImageAsset(file);
-    onImageSelected(asset, autoRun);
-  };
+  const handleImageFile = useCallback(
+    async (file: File, autoRun = true) => {
+      if (!isImageFileLike(file)) {
+        onImageError?.('Vui lòng chọn hoặc thả tệp ảnh hợp lệ (PNG, JPG, WEBP).');
+        return;
+      }
+      try {
+        const asset = await fileToCompressedImageAsset(file);
+        onImageSelected(asset, autoRun);
+      } catch (err) {
+        const msg =
+          err instanceof Error
+            ? err.message
+            : 'Không thể xử lý ảnh đã chọn. Vui lòng thử ảnh PNG, JPG hoặc WEBP.';
+        onImageError?.(msg);
+      }
+    },
+    [onImageError, onImageSelected],
+  );
 
   const handlePaste = async (e: React.ClipboardEvent<HTMLElement>) => {
     const items = Array.from(e.clipboardData?.items || []);
     const imgItem = items.find((item) => item.type.startsWith('image/'));
-    if (imgItem) {
+    const imgFileFromFiles = Array.from(e.clipboardData?.files || []).find((f) => isImageFileLike(f));
+    const file = imgItem?.getAsFile() || imgFileFromFiles;
+    if (file) {
       e.preventDefault();
-      const file = imgItem.getAsFile();
-      if (file) {
-        await handleImageFile(file, true);
-      }
+      await handleImageFile(file, true);
     }
   };
+
+  // Allow Ctrl+V / Cmd+V pasting of an image anywhere on the page (not only inside the textarea)
+  useEffect(() => {
+    const handleWindowPaste = (e: ClipboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && containerRef.current?.contains(target)) {
+        return;
+      }
+      if (target && target.closest('input, textarea, [contenteditable="true"]')) {
+        return;
+      }
+      const items = Array.from(e.clipboardData?.items || []);
+      const imgItem = items.find((item) => item.type.startsWith('image/'));
+      const file =
+        imgItem?.getAsFile() ||
+        Array.from(e.clipboardData?.files || []).find((f) => isImageFileLike(f));
+      if (file) {
+        e.preventDefault();
+        setCollapsed(false);
+        void handleImageFile(file, true);
+      }
+    };
+    window.addEventListener('paste', handleWindowPaste);
+    return () => window.removeEventListener('paste', handleWindowPaste);
+  }, [handleImageFile]);
 
   const handleDrop = async (e: React.DragEvent<HTMLDivElement>) => {
     e.preventDefault();
     setIsDragging(false);
-    const file = Array.from(e.dataTransfer.files || []).find((f) => f.type.startsWith('image/'));
-    if (file) {
-      await handleImageFile(file, true);
+    const files = Array.from(e.dataTransfer.files || []);
+    if (files.length === 0) return;
+    const imgFile = files.find((f) => isImageFileLike(f));
+    if (imgFile) {
+      await handleImageFile(imgFile, true);
+    } else {
+      onImageError?.('Tệp vừa thả không phải ảnh hợp lệ. Vui lòng dùng PNG, JPG hoặc WEBP.');
     }
   };
 
@@ -160,6 +266,7 @@ export const SmartQuickFillPanel: React.FC<SmartQuickFillPanelProps> = ({
     <div className="space-y-3">
       {/* KHỐI 1: TRUNG TÂM NHẬP LIỆU NHANH THÔNG MINH */}
       <div
+        ref={containerRef}
         onPaste={handlePaste}
         onDragOver={(e) => {
           e.preventDefault();
@@ -167,20 +274,24 @@ export const SmartQuickFillPanel: React.FC<SmartQuickFillPanelProps> = ({
         }}
         onDragLeave={() => setIsDragging(false)}
         onDrop={handleDrop}
-        className={`surface-white rounded-xl border p-4 shadow-sm space-y-3 transition-colors ${
-          isDragging ? 'brand-border brand-bg-soft' : 'border-slate-200'
+        className={`acc-inline surface-white rounded-[6px] border p-3.5 space-y-2.5 ${
+          isDragging ? 'border-[#0F766E] bg-[#F7F4EC]' : 'border-[#E4DFD4]'
         }`}
+        data-collapsed={collapsed ? 'true' : 'false'}
       >
-        <div className="flex flex-wrap items-center justify-between gap-2">
+        <div
+          className="acc-head flex flex-wrap items-center justify-between gap-2"
+          onClick={(e) => accHeadClick(e, () => setCollapsed((prev) => !prev))}
+        >
           <div className="flex items-center gap-2 min-w-0">
-            <div className="w-7 h-7 rounded-lg surface-brand flex items-center justify-center shrink-0">
-              <Sparkles className="w-4 h-4 text-white" />
+            <div className="w-7 h-7 rounded-[4px] bg-[#F1F3F5] flex items-center justify-center shrink-0">
+              <FileText className="w-4 h-4 text-[#52525B]" />
             </div>
             <div>
-              <h2 className="text-sm font-bold text-slate-900 leading-tight">
-                Nhập liệu nhanh thông minh (Smart Quick-Fill)
+              <h2 className="form-title leading-tight">
+                Nhập nhanh thông tin vé
               </h2>
-              <p className="text-[11px] text-slate-600">
+              <p className="text-xs text-[#1C1917]">
                 Dán tin nhắn Zalo, mã GDS hoặc dán trực tiếp ảnh booking / CCCD / Hộ chiếu (Ctrl+V)
               </p>
             </div>
@@ -193,9 +304,9 @@ export const SmartQuickFillPanel: React.FC<SmartQuickFillPanelProps> = ({
                 onRawPasteChange(ZALO_CHAT_SAMPLE);
                 onAnalyze(ZALO_CHAT_SAMPLE, null);
               }}
-              className="px-2 py-1 text-[11px] font-bold rounded border brand-border brand-bg-soft brand-text hover:opacity-90 flex items-center gap-1 whitespace-nowrap cursor-pointer"
+              className="btn btn-secondary btn-sm"
             >
-              <MessageSquareText className="w-3 h-3" />
+              <MessageSquareText className="w-3.5 h-3.5" />
               <span>Mẫu Zalo</span>
             </button>
             {AIRLINE_ORDER.map((code) => (
@@ -204,27 +315,28 @@ export const SmartQuickFillPanel: React.FC<SmartQuickFillPanelProps> = ({
                 type="button"
                 onClick={() => onLoadSampleGds(code)}
                 title={SAMPLE_GDS_TEXT[code]}
-                className="px-2 py-1 text-[11px] font-bold rounded bg-slate-100 hover:bg-slate-200 text-slate-900 transition-colors whitespace-nowrap cursor-pointer"
+                className="btn btn-secondary btn-sm"
               >
-                {code}
+                {code === 'QH' ? 'Sun PhuQuoc' : code}
               </button>
             ))}
+            <AccChevron open={!collapsed} />
           </div>
         </div>
 
         {/* 2 CÁCH DÁN SIÊU TỐC: VĂN BẢN TỰ DO + HÌNH ẢNH */}
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5">
-          <div className="md:col-span-8">
+        <div className="grid grid-cols-1 2xl:grid-cols-12 gap-2.5">
+          <div className="2xl:col-span-8">
             <textarea
               rows={3}
               value={rawPaste}
               onChange={(e) => onRawPasteChange(e.target.value)}
               placeholder='Dán tin nhắn khách (VD: "Đặt 2 vé VN930 ngày 25/12 LPQ-HAN 19:25-20:30, khách DO THI HOE 12/05/1988 CCCD 001188012345 SĐT 0912345678, giá 4tr250 giảm 250k"), mã GDS Sabre/Amadeus hoặc nhấn Ctrl+V dán ảnh...'
-              className="w-full h-full min-h-[88px] rounded-lg border border-slate-300 p-2.5 text-sm text-slate-900 bg-white resize-y"
+              className="w-full h-full min-h-[88px] rounded-[6px] border border-[#E4DFD4] p-2.5 text-sm text-[#1C1917] bg-white resize-y"
             />
           </div>
 
-          <div className="md:col-span-4">
+          <div className="2xl:col-span-4">
             <input
               ref={fileInputRef}
               type="file"
@@ -240,21 +352,21 @@ export const SmartQuickFillPanel: React.FC<SmartQuickFillPanelProps> = ({
             />
 
             {pastedImage ? (
-              <div className="relative h-full min-h-[88px] rounded-lg border border-slate-300 bg-slate-50 overflow-hidden flex items-center justify-center p-1.5">
+              <div className="relative h-full min-h-[88px] rounded-[6px] border border-[#E4DFD4] bg-white overflow-hidden flex items-center justify-center p-1.5">
                 <img
                   src={pastedImage.previewUrl}
                   alt="Ảnh chứng từ đã dán"
-                  className="max-h-[92px] w-auto object-contain rounded"
+                  className="max-h-[92px] w-auto object-contain rounded-[6px]"
                 />
                 <button
                   type="button"
                   onClick={() => onImageSelected(null, false)}
                   aria-label="Xóa ảnh"
-                  className="absolute top-1.5 right-1.5 p-1 rounded-md bg-slate-900/80 text-white hover:bg-slate-900 transition-colors cursor-pointer"
+                  className="absolute top-1.5 right-1.5 p-1 rounded-[6px] border border-[#E4DFD4] bg-white text-[#1C1917] cursor-pointer"
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
-                <span className="absolute bottom-1 left-1.5 right-1.5 truncate text-[10px] font-semibold bg-white/90 text-slate-700 px-1.5 py-0.5 rounded">
+                <span className="absolute bottom-1 left-1.5 right-1.5 truncate text-xs font-normal bg-white border border-[#E4DFD4] text-[#1C1917] rounded-[6px] px-1.5 py-0.5">
                   {pastedImage.name}
                 </span>
               </div>
@@ -262,16 +374,16 @@ export const SmartQuickFillPanel: React.FC<SmartQuickFillPanelProps> = ({
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                className="w-full h-full min-h-[88px] rounded-lg border border-dashed border-slate-300 bg-slate-50 hover:bg-slate-100/80 hover:border-slate-400 px-3 py-2 flex flex-col items-center justify-center text-center gap-1 transition-colors cursor-pointer"
+                className="w-full h-full min-h-[88px] rounded-[6px] border border-dashed border-[#E4DFD4] bg-white px-3 py-2 flex flex-col items-center justify-center text-center gap-1 cursor-pointer"
               >
-                <div className="flex items-center gap-1.5 text-slate-700">
+                <div className="flex items-center gap-1.5 text-[#1C1917]">
                   <ImagePlus className="w-4 h-4 brand-text" />
                   <Upload className="w-3.5 h-3.5" />
                 </div>
-                <span className="text-[11.5px] font-bold text-slate-900 leading-tight">
+                <span className="text-xs font-normal text-[#1C1917] leading-tight">
                   Dán ảnh (Ctrl+V) / Tải ảnh
                 </span>
-                <span className="text-[10.5px] text-slate-500 leading-tight">
+                <span className="text-xs text-[#1C1917] leading-tight">
                   Booking web, CCCD, Hộ chiếu
                 </span>
               </button>
@@ -283,16 +395,16 @@ export const SmartQuickFillPanel: React.FC<SmartQuickFillPanelProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-2.5">
           <div className="min-w-0 flex-1 text-xs">
             {parseError ? (
-              <span className="text-red-700 font-semibold">{parseError}</span>
+              <span className="font-semibold text-[#B91C1C]">{parseError}</span>
             ) : (
-              <span className="text-slate-700">{parseStatus}</span>
+              <span className="text-[#1C1917]">{parseStatus}</span>
             )}
           </div>
           <button
             type="button"
             disabled={isAnalyzing}
             onClick={() => onAnalyze()}
-            className="px-4 py-2 rounded-lg surface-brand text-xs font-bold shrink-0 shadow-sm hover:opacity-95 disabled:opacity-60 transition-opacity flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+            className="btn btn-primary shrink-0"
           >
             {isAnalyzing ? (
               <>
@@ -301,21 +413,31 @@ export const SmartQuickFillPanel: React.FC<SmartQuickFillPanelProps> = ({
               </>
             ) : (
               <>
-                <Sparkles className="w-3.5 h-3.5" />
-                <span>Phân tích & Tự động điền</span>
+                <FileText className="w-3.5 h-3.5" />
+                <span>Đọc và điền thông tin</span>
               </>
             )}
           </button>
         </div>
 
+        {lastSummary?.warning && (
+          <div
+            className="p-2.5 rounded-[6px] border flex items-start gap-2 text-xs"
+            style={{ backgroundColor: '#FFFBEB', borderColor: '#FDE68A', color: '#92400E' }}
+          >
+            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+            <span>{lastSummary.warning}</span>
+          </div>
+        )}
+
         {/* BADGE THÔNG BÁO KẾT QUẢ TỰ ĐỘNG ĐIỀN + NÚT XEM & XUẤT PHIẾU */}
         {lastSummary && (
-          <div className="p-2.5 rounded-lg brand-bg-soft border brand-border flex flex-wrap items-center justify-between gap-2">
+          <div className="p-2.5 rounded-[6px] border border-[#E4DFD4] bg-white flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-start sm:items-center gap-2 min-w-0">
               <CheckCircle2 className="w-4 h-4 brand-text shrink-0 mt-0.5 sm:mt-0" />
-              <div className="min-w-0 text-xs text-slate-900">
-                <span className="font-bold">{lastSummary.noticeText}</span>
-                <span className="ml-1.5 text-[11px] text-slate-600 font-tabular">
+              <div className="min-w-0 text-xs text-[#1C1917]">
+                <span className="font-normal">{lastSummary.noticeText}</span>
+                <span className="ml-1.5 text-xs text-[#1C1917] font-tabular">
                   ({lastSummary.filledFieldsCount} trường ·{' '}
                   {lastSummary.source === 'gemini' ? 'AI Gemini' : 'Bóc tách nhanh'})
                 </span>
@@ -324,7 +446,7 @@ export const SmartQuickFillPanel: React.FC<SmartQuickFillPanelProps> = ({
             <button
               type="button"
               onClick={onGoToPreview}
-              className="px-3 py-1.5 rounded-lg surface-brand text-xs font-bold flex items-center gap-1 hover:opacity-95 transition-opacity whitespace-nowrap shrink-0 cursor-pointer"
+              className="btn btn-primary btn-sm shrink-0"
             >
               <span>Xem & Xuất phiếu ngay</span>
               <ArrowRight className="w-3.5 h-3.5" />
@@ -334,25 +456,25 @@ export const SmartQuickFillPanel: React.FC<SmartQuickFillPanelProps> = ({
       </div>
 
       {/* THANH TÓM TẮT NHANH 2 GIÂY + NÚT HIỆN/ẨN FORM CHỈNH SỬA CHI TIẾT */}
-      <div className="surface-white rounded-xl border border-slate-200 px-3.5 py-2.5 shadow-sm flex flex-wrap items-center justify-between gap-2.5">
-        <div className="min-w-0 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-800">
-          <span className="font-bold text-slate-900">{compactSummary.airlineName}</span>
-          <span className="text-slate-400">·</span>
+      <div className="surface-white rounded-[6px] border border-[#E4DFD4] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
+        <div className="min-w-0 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[#1C1917]">
+          <span className="font-bold text-[#1C1917]">{compactSummary.airlineName}</span>
+          <span className="text-[#1C1917]">·</span>
           <span>
-            PNR <span className="font-mono-num font-bold text-slate-900">{compactSummary.pnr}</span>
+            PNR <span className="font-mono-num font-bold text-[#1C1917]">{compactSummary.pnr}</span>
           </span>
-          <span className="text-slate-400">·</span>
-          <span className="font-mono-num font-semibold">{compactSummary.routeLabel}</span>
-          <span className="text-slate-400">·</span>
+          <span className="text-[#1C1917]">·</span>
+          <span className="font-mono-num font-normal">{compactSummary.routeLabel}</span>
+          <span className="text-[#1C1917]">·</span>
           <span className="font-tabular">{compactSummary.passengerCount} hành khách</span>
-          <span className="text-slate-400">·</span>
-          <span className="font-tabular font-bold brand-text">{compactSummary.totalFormatted}</span>
+          <span className="text-[#1C1917]">·</span>
+          <span className="font-tabular font-bold text-[#1C1917]">{compactSummary.totalFormatted}</span>
         </div>
 
         <button
           type="button"
           onClick={onToggleDetailedForm}
-          className="px-3 py-1.5 rounded-lg border border-slate-300 bg-slate-50 hover:bg-slate-100 text-xs font-bold text-slate-900 flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          className="btn btn-secondary btn-sm shrink-0"
         >
           {isDetailedFormOpen ? (
             <>
