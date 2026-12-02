@@ -1,0 +1,87 @@
+import {
+  parseSmartTextOffline,
+  toUnsignedUpperName,
+} from './smartParser';
+
+// parseVietnameseMoneyToken không được export — kiểm tra thông qua pricingUpdates.basePrice của parseSmartTextOffline.
+
+let passed = 0;
+let failed = 0;
+
+function check(name: string, actual: unknown, expected: unknown) {
+  const a = JSON.stringify(actual);
+  const e = JSON.stringify(expected);
+  if (a === e) {
+    passed++;
+  } else {
+    failed++;
+    console.error(`FAIL ${name}\n  expected: ${e}\n  actual:   ${a}`);
+  }
+}
+
+// 1. Chuẩn hóa tên tiếng Việt (in hoa không dấu)
+check('toUnsignedUpperName Đỗ Thị Hoè', toUnsignedUpperName('Đỗ Thị Hoè'), 'DO THI HOE');
+check('toUnsignedUpperName Nguyễn Văn An', toUnsignedUpperName('Nguyễn Văn An'), 'NGUYEN VAN AN');
+
+// 2. Quy đổi tiền qua pricingUpdates.basePrice (chỉ gán khi có từ khóa giá)
+function basePriceOf(raw: string): string | undefined {
+  return parseSmartTextOffline(raw, 'VNA').pricingUpdates.basePrice;
+}
+
+check('price 2.890.000 VND', basePriceOf('Giá vé: 2.890.000 VND'), '2.890.000');
+check('price 4tr250', basePriceOf('Giá vé 4tr250'), '4.250.000');
+check('price 4.25tr', basePriceOf('Giá vé 4.25tr'), '4.250.000');
+check('price 250k with keyword', basePriceOf('Giá 250k'), '250.000');
+check('price 1.500.000', basePriceOf('Giá: 1.500.000'), '1.500.000');
+
+// 3. Chiết khấu phần trăm / số tiền
+function discountOf(raw: string) {
+  return parseSmartTextOffline(raw, 'VNA').pricingUpdates;
+}
+
+check('discount 10%', discountOf('Giảm 10%'), { discountType: 'percent', discountVal: '10' });
+check('discount 250k amount', discountOf('Giảm 250k'), { discountType: 'amount', discountVal: '250.000' });
+
+// 4. Phân tích chuyến bay nội địa
+const vnDomestic = parseSmartTextOffline(
+  'Vietnam Airlines VN245 | Economy Lite | PNR: K8M9P2 | HAN - SGN | 08:30 - 10:40 | 25/12/2026 | Giá vé: 2.890.000 VND',
+  'VNA',
+);
+check('airline VNA', vnDomestic.airline, 'VNA');
+check('flightNo', vnDomestic.flightUpdates.flightNo, 'VN245');
+check('pnr', vnDomestic.flightUpdates.pnr, 'K8M9P2');
+check('originCode', vnDomestic.flightUpdates.originCode, 'HAN');
+check('destCode', vnDomestic.flightUpdates.destCode, 'SGN');
+check('depTime', vnDomestic.flightUpdates.depTime, '08:30');
+check('arrTime', vnDomestic.flightUpdates.arrTime, '10:40');
+check('routeType domestic', vnDomestic.routeType, 'domestic');
+check('basePrice', vnDomestic.pricingUpdates.basePrice, '2.890.000');
+check('documentKind chat', vnDomestic.documentKind, 'chat');
+
+// 5. Chuyến bay quốc tế (có hộ chiếu + chuyến bay) -> documentKind là 'chat' vì đã có flightNo
+const vnIntl = parseSmartTextOffline(
+  'Vietravel Airlines VU308 | Tiêu chuẩn | PNR: VU55TR | HAN - BKK | 11:20 - 13:15 | 05/01/2027 | Giá vé: 3.450.000 VND | Hộ chiếu: C8912345',
+  'VU',
+);
+check('airline VU', vnIntl.airline, 'VU');
+check('routeType international (passport)', vnIntl.routeType, 'international');
+check('documentKind chat (has flightNo)', vnIntl.documentKind, 'chat');
+
+// 5b. Chỉ có hộ chiếu (không chuyến bay) -> documentKind passport
+const passportOnly = parseSmartTextOffline('Hộ chiếu: C8912345', 'VNA');
+check('documentKind passport only', passportOnly.documentKind, 'passport');
+
+// 6. Số lượng khách
+check(
+  'requestedPassengerCount 2 vé',
+  parseSmartTextOffline('đặt 2 vé HAN SGN', 'VNA').requestedPassengerCount,
+  2,
+);
+
+// 7. Fallback airline khi không nhận diện hãng
+const fallback = parseSmartTextOffline('HAN - SGN 08:30 - 10:40 25/12/2026', 'VJ');
+check('fallback airline VJ', fallback.airline, undefined);
+check('aircraft undefined when airline not detected', fallback.flightUpdates.aircraft, undefined);
+
+console.log(`\n${passed} passed, ${failed} failed`);
+process.exit(failed > 0 ? 1 : 0);

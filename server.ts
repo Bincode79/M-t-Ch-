@@ -7,10 +7,22 @@ import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-
 const PORT = Number(process.env.PORT) || 3000;
 const isProd = process.env.NODE_ENV === 'production';
 
+// Validate required configuration before starting the server so failures are
+// loud and explicit instead of silently returning a disabled Gemini client.
+function validateConfig(): void {
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
+    console.error(
+      'FATAL: GEMINI_API_KEY is not configured. Set it in .env or Settings > Secrets, then restart.',
+    );
+    process.exit(1);
+  }
+}
+
+validateConfig();
 function getGeminiClient(): GoogleGenAI | null {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
