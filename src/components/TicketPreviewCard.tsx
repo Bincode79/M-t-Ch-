@@ -127,10 +127,7 @@ function buildQrMatrix(payload: string): boolean[][] {
   }
 }
 
-const TicketQrCodeSvg: React.FC<{ payload: string; accentColor: string }> = ({
-  payload,
-  accentColor,
-}) => {
+const TicketQrCodeSvg: React.FC<{ payload: string }> = ({ payload }) => {
   const matrix = React.useMemo(() => buildQrMatrix(payload), [payload]);
   const size = matrix.length;
   const quiet = 2;
@@ -150,10 +147,6 @@ const TicketQrCodeSvg: React.FC<{ payload: string; accentColor: string }> = ({
       {matrix.map((row, r) =>
         row.map((isDark, c) => {
           if (!isDark) return null;
-          const isCenterDot =
-            (r >= 2 && r <= 4 && c >= 2 && c <= 4) ||
-            (r >= 2 && r <= 4 && c >= size - 5 && c <= size - 3) ||
-            (r >= size - 5 && r <= size - 3 && c >= 2 && c <= 4);
           return (
             <rect
               key={`${r}-${c}`}
@@ -161,7 +154,7 @@ const TicketQrCodeSvg: React.FC<{ payload: string; accentColor: string }> = ({
               y={r + quiet}
               width="1"
               height="1"
-              fill={isCenterDot ? accentColor : '#0F172A'}
+              fill="#1C1917"
             />
           );
         }),
@@ -208,75 +201,79 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
 
   return (
     <div id="ticket-capture-area" ref={captureRef} className="tk-bg-white tk-text-ink">
-      {/* 1. Airline identity header bar (explicit hex colors for html2canvas 3x PNG safety) */}
+      <div className="w-full" style={{ height: '4px', backgroundColor: airline.primary }} />
+      <div className="w-full" style={{ height: '2px', backgroundColor: airline.accent }} />
+      {/* Airline identity header: white ground preserves the full-colour logo in captures. */}
       <div
         className="px-5 py-3.5 flex items-center justify-between gap-3"
-        style={{ background: airline.headerGradient, color: '#FFFFFF' }}
+        style={{ backgroundColor: '#FFFFFF', color: '#1C1917' }}
       >
         <div className="flex items-center">
           <AirlineLogoFull airline={airline.code} />
         </div>
         <div className="text-right shrink-0">
           <div
-            className="inline-block px-2.5 py-0.5 text-[11px] font-semibold"
+            className="inline-block px-2.5 py-0.5 text-[11px] font-semibold font-serif"
             style={{
-              backgroundColor: 'rgba(255, 255, 255, 0.14)',
-              border: '1px solid rgba(255, 255, 255, 0.28)',
-              borderRadius: '4px',
-              color: '#FFFFFF',
+              backgroundColor: '#F7F4EC',
+              border: '1px solid #E4DFD4',
+              borderRadius: '6px',
+              color: '#1C1917',
+              fontFamily: '"Source Serif 4", Georgia, serif',
+              fontWeight: 600,
             }}
           >
             {DOC_TYPE_LABELS[mode]}
           </div>
-          <div className="text-[11px] mt-1 font-normal" style={{ color: '#FFFFFF' }}>
+          <div
+            className="text-[11px] mt-1 font-serif"
+            style={{ color: '#1C1917', fontFamily: '"Source Serif 4", Georgia, serif', fontWeight: 600 }}
+          >
             {agency.name}
           </div>
         </div>
       </div>
 
-      {/* 3px signature brand accent stripe right beneath the header */}
-      <div className="w-full" style={{ height: '3px', backgroundColor: airline.accent }} />
-
       {/* Main white ticket body (strict dark ink on crisp white) */}
-      <div className="p-5 space-y-4" style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}>
+      <div className="p-5 space-y-4" style={{ backgroundColor: '#FFFFFF', color: '#1C1917' }}>
         {/* PNR & Status Block (Confirm / PNR / E-Ticket) */}
         {!isQuote && (
           <div
             className="flex flex-wrap items-center justify-between gap-2 pb-3"
-            style={{ borderBottom: '1px solid #E2E8F0' }}
+            style={{ borderBottom: '1px solid #E4DFD4' }}
           >
             <div>
               <div
                 className="px-3 py-1.5 inline-flex items-baseline gap-1.5"
                 style={{
-                  background: airline.headerGradient,
-                  borderBottom: `2px solid ${airline.accent}`,
+                  backgroundColor: '#F7F4EC',
+                  border: `1px solid ${airline.accent}`,
                   borderRadius: '6px',
-                  color: '#FFFFFF',
+                  color: '#1C1917',
                 }}
               >
-                <span className="text-[11px] font-normal" style={{ color: 'rgba(255,255,255,0.9)' }}>
+                <span className="text-[11px] font-normal" style={{ color: '#6F6A62' }}>
                   Mã đặt chỗ:
                 </span>
                 <span
                   className="text-[15px] font-mono-num font-bold tracking-wider"
-                  style={{ color: '#FFFFFF' }}
+                  style={{ color: '#1C1917' }}
                 >
                   {flight.pnr.toUpperCase()}
                 </span>
               </div>
-              <div className="mt-1.5 text-xs" style={{ color: '#0F172A' }}>
-                <span className="font-semibold" style={{ color: '#475569' }}>
+              <div className="mt-1.5 text-xs" style={{ color: '#1C1917' }}>
+                <span className="font-semibold" style={{ color: '#6F6A62' }}>
                   Trạng thái:{' '}
                 </span>
                 <span className="font-semibold">{flight.status}</span>
               </div>
             </div>
-            <div className="text-right text-xs" style={{ color: '#0F172A' }}>
-              <div className="font-semibold" style={{ color: '#475569' }}>
+            <div className="text-right text-xs" style={{ color: '#1C1917' }}>
+              <div className="font-semibold" style={{ color: '#6F6A62' }}>
                 Thời hạn giữ chỗ
               </div>
-              <div className="font-tabular font-semibold mt-0.5">{flight.timeLimit}</div>
+              <div className="font-mono-num font-semibold mt-0.5">{flight.timeLimit}</div>
             </div>
           </div>
         )}
@@ -286,7 +283,7 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
           <div className="space-y-2">
             <div
               className="flex items-center justify-between pb-1.5"
-              style={{ borderBottom: '1px solid #E2E8F0' }}
+              style={{ borderBottom: '1px solid #E4DFD4' }}
             >
               <h3
                 className="text-[12px] font-bold uppercase tracking-wider"
@@ -294,7 +291,7 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
               >
                 Thông tin hành khách
               </h3>
-              <span className="text-[11px] font-semibold" style={{ color: '#475569' }}>
+              <span className="text-[11px] font-semibold" style={{ color: '#6F6A62' }}>
                 {isIntl ? 'Vé quốc tế' : 'Vé nội địa'}
               </span>
             </div>
@@ -338,19 +335,19 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
                     key={p.id}
                     className="p-2.5 text-xs space-y-1.5"
                     style={{
-                      backgroundColor: '#F8FAFC',
-                      border: '1px solid #E2E8F0',
+                      backgroundColor: '#F7F4EC',
+                      border: '1px solid #E4DFD4',
                       borderRadius: '6px',
-                      color: '#0F172A',
+                      color: '#1C1917',
                     }}
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <div className="font-bold" style={{ color: '#0F172A' }}>
+                      <div className="font-bold" style={{ color: '#1C1917' }}>
                         {idx + 1}. {titlePrefix} {p.name.toUpperCase()}
                       </div>
-                      <div className="font-normal text-[11px]" style={{ color: '#475569' }}>
+                      <div className="font-normal text-[11px]" style={{ color: '#6F6A62' }}>
                         Giới tính:{' '}
-                        <span className="font-semibold" style={{ color: '#0F172A' }}>
+                        <span className="font-semibold" style={{ color: '#1C1917' }}>
                           {p.gender}
                         </span>
                       </div>
@@ -359,15 +356,15 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
                       className={`grid ${
                         detailItems.length === 1 ? 'grid-cols-1' : 'grid-cols-2'
                       } gap-x-4 gap-y-1 pt-1.5 text-[11px]`}
-                      style={{ borderTop: '1px solid #E2E8F0' }}
+                      style={{ borderTop: '1px solid #E4DFD4' }}
                     >
                       {detailItems.map((item) => (
                         <div key={item.label}>
-                          <span style={{ color: '#475569' }}>{item.label}: </span>
+                          <span style={{ color: '#6F6A62' }}>{item.label}: </span>
                           <span
-                            className={`${
-                              item.mono ? 'font-mono-num' : 'font-tabular'
-                            } font-semibold${item.upper ? ' uppercase' : ''}`}
+                            className={`${item.mono ? 'font-mono-num ' : ''}font-semibold${
+                              item.upper ? ' uppercase' : ''
+                            }`}
                           >
                             {item.value}
                           </span>
@@ -375,8 +372,8 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
                       ))}
                     </div>
                     {isEticket && (
-                      <div className="pt-1.5 text-[11px]" style={{ borderTop: '1px solid #E2E8F0' }}>
-                        <span style={{ color: '#475569' }}>Số vé điện tử: </span>
+                      <div className="pt-1.5 text-[11px]" style={{ borderTop: '1px solid #E4DFD4' }}>
+                        <span style={{ color: '#6F6A62' }}>Số vé điện tử: </span>
                         <span className="font-mono-num font-semibold">{p.ticketNumber}</span>
                       </div>
                     )}
@@ -391,7 +388,7 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
         <div className="space-y-2">
           <div
             className="flex items-center justify-between pb-1.5"
-            style={{ borderBottom: '1px solid #E2E8F0' }}
+            style={{ borderBottom: '1px solid #E4DFD4' }}
           >
             <h3
               className="text-[12px] font-bold uppercase tracking-wider"
@@ -408,14 +405,14 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
             className="overflow-hidden"
             style={{
               backgroundColor: '#FFFFFF',
-              border: '1px solid #E2E8F0',
+              border: '1px solid #E4DFD4',
               borderRadius: '6px',
             }}
           >
             {/* Route Header Bar */}
             <div
               className="px-3.5 py-2 flex items-center justify-between gap-3"
-              style={{ background: airline.headerGradient, color: '#FFFFFF' }}
+              style={{ backgroundColor: airline.primary, color: '#FFFFFF' }}
             >
               <div
                 className="min-w-0 flex-1 text-[13px] font-bold flex items-center flex-wrap gap-x-2 gap-y-0.5"
@@ -433,22 +430,22 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
             {/* 2-Column Segment Details (Flexbox ~62% / ~38% with min-w-0 and gap-4 to prevent overlap) */}
             <div
               className="p-3.5 flex items-stretch gap-4 min-w-0"
-              style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}
+              style={{ backgroundColor: '#FFFFFF', color: '#1C1917' }}
             >
               {/* Left Column (~62%): Schedule & Airports */}
               <div
                 className="w-[62%] min-w-0 pr-3.5 flex flex-col justify-between space-y-2.5 overflow-hidden"
-                style={{ borderRight: '1px solid #E2E8F0' }}
+                style={{ borderRight: '1px solid #E4DFD4' }}
               >
                 <div className="min-w-0">
-                  <div className="text-xs font-semibold truncate" style={{ color: '#0F172A' }}>
+                  <div className="text-xs font-semibold truncate" style={{ color: '#1C1917' }}>
                     {flight.date}
                   </div>
                   <div className="mt-2.5 flex items-center justify-between gap-2 min-w-0">
                     <div className="min-w-0 shrink-0 flex flex-col items-start">
                       <span
-                        className="text-[18px] font-tabular font-bold leading-none"
-                        style={{ color: '#0F172A' }}
+                        className="text-[18px] font-mono-num font-bold leading-none"
+                        style={{ color: '#1C1917' }}
                       >
                         {flight.depTime}
                       </span>
@@ -463,20 +460,20 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
                     <div className="min-w-0 flex-1 flex flex-col items-center text-center px-1">
                       <span
                         className="text-[10.5px] font-normal leading-tight break-words"
-                        style={{ color: '#475569' }}
+                        style={{ color: '#6F6A62' }}
                       >
                         {flight.duration}
                       </span>
                       <div
                         className="w-full max-w-[68px] mx-auto mt-1.5"
-                        style={{ height: '1px', backgroundColor: '#CBD5E1' }}
+                        style={{ height: '1px', backgroundColor: '#E4DFD4' }}
                       />
                     </div>
 
                     <div className="min-w-0 shrink-0 flex flex-col items-end text-right">
                       <span
-                        className="text-[18px] font-tabular font-bold leading-none"
-                        style={{ color: '#0F172A' }}
+                        className="text-[18px] font-mono-num font-bold leading-none"
+                        style={{ color: '#1C1917' }}
                       >
                         {flight.arrTime}
                       </span>
@@ -492,7 +489,7 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
 
                 <div
                   className="grid grid-cols-2 gap-3 pt-0.5 text-[11px] min-w-0"
-                  style={{ color: '#475569' }}
+                  style={{ color: '#6F6A62' }}
                 >
                   <div className="min-w-0 leading-snug break-words">{flight.originAirport}</div>
                   <div className="min-w-0 text-right leading-snug break-words">{flight.destAirport}</div>
@@ -500,9 +497,9 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
 
                 <div
                   className="pt-2 text-xs leading-snug min-w-0 break-words"
-                  style={{ borderTop: '1px solid #E2E8F0', color: '#0F172A' }}
+                  style={{ borderTop: '1px solid #E4DFD4', color: '#1C1917' }}
                 >
-                  <span className="font-semibold" style={{ color: '#475569' }}>
+                  <span className="font-semibold" style={{ color: '#6F6A62' }}>
                     Hãng khai thác:{' '}
                   </span>
                   <span className="font-semibold">{airline.name}</span>
@@ -512,24 +509,24 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
               {/* Right Column (~38%): Flight No, Aircraft, Cabin, Baggage */}
               <div
                 className="w-[38%] min-w-0 flex flex-col justify-between space-y-2.5 text-xs overflow-hidden"
-                style={{ color: '#0F172A' }}
+                style={{ color: '#1C1917' }}
               >
                 <div className="space-y-1.5 min-w-0">
                   <div className="break-words">
-                    <span style={{ color: '#475569' }}>Chuyến bay: </span>
+                    <span style={{ color: '#6F6A62' }}>Chuyến bay: </span>
                     <span className="font-mono-num font-semibold">{flight.flightNo.toUpperCase()}</span>
                   </div>
                   <div className="break-words">
-                    <span style={{ color: '#475569' }}>Tàu bay: </span>
+                    <span style={{ color: '#6F6A62' }}>Tàu bay: </span>
                     <span className="font-semibold">{flight.aircraft}</span>
                   </div>
                   <div className="break-words">
-                    <span style={{ color: '#475569' }}>Hạng ghế: </span>
+                    <span style={{ color: '#6F6A62' }}>Hạng ghế: </span>
                     <span className="font-semibold">{flight.cabin}</span>
                   </div>
                 </div>
 
-                <div className="pt-2 space-y-1.5" style={{ borderTop: '1px solid #E2E8F0' }}>
+                <div className="pt-2 space-y-1.5" style={{ borderTop: '1px solid #E4DFD4' }}>
                   <div className="flex items-start gap-1.5">
                     <div className="flex items-center -space-x-1 pt-0.5 shrink-0">
                       {checkedBag.included ? (
@@ -541,12 +538,12 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
                       )}
                     </div>
                     <div className="min-w-0">
-                      <div className="text-[11px] leading-tight" style={{ color: '#475569' }}>
+                      <div className="text-[11px] leading-tight" style={{ color: '#6F6A62' }}>
                         Hành lý ký gửi:
                       </div>
                       <div
-                        className="font-tabular font-semibold leading-snug break-words"
-                        style={{ color: checkedBag.included ? '#0F172A' : '#B91C1C' }}
+                        className="font-mono-num font-semibold leading-snug break-words"
+                        style={{ color: checkedBag.included ? '#1C1917' : '#B91C1C' }}
                       >
                         {flight.baggageChecked}
                       </div>
@@ -563,12 +560,12 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
                       )}
                     </div>
                     <div className="min-w-0">
-                      <div className="text-[11px] leading-tight" style={{ color: '#475569' }}>
+                      <div className="text-[11px] leading-tight" style={{ color: '#6F6A62' }}>
                         Hành lý xách tay:
                       </div>
                       <div
-                        className="font-tabular font-semibold leading-snug break-words"
-                        style={{ color: '#0F172A' }}
+                        className="font-mono-num font-semibold leading-snug break-words"
+                        style={{ color: '#1C1917' }}
                       >
                         {flight.baggageCarry}
                       </div>
@@ -583,9 +580,9 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
               <div
                 className="px-3.5 py-2 flex flex-wrap items-center gap-1.5 text-[11px]"
                 style={{
-                  backgroundColor: '#F8FAFC',
-                  borderTop: '1px solid #E2E8F0',
-                  color: '#0F172A',
+                  backgroundColor: '#F7F4EC',
+                  borderTop: '1px solid #E4DFD4',
+                  color: '#1C1917',
                 }}
               >
                 <span className="font-semibold">Dịch vụ gia tăng:</span>
@@ -595,7 +592,7 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
                     className="px-2 py-0.5 font-semibold"
                     style={{
                       backgroundColor: '#FFFFFF',
-                      border: `1px solid ${airline.border}`,
+                      border: '1px solid #E4DFD4',
                       borderRadius: '4px',
                       color: airline.primary,
                     }}
@@ -611,10 +608,10 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
 
         {/* Pricing & Promo Breakdown Block (Flat Statement Layout — No Nested Box-in-Box) */}
         {pricing.showPrice && (
-          <div className="pt-1" style={{ backgroundColor: '#FFFFFF', color: '#0F172A' }}>
+          <div className="pt-1" style={{ backgroundColor: '#FFFFFF', color: '#1C1917' }}>
             <div
               className="pb-1.5 mb-2.5 flex items-center justify-between gap-2"
-              style={{ borderBottom: '1px solid #E2E8F0' }}
+              style={{ borderBottom: '1px solid #E4DFD4' }}
             >
               <h3
                 className="text-[12px] font-bold uppercase tracking-wider"
@@ -626,7 +623,7 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
                 className="px-2 py-0.5 text-[11px] font-mono-num font-semibold"
                 style={{
                   backgroundColor: '#FFFFFF',
-                  border: `1px solid ${airline.border}`,
+                  border: '1px solid #E4DFD4',
                   borderRadius: '4px',
                   color: airline.primary,
                 }}
@@ -637,28 +634,28 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
 
             <div className="space-y-1.5 text-xs">
               <div className="flex items-baseline justify-between gap-3">
-                <span style={{ color: '#475569' }}>Giá vé gốc hãng (đã gồm thuế, phí):</span>
-                <span className="font-tabular font-medium shrink-0" style={{ color: '#0F172A' }}>
+                <span style={{ color: '#6F6A62' }}>Giá vé gốc hãng (đã gồm thuế, phí):</span>
+                <span className="font-mono-num font-medium shrink-0" style={{ color: '#1C1917' }}>
                   {formatCurrency(basePrice)} đ
                 </span>
               </div>
 
               {serviceFee > 0 && (
                 <div className="flex items-baseline justify-between gap-3">
-                  <span style={{ color: '#475569' }}>Phí dịch vụ xuất vé:</span>
-                  <span className="font-tabular font-medium shrink-0" style={{ color: '#0F172A' }}>
+                  <span style={{ color: '#6F6A62' }}>Phí dịch vụ xuất vé:</span>
+                  <span className="font-mono-num font-medium shrink-0" style={{ color: '#1C1917' }}>
                     + {formatCurrency(serviceFee)} đ
                   </span>
                 </div>
               )}
 
               {selectedAddOns.length > 0 && (
-                <div className="pt-1.5 mt-1 space-y-1" style={{ borderTop: '1px solid #F1F5F9' }}>
+                <div className="pt-1.5 mt-1 space-y-1" style={{ borderTop: '1px solid #E4DFD4' }}>
                   <div className="flex items-baseline justify-between gap-3 font-semibold">
-                    <span style={{ color: '#0F172A' }}>
+                    <span style={{ color: '#1C1917' }}>
                       Dịch vụ gia tăng ({selectedAddOns.length}):
                     </span>
-                    <span className="font-tabular shrink-0" style={{ color: airline.primary }}>
+                    <span className="font-mono-num shrink-0" style={{ color: airline.primary }}>
                       + {formatCurrency(addOnsTotal)} đ
                     </span>
                   </div>
@@ -668,13 +665,13 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
                       <div
                         key={item.id}
                         className="flex items-baseline justify-between gap-3 text-[11px]"
-                        style={{ color: '#475569' }}
+                        style={{ color: '#6F6A62' }}
                       >
                         <span className="truncate">
                           • {item.name}
                           {item.quantity > 1 ? ` (×${item.quantity})` : ''}
                         </span>
-                        <span className="font-tabular shrink-0" style={{ color: '#334155' }}>
+                        <span className="font-mono-num shrink-0" style={{ color: '#6F6A62' }}>
                           + {formatCurrency(lineTotal)} đ
                         </span>
                       </div>
@@ -685,11 +682,11 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
 
               {discountAmount > 0 && (
                 <div className="flex items-baseline justify-between gap-3">
-                  <span className="font-medium" style={{ color: '#0F172A' }}>
+                  <span className="font-medium" style={{ color: '#1C1917' }}>
                     Ưu đãi áp mã giảm giá ({promoCode}):
                   </span>
                   <span
-                    className="font-tabular font-semibold shrink-0"
+                    className="font-mono-num font-semibold shrink-0"
                     style={{ color: airline.primary }}
                   >
                     - {formatCurrency(discountAmount)} đ
@@ -702,15 +699,15 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
             <div
               className="mt-2.5 pt-2.5 pb-1 px-1 flex items-end justify-between gap-3"
               style={{
-                borderTop: '1px dashed #CBD5E1',
+                borderTop: '1px dashed #E4DFD4',
                 backgroundColor: '#FFFFFF',
               }}
             >
               <div>
-                <div className="text-[13px] font-bold" style={{ color: '#0F172A' }}>
+                <div className="text-[13px] font-bold" style={{ color: '#1C1917' }}>
                   {selectedAddOns.length > 0 ? 'Tổng thanh toán sau ưu đãi' : 'Giá vé sau giảm'}
                 </div>
-                <div className="text-[11px]" style={{ color: '#64748B' }}>
+                <div className="text-[11px]" style={{ color: '#6F6A62' }}>
                   {selectedAddOns.length > 0
                     ? 'Giá trọn gói đã gồm dịch vụ & mã ưu đãi'
                     : 'Giá trọn gói đã áp dụng mã ưu đãi'}
@@ -719,14 +716,14 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
               <div className="text-right shrink-0">
                 {discountAmount > 0 && (
                   <div
-                    className="text-xs font-tabular line-through leading-tight"
-                    style={{ color: '#64748B' }}
+                    className="text-xs font-mono-num line-through leading-tight"
+                    style={{ color: '#6F6A62' }}
                   >
                     {formatCurrency(subtotal)} đ
                   </div>
                 )}
                 <div
-                  className="text-[21px] font-tabular font-bold leading-tight mt-0.5"
+                  className="text-[21px] font-mono-num font-bold leading-tight mt-0.5"
                   style={{ color: airline.primary }}
                 >
                   {formatCurrency(finalPrice)} đ
@@ -742,15 +739,15 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
             className="overflow-hidden"
             style={{
               backgroundColor: '#FFFFFF',
-              border: '1px solid #E2E8F0',
+              border: '1px solid #E4DFD4',
               borderRadius: '6px',
             }}
           >
             <div
               className="px-3.5 py-2 flex items-center justify-between"
               style={{
-                backgroundColor: '#F8FAFC',
-                borderBottom: '1px solid #E2E8F0',
+                backgroundColor: '#F7F4EC',
+                borderBottom: '1px solid #E4DFD4',
               }}
             >
               <h3
@@ -765,9 +762,9 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
             </div>
             <div
               className="p-3 text-[11px] leading-relaxed space-y-1"
-              style={{ backgroundColor: '#FFFFFF', color: '#334155' }}
+              style={{ backgroundColor: '#FFFFFF', color: '#6F6A62' }}
             >
-              <p className="font-semibold" style={{ color: '#0F172A' }}>
+              <p className="font-semibold" style={{ color: '#1C1917' }}>
                 Quý khách vui lòng có mặt tại sân bay trước giờ khởi hành 90–120 phút (nội địa) và 180 phút (quốc tế).
               </p>
               <p>{airline.airlineNote}</p>
@@ -793,12 +790,12 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
             <div
               className="pt-3.5 mt-1 flex items-center justify-between gap-4"
               style={{
-                borderTop: '1px dashed #CBD5E1',
+                borderTop: '1px dashed #E4DFD4',
                 backgroundColor: '#FFFFFF',
               }}
             >
               <div className="min-w-0 flex-1 space-y-0.5">
-                <div className="text-[11px]" style={{ color: '#64748B' }}>
+                <div className="text-[11px]" style={{ color: '#6F6A62' }}>
                   {customData ? 'Mã QR tra cứu & xác thực vé' : 'Mã QR tra cứu đặt chỗ'}
                 </div>
                 {customData ? (
@@ -816,10 +813,10 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
                     {defaultPayload}
                   </div>
                 )}
-                <div className="text-[11px] leading-snug" style={{ color: '#475569' }}>
+                <div className="text-[11px] leading-snug" style={{ color: '#6F6A62' }}>
                   {isUrlPayload ? `Liên kết ${airline.name} · ` : ''}
                   Đầu số vé {airline.iata} ({airline.ticketPrefix}) · PNR{' '}
-                  <span className="font-mono-num font-semibold" style={{ color: '#0F172A' }}>
+                  <span className="font-mono-num font-semibold" style={{ color: '#1C1917' }}>
                     {cleanPnr || '---'}
                   </span>
                 </div>
@@ -829,27 +826,29 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
                 className="p-1 shrink-0"
                 style={{
                   backgroundColor: '#FFFFFF',
-                  border: '1px solid #E2E8F0',
+                  border: '1px solid #E4DFD4',
                   borderRadius: '6px',
                 }}
               >
-                <TicketQrCodeSvg payload={effectivePayload} accentColor={airline.primary} />
+                <TicketQrCodeSvg payload={effectivePayload} />
               </div>
             </div>
           );
         })()}
       </div>
 
-      {/* 2px footer accent stripe */}
-      <div className="w-full" style={{ height: '2px', backgroundColor: airline.accent }} />
-
-      {/* Footer brand bar */}
+      {/* Footer */}
       <div
         className="px-5 py-2.5 flex items-center justify-between text-[11px]"
-        style={{ background: airline.headerGradient, color: '#FFFFFF' }}
+        style={{ backgroundColor: '#F7F4EC', borderTop: '1px solid #E4DFD4', color: '#1C1917' }}
       >
-        <span className="font-semibold">{agency.name}</span>
-        <span className="font-tabular font-normal">Hotline: {agency.phone}</span>
+        <span
+          className="font-serif"
+          style={{ fontFamily: '"Source Serif 4", Georgia, serif', fontWeight: 600 }}
+        >
+          {agency.name}
+        </span>
+        <span className="font-mono-num font-normal">Hotline: {agency.phone}</span>
       </div>
     </div>
   );
