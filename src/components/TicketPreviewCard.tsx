@@ -213,7 +213,7 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
         </div>
         <div className="text-right shrink-0">
           <div
-            className="inline-block px-2.5 py-0.5 text-[11px] font-semibold font-serif"
+            className="inline-block px-2.5 py-0.5 text-scale-sm font-semibold font-serif"
             style={{
               backgroundColor: '#F7F4EC',
               border: '1px solid #E4DFD4',
@@ -226,7 +226,7 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
             {DOC_TYPE_LABELS[mode]}
           </div>
           <div
-            className="text-[11px] mt-1 font-serif"
+            className="text-scale-sm mt-1 font-serif"
             style={{ color: '#1C1917', fontFamily: '"Source Serif 4", Georgia, serif', fontWeight: 600 }}
           >
             {agency.name}
@@ -423,10 +423,10 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
                 <span className="min-w-0 break-words">{flight.destCity}</span>
               </div>
               <div className="flex items-center gap-1.5 shrink-0">
-                <span className="text-[10px] font-mono-num font-bold tracking-wide opacity-90">
+                <span className="text-scale-sm font-mono-num font-bold tracking-wide opacity-90">
                   {airline.iata}
                 </span>
-                <AirlineTailFin code={airline.code} className="w-7 h-9" />
+                <AirlineTailFin code={airline.code} size="md" />
               </div>
             </div>
 
@@ -842,21 +842,21 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
 
       {/* Footer */}
       <div
-        className="px-5 py-2.5 flex items-center justify-between gap-3 text-[11px]"
+        className="px-5 py-2.5 flex items-center justify-between gap-3"
         style={{ backgroundColor: '#F7F4EC', borderTop: '1px solid #E4DFD4', color: '#1C1917' }}
       >
-        <div className="min-w-0 flex items-center gap-2.5">
-          <AirlineTailFin code={airline.code} className="w-6 h-8 shrink-0" />
+        <div className="min-w-0 flex items-center gap-3">
+          <AirlineTailFin code={airline.code} size="lg" className="shrink-0" />
           <div className="min-w-0 leading-tight">
-            <div className="font-serif truncate" style={{ fontFamily: '"Source Serif 4", Georgia, serif', fontWeight: 600 }}>
+            <div className="font-serif truncate text-scale-base" style={{ fontFamily: '"Source Serif 4", Georgia, serif', fontWeight: 600 }}>
               {agency.name}
             </div>
-            <div className="font-mono-num text-[10px]" style={{ color: airline.primary }}>
+            <div className="font-mono-num text-scale-xs" style={{ color: airline.primary }}>
               {airline.iata} · {airline.name}
             </div>
           </div>
         </div>
-        <span className="font-mono-num font-normal shrink-0">Hotline: {agency.phone}</span>
+        <span className="font-mono-num text-scale-sm shrink-0">Hotline: {agency.phone}</span>
       </div>
     </div>
   );

@@ -1,12 +1,66 @@
 @import "tailwindcss";
 
 :root {
+  /* Brand colors (synced from airline config via App.tsx) */
   --brand-primary: #005F86;
   --brand-secondary: #003E5C;
   --brand-accent: #E2B007;
   --brand-soft: #E7F3F7;
   --brand-border: #C5DDE6;
   --text-muted: #6F6A62;
+
+  /* Brand RGB for rgba() usage in shadows/gradients */
+  --brand-primary-rgb: 0, 95, 134;
+  --brand-secondary-rgb: 0, 62, 92;
+  --brand-accent-rgb: 226, 176, 7;
+
+  /* Typography scale — fluid, clamp-based for all viewports */
+  --scale-xs: clamp(0.625rem, 0.6rem + 0.125vw, 0.6875rem);   /* 10–11px */
+  --scale-sm: clamp(0.75rem, 0.7rem + 0.25vw, 0.8125rem);     /* 12–13px */
+  --scale-base: clamp(0.875rem, 0.8rem + 0.375vw, 0.9375rem);  /* 14–15px */
+  --scale-lg: clamp(1rem, 0.9rem + 0.5vw, 1.125rem);           /* 16–18px */
+  --scale-xl: clamp(1.125rem, 1rem + 0.625vw, 1.375rem);       /* 18–22px */
+  --scale-2xl: clamp(1.375rem, 1.2rem + 0.875vw, 1.75rem);     /* 22–28px */
+
+  /* Tail fin sizing — responsive, used via var(--tail-fin-*) */
+  --tail-fin-sm: clamp(20px, 18px + 1vw, 28px);   /* selector cards */
+  --tail-fin-md: clamp(28px, 24px + 2vw, 40px);   /* ticket body route line */
+  --tail-fin-lg: clamp(36px, 30px + 3vw, 52px);   /* ticket footer */
+
+  /* Spacing scale — consistent rhythm */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+
+  /* Border radius */
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 12px;
+
+  /* Shadows — brand-aware */
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.05);
+  --shadow-md: 0 4px 8px rgba(0, 0, 0, 0.08);
+  --shadow-lg: 0 8px 24px rgba(0, 0, 0, 0.1);
+  --shadow-brand: 0 0 0 1px var(--brand-primary), 0 4px 16px rgba(var(--brand-primary-rgb, 0, 95, 134), 0.15);
+
+  /* Transitions */
+  --transition-fast: 120ms ease;
+  --transition-base: 200ms ease;
+  --transition-slow: 300ms ease;
+
+  /* Z-index layers */
+  --z-base: 1;
+  --z-raised: 10;
+  --z-overlay: 100;
+  --z-modal: 1000;
+  --z-toast: 2000;
 }
 
 * {
@@ -90,16 +144,10 @@ input:focus, select:focus, textarea:focus {
 .surface-white {
   background-color: #FFFFFF;
   color: #1C1917;
-  border: 1px solid #E4DFD4;
-  border-radius: 6px;
-  box-shadow: none;
 }
 .surface-white-muted {
   background-color: #F7F4EC;
   color: #1C1917;
-  border: 1px solid #E4DFD4;
-  border-radius: 6px;
-  box-shadow: none;
 }
 .surface-brand {
   background-color: var(--brand-primary);
@@ -115,14 +163,16 @@ input:focus, select:focus, textarea:focus {
  * so html2canvas never encounters Tailwind v4 oklch()/oklab() colors.
  */
 #ticket-capture-area {
-  width: 460px;
   background-color: #FFFFFF;
   color: #1C1917;
-  transform-origin: top center;
-  border: 1px solid #E4DFD4;
-  border-radius: 6px;
-  overflow: hidden;
-  box-shadow: none;
+  font-family: 'Be Vietnam Pro', -apple-system, BlinkMacSystemFont, sans-serif;
+}
+#ticket-capture-area * {
+  box-sizing: border-box;
+}
+#ticket-capture-area svg {
+  shape-rendering: geometricPrecision;
+  text-rendering: geometricPrecision;
 }
 
 .tk-text-ink {
@@ -152,3 +202,20 @@ input:focus, select:focus, textarea:focus {
 .tk-divider-line {
   background-color: #C9C3B6;
 }
+
+/* Utility classes using design tokens */
+.text-scale-xs { font-size: var(--scale-xs); }
+.text-scale-sm { font-size: var(--scale-sm); }
+.text-scale-base { font-size: var(--scale-base); }
+.text-scale-lg { font-size: var(--scale-lg); }
+.text-scale-xl { font-size: var(--scale-xl); }
+.text-scale-2xl { font-size: var(--scale-2xl); }
+
+.shadow-brand { box-shadow: var(--shadow-brand); }
+.shadow-sm { box-shadow: var(--shadow-sm); }
+.shadow-md { box-shadow: var(--shadow-md); }
+.shadow-lg { box-shadow: var(--shadow-lg); }
+
+.transition-fast { transition: var(--transition-fast); }
+.transition-base { transition: var(--transition-base); }
+.transition-slow { transition: var(--transition-slow); }

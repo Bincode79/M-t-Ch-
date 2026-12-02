@@ -1350,8 +1350,9 @@ export default function App() {
                         style={{
                           borderColor: isSelected ? cfg.primary : '#E4DFD4',
                           backgroundColor: isSelected ? cfg.soft : '#FFFFFF',
+                          boxShadow: isSelected ? `0 0 0 1px ${cfg.primary}, 0 4px 16px rgba(${cfg.primaryRgb}, 0.15)` : 'none',
                         }}
-                        className={`relative min-h-[104px] overflow-hidden p-3 rounded-[6px] text-left transition-colors cursor-pointer ${
+                        className={`relative min-h-[112px] overflow-hidden p-3 rounded-[6px] text-left transition-all duration-200 cursor-pointer ${
                           isSelected ? 'border-2' : 'border hover:border-[#CFC8B8]'
                         } ${colSpan}`}
                       >
@@ -1363,26 +1364,28 @@ export default function App() {
                         )}
                         <AirlineTailFin
                           code={cfg.code}
-                          className="absolute -right-1 -bottom-3 h-[70px] w-[55px] opacity-100"
+                          size="sm"
+                          className="absolute right-1 bottom-1 opacity-100"
                         />
                         <div className="relative z-10 flex items-center gap-2 mb-2">
                           <div
-                            className="w-10 h-10 rounded-[4px] flex items-center justify-center shrink-0"
+                            className="w-11 h-11 rounded-[6px] flex items-center justify-center shrink-0"
                             style={{
                               backgroundColor: '#FFFFFF',
-                              border: `1px solid ${cfg.primary}`,
+                              border: `2px solid ${cfg.primary}`,
+                              boxShadow: '0 2px 8px rgba(0, 0, 0, 0.06)',
                             }}
                           >
-                            <AirlineLogoMini airline={cfg.code} size={40} />
+                            <AirlineLogoMini airline={cfg.code} size={44} />
                           </div>
                           <span
-                            className="text-[11px] font-mono-num font-bold whitespace-nowrap"
+                            className="text-scale-sm font-mono-num font-bold whitespace-nowrap"
                             style={{ color: isSelected ? cfg.primary : '#0F172A' }}
                           >
                             {cfg.iata} · {cfg.ticketPrefix}
                           </span>
                         </div>
-                        <div className="relative z-10 max-w-[calc(100%-38px)] font-medium text-xs text-slate-900 leading-tight">
+                        <div className="relative z-10 max-w-[calc(100%-48px)] font-medium text-scale-base text-slate-900 leading-tight">
                           {cfg.name}
                         </div>
                       </button>

@@ -32,6 +32,9 @@ export interface AirlineConfig {
   soft: string;
   border: string;
   headerGradient: string;
+  primaryRgb: string; // e.g. "0, 95, 134"
+  secondaryRgb: string;
+  accentRgb: string;
 }
 
 export interface Passenger {

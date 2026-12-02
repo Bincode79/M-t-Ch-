@@ -35,6 +35,9 @@ export const AIRLINES: Record<AirlineCode, AirlineConfig> = {
     soft: '#E7F3F7',
     border: '#C5DDE6',
     headerGradient: '#005F86',
+    primaryRgb: '0, 95, 134',
+    secondaryRgb: '0, 62, 92',
+    accentRgb: '226, 176, 7',
   },
   VJ: {
     code: 'VJ',
@@ -61,6 +64,9 @@ export const AIRLINES: Record<AirlineCode, AirlineConfig> = {
     soft: '#FDECEC',
     border: '#F5C2C4',
     headerGradient: '#E31C23',
+    primaryRgb: '227, 28, 35',
+    secondaryRgb: '177, 18, 24',
+    accentRgb: '255, 209, 0',
   },
   QH: {
     code: 'QH',
@@ -87,6 +93,9 @@ export const AIRLINES: Record<AirlineCode, AirlineConfig> = {
     soft: '#E8F5EB',
     border: '#C5E0CC',
     headerGradient: '#1F7A34',
+    primaryRgb: '31, 122, 52',
+    secondaryRgb: '20, 86, 38',
+    accentRgb: '141, 198, 63',
   },
   VU: {
     code: 'VU',
@@ -112,6 +121,9 @@ export const AIRLINES: Record<AirlineCode, AirlineConfig> = {
     soft: '#F4F0E6',
     border: '#DDD2BC',
     headerGradient: '#0E2A4A',
+    primaryRgb: '14, 42, 74',
+    secondaryRgb: '8, 26, 48',
+    accentRgb: '198, 161, 91',
   },
   BL: {
     code: 'BL',
@@ -137,6 +149,9 @@ export const AIRLINES: Record<AirlineCode, AirlineConfig> = {
     soft: '#E8EEF6',
     border: '#C9D4E6',
     headerGradient: '#0C2F6B',
+    primaryRgb: '12, 47, 107',
+    secondaryRgb: '7, 30, 69',
+    accentRgb: '241, 90, 34',
   },
 };
 
