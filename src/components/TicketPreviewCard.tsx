@@ -19,6 +19,7 @@ import {
   parseCurrency,
 } from '../utils/formatters';
 import { parseBaggageAllowance } from '../utils/baggage';
+import { code128Width, encodeCode128B } from '../utils/code128';
 import { AirlineLogoCompact, AirlineLogoFull, AirlineLogoMini } from './AirlineLogos';
 import { CarryOnBagSvg, CheckedLuggageSvg } from './BaggageAllowanceStrip';
 
@@ -189,6 +190,178 @@ const SectionTitle: React.FC<{ color: string; children: React.ReactNode }> = ({ 
   </h3>
 );
 
+const Code128Barcode: React.FC<{ value: string; height?: number; className?: string }> = ({
+  value,
+  height = 44,
+  className,
+}) => {
+  const widths = encodeCode128B(value);
+  const quiet = 10;
+  const total = code128Width(widths) + quiet * 2;
+  const rects: React.ReactNode[] = [];
+  let x = quiet;
+  widths.forEach((w, i) => {
+    if (i % 2 === 0) rects.push(<rect key={i} x={x} y={0} width={w} height={height} fill="#1C1917" />);
+    x += w;
+  });
+  return (
+    <svg
+      viewBox={`0 0 ${total} ${height}`}
+      preserveAspectRatio="none"
+      role="img"
+      aria-label={`Barcode ${value}`}
+      className={className}
+      style={{ display: 'block', shapeRendering: 'crispEdges', width: '100%', height: `${height}px` }}
+    >
+      <rect width={total} height={height} fill="#FFFFFF" />
+      {rects}
+    </svg>
+  );
+};
+
+interface BoardingCardProps {
+  airline: AirlineConfig;
+  flight: FlightInfo;
+  passenger: Passenger;
+  boardingPass?: BoardingPassInfo;
+}
+
+const BpField: React.FC<{ label: string; value: string; mono?: boolean; accent?: string }> = ({
+  label,
+  value,
+  mono,
+  accent,
+}) => (
+  <div className="min-w-0">
+    <div className="text-xs leading-tight" style={{ color: '#6B655C' }}>
+      {label}
+    </div>
+    <div
+      className={`text-scale-base font-bold leading-snug break-words ${mono ? 'font-mono-num' : ''}`}
+      style={{ color: accent || '#1C1917' }}
+    >
+      {value || '—'}
+    </div>
+  </div>
+);
+
+// Boarding card modelled on a real airline boarding pass: main body + tear-off stub.
+const BoardingPassCard: React.FC<BoardingCardProps> = ({ airline, flight, passenger, boardingPass }) => {
+  const title = passenger.gender === 'Nam' ? 'MR' : 'MS';
+  const fullName = `${passenger.name.toUpperCase()} ${title}`;
+  const seat = passenger.seatOutbound?.trim() || boardingPass?.seatNumber?.trim() || '';
+  const gate = boardingPass?.boardingGate?.trim() || '';
+  const boardingTime = boardingPass?.boardingTime?.trim() || '';
+  const pnr = flight.pnr.trim().toUpperCase();
+  const cabinShort = flight.cabin.replace(/\s*\(.*\)\s*/, '').trim() || flight.cabin;
+  const classCode = (flight.cabin.match(/\(([^)]+)\)/)?.[1] || '').trim();
+  const flightNo = flight.flightNo.toUpperCase();
+  const route = `${flight.originCode.toUpperCase()} → ${flight.destCode.toUpperCase()}`;
+  const shortDate = flight.date.replace(/^[^,]+,\s*/, '');
+  const barcodeValue = `${pnr}${flight.originCode.toUpperCase()}${flight.destCode.toUpperCase()}${flightNo}${seat ? `S${seat}` : ''}`;
+
+  return (
+    <div
+      className="@container overflow-hidden"
+      style={{ border: '1px solid #D4CFC3', borderRadius: '10px', backgroundColor: '#FFFFFF' }}
+    >
+      <div className="grid grid-cols-1 @min-[640px]:grid-cols-[1fr_232px]">
+        {/* Main body */}
+        <div className="p-4 space-y-3 min-w-0">
+          <div className="flex items-center justify-between gap-3">
+            <AirlineLogoCompact airline={airline.code} height={26} />
+            <div className="text-center leading-tight whitespace-nowrap">
+              <div className="text-scale-sm font-bold uppercase" style={{ color: '#1C1917', letterSpacing: '0.04em' }}>
+                Thẻ lên máy bay
+              </div>
+              <div className="text-xs font-semibold uppercase" style={{ color: '#6B655C', letterSpacing: '0.1em' }}>
+                Boarding pass
+              </div>
+            </div>
+            <div
+              className="font-serif font-bold text-right leading-tight text-[15px] @min-[520px]:text-[20px]"
+              style={{ color: airline.primary }}
+            >
+              {cabinShort}
+            </div>
+          </div>
+
+          <BpField label="Họ và tên / Name" value={fullName} />
+
+          <div
+            className="grid grid-cols-2 @min-[520px]:grid-cols-4 gap-x-4 gap-y-3 px-3 py-2.5"
+            style={{ backgroundColor: airline.soft, borderRadius: '6px' }}
+          >
+            <BpField label="Nơi đi / From" value={`${flight.originCity} (${flight.originCode.toUpperCase()})`} />
+            <BpField label="Nơi đến / To" value={`${flight.destCity} (${flight.destCode.toUpperCase()})`} />
+            <BpField label="Ngày / Date" value={shortDate} />
+            <BpField label="Cửa / Gate" value={gate} mono />
+          </div>
+
+          <div className="grid grid-cols-2 @min-[520px]:grid-cols-4 gap-x-4 gap-y-3">
+            <BpField label="Giờ khởi hành / Departure" value={flight.depTime} />
+            <BpField label="Chỗ ngồi / Seat" value={seat} mono accent={airline.primary} />
+            <BpField label="Hạng ghế / Class" value={classCode || cabinShort} mono />
+            <BpField label="Chuyến bay / Flight" value={flightNo} mono />
+          </div>
+
+          <div
+            className="grid grid-cols-2 @min-[520px]:grid-cols-3 gap-x-4 gap-y-3 pt-3"
+            style={{ borderTop: '1px solid #E4DFD4' }}
+          >
+            <BpField label="Giờ có mặt tại cửa ra / Boarding" value={boardingTime} />
+            <BpField label="PNR" value={pnr} mono />
+            <BpField label="Số vé / E-Ticket" value={passenger.ticketNumber} mono />
+          </div>
+
+          <div className="flex items-center gap-3 pt-1">
+            <div className="shrink-0" style={{ width: '210px' }}>
+              <Code128Barcode value={barcodeValue} height={52} />
+              <div className="text-center font-mono-num text-xs mt-1" style={{ color: '#6B655C' }}>
+                {barcodeValue}
+              </div>
+            </div>
+            <p className="text-xs leading-snug" style={{ color: '#44403C' }}>
+              <span className="font-semibold">Cửa ra máy bay đóng 15 phút trước giờ khởi hành.</span> Hành khách đến
+              muộn có thể không được vận chuyển. Gate closes 15 minutes before departure.
+            </p>
+          </div>
+        </div>
+
+        {/* Tear-off stub */}
+        <div
+          className="p-4 space-y-3 min-w-0 relative"
+          style={{ backgroundColor: '#F7F4EC', borderTop: '2px dashed #C9C3B6' }}
+        >
+          <div className="@min-[640px]:hidden text-xs text-center" style={{ color: '#6B655C', marginTop: '-6px' }}>
+            ✂ cắt tại đây / tear here
+          </div>
+          <div className="flex items-center justify-between gap-2">
+            <AirlineLogoMini airline={airline.code} size={28} />
+            <span className="text-xs font-semibold uppercase" style={{ color: '#6B655C', letterSpacing: '0.08em' }}>
+              Boarding pass
+            </span>
+          </div>
+          <BpField label="Tên / Name" value={fullName} />
+          <div className="grid grid-cols-2 gap-x-3 gap-y-3">
+            <div className="col-span-2">
+              <BpField label="Chặng / From-To" value={route} mono />
+            </div>
+            <BpField label="Chuyến bay / Flight" value={flightNo} mono />
+            <BpField label="Ghế / Seat" value={seat} mono accent={airline.primary} />
+            <BpField label="Ngày / Date" value={shortDate} />
+            <BpField label="Giờ / Time" value={flight.depTime} />
+            <BpField label="Cửa / Gate" value={gate} mono />
+          </div>
+          <div>
+            <Code128Barcode value={barcodeValue} height={44} />
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
 
 export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
   captureRef,
@@ -311,7 +484,7 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
         padding: 'var(--space-3) var(--space-6) var(--space-6)',
       }}>
         {/* Booking panel: PNR, status, deadline and lookup QR in one block (not shown on quotes) */}
-        {!isQuote && !isConfirm && (() => {
+        {!isQuote && !isConfirm && !isBoarding && (() => {
           const cleanPnr = flight.pnr.trim().toUpperCase();
           const defaultPayload = `${airline.ticketPrefix}-${cleanPnr || 'PENDING'}`;
           const customData = flight.qrCustomData.trim();
@@ -413,8 +586,23 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
           );
         })()}
 
+        {/* One real-style boarding card (body + stub) per passenger */}
+        {isBoarding && (
+          <div className="space-y-5">
+            {passengers.map((p) => (
+              <BoardingPassCard
+                key={p.id}
+                airline={airline}
+                flight={flight}
+                passenger={p}
+                boardingPass={boardingPass}
+              />
+            ))}
+          </div>
+        )}
+
         {/* Boarding Pass Gate / Seat / Time Strip */}
-        {showBoardingStrip && (
+        {showBoardingStrip && !isBoarding && (
           <div
             className="overflow-hidden"
             style={{
@@ -483,7 +671,7 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
         )}
 
         {/* Passenger Information Block (Confirm / PNR / E-Ticket) */}
-        {!isQuote && (
+        {!isQuote && !isBoarding && (
           <div className="space-y-2">
             <div
               className="flex items-center justify-between px-3.5 py-2 rounded-md"
@@ -618,7 +806,7 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
         )}
 
         {/* Flight Segment Block */}
-        <div className="space-y-2">
+        <div className={isBoarding ? 'hidden' : 'space-y-2'}>
           <div
             className="flex items-center justify-between px-3.5 py-2 rounded-md"
             style={{ backgroundColor: airline.primary, color: '#FFFFFF', borderBottom: `3px solid ${airline.accent}` }}
@@ -845,7 +1033,7 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
         </div>
 
         {/* Pricing & Promo Breakdown Block (Flat Statement Layout — No Nested Box-in-Box) */}
-        {pricing.showPrice && !isConfirm && (
+        {pricing.showPrice && !isConfirm && !isBoarding && (
           <div className="pt-1" style={{ backgroundColor: '#FFFFFF', color: '#1C1917' }}>
             <div
               className="px-3.5 py-2 mb-2.5 rounded-md flex items-center justify-between gap-2"
