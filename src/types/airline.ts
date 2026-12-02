@@ -1,0 +1,164 @@
+export type AirlineCode = 'VNA' | 'VJ' | 'QH' | 'VU' | 'BL';
+
+export type AppMode = 'quote' | 'confirm' | 'pnr' | 'eticket';
+
+export type RouteType = 'domestic' | 'international';
+
+export type DiscountType = 'amount' | 'percent';
+
+export interface FareClassPreset {
+  label: string;
+  cabin: string;
+  checked: string;
+  carry: string;
+}
+
+export interface AirlineConfig {
+  code: AirlineCode;
+  iata: string;
+  ticketPrefix: string;
+  name: string;
+  hotline: string;
+  fleet: string[];
+  defaultFlight: string;
+  defaultPromo: string;
+  verifyUrl: string;
+  airlineNote: string;
+  fareClasses: FareClassPreset[];
+  primary: string;
+  secondary: string;
+  accent: string;
+  accentLight: string;
+  soft: string;
+  border: string;
+  headerGradient: string;
+}
+
+export interface Passenger {
+  id: string;
+  name: string;
+  gender: 'Nam' | 'Nữ';
+  idNumber: string;
+  passportNumber: string;
+  passportExpiry: string;
+  dob: string;
+  phone: string;
+  ticketNumber: string;
+}
+
+export interface FlightInfo {
+  pnr: string;
+  status: string;
+  timeLimit: string;
+  originCity: string;
+  destCity: string;
+  originCode: string;
+  destCode: string;
+  depTime: string;
+  arrTime: string;
+  date: string;
+  duration: string;
+  flightNo: string;
+  originAirport: string;
+  destAirport: string;
+  aircraft: string;
+  cabin: string;
+  baggageChecked: string;
+  baggageCarry: string;
+  qrCustomData: string;
+}
+
+export type AddOnServiceCategory = 'meal' | 'seat' | 'insurance' | 'baggage' | 'lounge' | 'other';
+
+export interface AddOnServiceItem {
+  id: string;
+  name: string;
+  category: AddOnServiceCategory;
+  unitPrice: string;
+  quantity: number;
+  selected: boolean;
+  isCustom?: boolean;
+}
+
+export interface PricingInfo {
+  showPrice: boolean;
+  basePrice: string;
+  serviceFee: string;
+  promoCode: string;
+  discountType: DiscountType;
+  discountVal: string;
+  addOns: AddOnServiceItem[];
+}
+
+export interface SavedBooking {
+  pnr: string;
+  airline: AirlineCode;
+  route: string;
+  flightNo: string;
+  pax: string;
+  timeLimit: string;
+}
+
+export interface AgencyConfig {
+  name: string;
+  phone: string;
+  bankName: string;
+  bankAccountNumber: string;
+  bankAccountHolder: string;
+}
+
+export interface SavedContact {
+  id: string;
+  name: string;
+  gender: 'Nam' | 'Nữ';
+  idNumber: string;
+  passportNumber: string;
+  passportExpiry: string;
+  dob: string;
+  phone: string;
+  note?: string;
+  updatedAt: number;
+}
+
+export interface SmartParsedPassenger {
+  name?: string;
+  gender?: 'Nam' | 'Nữ';
+  idNumber?: string;
+  passportNumber?: string;
+  passportExpiry?: string;
+  dob?: string;
+  phone?: string;
+  ticketNumber?: string;
+}
+
+export interface SmartParseNormalizedResult {
+  source: 'gemini' | 'regex';
+  documentKind: 'booking' | 'gds' | 'chat' | 'cccd' | 'passport' | 'unknown';
+  airline?: AirlineCode;
+  routeType?: RouteType;
+  fareIdx?: number;
+  flightUpdates: Partial<FlightInfo>;
+  passengers: SmartParsedPassenger[];
+  requestedPassengerCount: number;
+  pricingUpdates: Partial<Pick<PricingInfo, 'basePrice' | 'serviceFee' | 'promoCode' | 'discountType' | 'discountVal'>>;
+  filledFieldsCount: number;
+}
+
+export interface SmartQuickFillSummary {
+  source: 'gemini' | 'regex';
+  documentKind: 'booking' | 'gds' | 'chat' | 'cccd' | 'passport' | 'unknown';
+  airlineName: string;
+  pnr: string;
+  routeLabel: string;
+  passengerCount: number;
+  totalFormatted: string;
+  filledFieldsCount: number;
+  noticeText: string;
+}
+
+export interface PassengerPrivacyConfig {
+  showIdNumber: boolean;
+  showPhone: boolean;
+  maskSensitive: boolean;
+}
+

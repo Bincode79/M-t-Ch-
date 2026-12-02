@@ -1,0 +1,6 @@
+{
+  "name": "AgentDesk — Hệ Thống Nghiệp Vụ Phòng Vé Máy Bay",
+  "description": "Hệ thống nghiệp vụ phòng vé hàng không hỗ trợ báo giá, xác nhận đặt chỗ, quản lý mã PNR và xuất vé điện tử với bảng màu nhận diện chuẩn và logo vector sắc nét cho 5 hãng bay Việt Nam.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

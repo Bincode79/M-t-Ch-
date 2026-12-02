@@ -1,0 +1,139 @@
+@import "tailwindcss";
+
+:root {
+  --brand-primary: #006885;
+  --brand-secondary: #004459;
+  --brand-accent: #DCA226;
+  --brand-soft: #EEF7FA;
+  --brand-border: #9ED3E3;
+}
+
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+body {
+  font-family: 'Be Vietnam Pro', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  background-color: #F1F5F9;
+  color: #0F172A;
+  overflow-x: hidden;
+  margin: 0;
+}
+
+h1, h2, h3, .font-heading {
+  font-family: 'Be Vietnam Pro', 'Inter', sans-serif;
+}
+
+.font-tabular {
+  font-family: 'Be Vietnam Pro', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+
+.font-mono-num {
+  font-family: 'JetBrains Mono', monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Ensure inputs do not auto-zoom on iOS */
+input, select, textarea {
+  font-size: 15px;
+  color: #0F172A;
+}
+
+.brand-bg {
+  background-color: var(--brand-primary);
+}
+.brand-bg-dark {
+  background-color: var(--brand-secondary);
+}
+.brand-bg-soft {
+  background-color: var(--brand-soft);
+}
+.brand-accent-bg {
+  background-color: var(--brand-accent);
+}
+.brand-border {
+  border-color: var(--brand-primary);
+}
+.brand-border-soft {
+  border-color: var(--brand-border);
+}
+.brand-text {
+  color: var(--brand-primary);
+}
+
+input:focus, select:focus, textarea:focus {
+  outline: none;
+  border-color: var(--brand-primary);
+  box-shadow: 0 0 0 3px var(--brand-soft);
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Standard contrast surfaces */
+.surface-white {
+  background-color: #FFFFFF;
+  color: #0F172A;
+}
+.surface-white-muted {
+  background-color: #F8FAFC;
+  color: #0F172A;
+}
+.surface-brand {
+  background-color: var(--brand-primary);
+  color: #FFFFFF;
+}
+.surface-brand-dark {
+  background-color: var(--brand-secondary);
+  color: #FFFFFF;
+}
+
+/*
+ * Explicit HEX/RGBA classes for the 460px PNG capture card (#ticket-capture-area)
+ * so html2canvas never encounters Tailwind v4 oklch()/oklab() colors.
+ */
+#ticket-capture-area {
+  width: 460px;
+  background-color: #FFFFFF;
+  color: #0F172A;
+  transform-origin: top center;
+  border: 1px solid #E2E8F0;
+  border-radius: 8px;
+  overflow: hidden;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
+}
+
+.tk-text-ink {
+  color: #0F172A;
+}
+.tk-text-white {
+  color: #FFFFFF;
+}
+.tk-bg-white {
+  background-color: #FFFFFF;
+}
+.tk-bg-muted {
+  background-color: #F8FAFC;
+}
+.tk-bg-glass {
+  background-color: rgba(255, 255, 255, 0.16);
+}
+.tk-border-glass {
+  border: 1px solid rgba(255, 255, 255, 0.3);
+}
+.tk-border-light {
+  border-color: #E2E8F0;
+}
+.tk-border-mid {
+  border-color: #CBD5E1;
+}
+.tk-divider-line {
+  background-color: #94A3B8;
+}
