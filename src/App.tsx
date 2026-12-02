@@ -37,6 +37,7 @@ import { useAirlineSelection } from './hooks/useAirlineSelection';
 import { buildCustomerEmailContent } from './utils/emailFormatter';
 import { runSmartQuickFillParse } from './utils/smartParser';
 import { computeFinalPrice, resolvePayment } from './utils/payment';
+import { detectSampleData } from './utils/documents';
 import {
   AIRLINE_ORDER,
   AIRLINES,
@@ -97,6 +98,13 @@ function loadInitialAgency(): AgencyConfig {
       bankAccountNumber: localStorage.getItem('agentdesk_agency_bank_account') || '0071 0012 34567',
       bankAccountHolder:
         localStorage.getItem('agentdesk_agency_bank_holder') || 'PHONG VE HANG KHONG SKYLINE',
+      legalName: localStorage.getItem('agentdesk_agency_legal_name') || '',
+      address: localStorage.getItem('agentdesk_agency_address') || '',
+      taxCode: localStorage.getItem('agentdesk_agency_tax_code') || '',
+      license: localStorage.getItem('agentdesk_agency_license') || '',
+      email: localStorage.getItem('agentdesk_agency_email') || '',
+      website: localStorage.getItem('agentdesk_agency_website') || '',
+      quoteValidityHours: Number(localStorage.getItem('agentdesk_agency_quote_hours')) || 24,
     };
   } catch {
     return {
@@ -1166,6 +1174,13 @@ export default function App() {
       localStorage.setItem('agentdesk_agency_bank_name', next.bankName);
       localStorage.setItem('agentdesk_agency_bank_account', next.bankAccountNumber);
       localStorage.setItem('agentdesk_agency_bank_holder', next.bankAccountHolder);
+      localStorage.setItem('agentdesk_agency_legal_name', next.legalName || '');
+      localStorage.setItem('agentdesk_agency_address', next.address || '');
+      localStorage.setItem('agentdesk_agency_tax_code', next.taxCode || '');
+      localStorage.setItem('agentdesk_agency_license', next.license || '');
+      localStorage.setItem('agentdesk_agency_email', next.email || '');
+      localStorage.setItem('agentdesk_agency_website', next.website || '');
+      localStorage.setItem('agentdesk_agency_quote_hours', String(next.quoteValidityHours || 24));
     } catch {
       // Ignore storage errors
     }
@@ -3092,6 +3107,29 @@ export default function App() {
             mobileView === 'form' ? 'hidden lg:block' : 'block'
           }`}
         >
+          {/* CẢNH BÁO DỮ LIỆU MẪU TRƯỚC KHI GỬI KHÁCH */}
+          {(() => {
+            const sampleIssues = detectSampleData({ mode, agency, flight, passengers });
+            if (sampleIssues.length === 0) return null;
+            return (
+              <div
+                role="alert"
+                className="rounded-[6px] p-3 flex flex-wrap items-center justify-between gap-2 text-sm"
+                style={{ backgroundColor: '#FFFBEB', border: '1px solid #FDE68A', color: '#92400E' }}
+              >
+                <span>
+                  <b>Phiếu đang dùng dữ liệu mẫu:</b> {sampleIssues.join(', ')}. Hãy thay bằng thông tin thật trước khi
+                  gửi khách.
+                </span>
+                {sampleIssues.some((i) => i.includes('phòng vé') || i.includes('ngân hàng')) && (
+                  <button type="button" className="btn btn-sm btn-secondary" onClick={() => setAgencyModalOpen(true)}>
+                    Cấu hình đại lý
+                  </button>
+                )}
+              </div>
+            );
+          })()}
+
           {/* THANH CÔNG CỤ XUẤT ẢNH & PDF */}
           <div className="bg-white rounded-[6px] border border-[#E4DFD4] p-3 flex flex-col items-start gap-2 2xl:flex-row 2xl:items-center 2xl:justify-between">
             <span className="form-title whitespace-nowrap">

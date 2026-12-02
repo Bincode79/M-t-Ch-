@@ -20,6 +20,13 @@ export const AgencyModal: React.FC<AgencyModalProps> = ({
   const [bankName, setBankName] = useState(agency.bankName);
   const [bankAccountNumber, setBankAccountNumber] = useState(agency.bankAccountNumber);
   const [bankAccountHolder, setBankAccountHolder] = useState(agency.bankAccountHolder);
+  const [legalName, setLegalName] = useState(agency.legalName || '');
+  const [address, setAddress] = useState(agency.address || '');
+  const [taxCode, setTaxCode] = useState(agency.taxCode || '');
+  const [license, setLicense] = useState(agency.license || '');
+  const [email, setEmail] = useState(agency.email || '');
+  const [website, setWebsite] = useState(agency.website || '');
+  const [quoteHours, setQuoteHours] = useState(String(agency.quoteValidityHours || 24));
 
   useEffect(() => {
     if (isOpen) {
@@ -28,6 +35,13 @@ export const AgencyModal: React.FC<AgencyModalProps> = ({
       setBankName(agency.bankName);
       setBankAccountNumber(agency.bankAccountNumber);
       setBankAccountHolder(agency.bankAccountHolder);
+      setLegalName(agency.legalName || '');
+      setAddress(agency.address || '');
+      setTaxCode(agency.taxCode || '');
+      setLicense(agency.license || '');
+      setEmail(agency.email || '');
+      setWebsite(agency.website || '');
+      setQuoteHours(String(agency.quoteValidityHours || 24));
     }
   }, [isOpen, agency]);
 
@@ -41,6 +55,13 @@ export const AgencyModal: React.FC<AgencyModalProps> = ({
       bankName: bankName.trim() || 'Vietcombank - CN TP.HCM',
       bankAccountNumber: bankAccountNumber.trim() || '0071 0012 34567',
       bankAccountHolder: bankAccountHolder.trim().toUpperCase() || 'PHONG VE HANG KHONG SKYLINE',
+      legalName: legalName.trim(),
+      address: address.trim(),
+      taxCode: taxCode.trim(),
+      license: license.trim(),
+      email: email.trim(),
+      website: website.trim(),
+      quoteValidityHours: Math.min(720, Math.max(1, Math.round(Number(quoteHours)) || 24)),
     });
   };
 
@@ -134,6 +155,99 @@ export const AgencyModal: React.FC<AgencyModalProps> = ({
                   placeholder="CONG TY SKYLINE"
                 />
               </div>
+            </div>
+          </div>
+
+          <div className="pt-2 border-t border-[#E4DFD4] space-y-2.5">
+            <div className="text-xs font-normal text-[#1C1917]">
+              Thông tin pháp lý in ở chân phiếu (để trống mục nào thì không in mục đó)
+            </div>
+            <div>
+              <label className="block text-xs font-normal text-[#1C1917] mb-1">
+                Tên pháp nhân / công ty
+              </label>
+              <input
+                type="text"
+                value={legalName}
+                onChange={(e) => setLegalName(e.target.value)}
+                className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 bg-white text-[#1C1917]"
+                placeholder="CÔNG TY TNHH DU LỊCH SKYLINE"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-normal text-[#1C1917] mb-1">
+                Địa chỉ
+              </label>
+              <input
+                type="text"
+                value={address}
+                onChange={(e) => setAddress(e.target.value)}
+                className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 bg-white text-[#1C1917]"
+                placeholder="12 Nguyễn Huệ, Quận 1, TP.HCM"
+              />
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div>
+              <label className="block text-xs font-normal text-[#1C1917] mb-1">
+                Mã số thuế
+              </label>
+              <input
+                type="text"
+                value={taxCode}
+                onChange={(e) => setTaxCode(e.target.value)}
+                className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 bg-white text-[#1C1917] font-tabular"
+                placeholder="0312345678"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-normal text-[#1C1917] mb-1">
+                Giấy phép / ĐKKD
+              </label>
+              <input
+                type="text"
+                value={license}
+                onChange={(e) => setLicense(e.target.value)}
+                className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 bg-white text-[#1C1917]"
+                placeholder="Số ĐKKD / giấy phép đại lý"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-normal text-[#1C1917] mb-1">
+                Email
+              </label>
+              <input
+                type="text"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 bg-white text-[#1C1917]"
+                placeholder="ve@skyline.vn"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-normal text-[#1C1917] mb-1">
+                Website
+              </label>
+              <input
+                type="text"
+                value={website}
+                onChange={(e) => setWebsite(e.target.value)}
+                className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 bg-white text-[#1C1917]"
+                placeholder="skyline.vn"
+              />
+            </div>
+            </div>
+            <div>
+              <label className="block text-xs font-normal text-[#1C1917] mb-1">
+                Hiệu lực báo giá (giờ)
+              </label>
+              <input
+                type="number"
+                min={1}
+                max={720}
+                value={quoteHours}
+                onChange={(e) => setQuoteHours(e.target.value)}
+                className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 bg-white font-tabular text-[#1C1917]"
+              />
             </div>
           </div>
         </div>

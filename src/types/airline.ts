@@ -143,6 +143,14 @@ export interface AgencyConfig {
   bankName: string;
   bankAccountNumber: string;
   bankAccountHolder: string;
+  // Legal / contact details printed in the ticket footer (all optional)
+  legalName?: string;
+  address?: string;
+  taxCode?: string;
+  license?: string;
+  email?: string;
+  website?: string;
+  quoteValidityHours?: number;
 }
 
 export interface SavedContact {

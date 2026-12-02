@@ -23,6 +23,7 @@ import {
 } from '../utils/formatters';
 import { parseBaggageAllowance } from '../utils/baggage';
 import { code128Width, encodeCode128B } from '../utils/code128';
+import { buildDocNumber, formatDateTimeVN, formatDateVN } from '../utils/documents';
 import { AirlineLogoCompact, AirlineLogoFull, AirlineLogoMini } from './AirlineLogos';
 import { CarryOnBagSvg, CheckedLuggageSvg } from './BaggageAllowanceStrip';
 
@@ -621,10 +622,13 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
     paid: { bg: '#ECFDF5', fg: '#047857', bd: '#A7F3D0', text: 'Đã thanh toán' },
   }[payStatus];
   const payMethod = payStatus !== 'unpaid' ? payment?.method || '' : '';
-  const issueDate = new Date().toLocaleDateString('vi-VN');
-  const invoiceNo = `HD-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${
-    flight.pnr.trim().toUpperCase() || '000000'
-  }`;
+  const issuedNow = new Date();
+  const issueDate = formatDateVN(issuedNow);
+  const issuedAt = formatDateTimeVN(issuedNow);
+  const docNumber = buildDocNumber(mode, flight.pnr, issuedNow);
+  const invoiceNo = docNumber;
+  const validityHours = agency.quoteValidityHours || 24;
+  const quoteValidUntil = formatDateTimeVN(new Date(issuedNow.getTime() + validityHours * 60 * 60 * 1000));
 
   return (
     <div id="ticket-capture-area" ref={captureRef} className="w-full tk-bg-white tk-text-ink @container">
@@ -646,15 +650,25 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
         <div className="flex items-center min-w-0">
           <AirlineLogoFull airline={airline.code} />
         </div>
-        <div
-          className="text-right shrink-0 text-scale-sm font-serif"
-          style={{
-            color: '#1C1917',
-            fontFamily: '"Source Serif 4", Georgia, serif',
-            fontWeight: 600,
-          }}
-        >
-          {agency.name}
+        <div className="text-right shrink-0 leading-snug">
+          <div
+            className="text-scale-sm font-serif"
+            style={{
+              color: '#1C1917',
+              fontFamily: '"Source Serif 4", Georgia, serif',
+              fontWeight: 600,
+            }}
+          >
+            {agency.name}
+          </div>
+          {!isInvoice && (
+            <div className="text-xs font-tabular" style={{ color: '#6B655C' }}>
+              Số: <b style={{ color: '#44403C' }}>{docNumber}</b>
+            </div>
+          )}
+          <div className="text-xs font-tabular" style={{ color: '#6B655C' }}>
+            Lập lúc {issuedAt}
+          </div>
         </div>
       </div>
 
@@ -1517,6 +1531,26 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
           </div>
         )}
 
+        {/* Quote validity and terms */}
+        {isQuote && (
+          <div
+            className="px-4 py-3 space-y-1.5"
+            style={{ border: '1px solid #E4DFD4', borderLeft: `4px solid ${airline.accent}`, borderRadius: '8px', backgroundColor: '#F7F4EC' }}
+          >
+            <div className="text-scale-base">
+              <span className="font-semibold uppercase text-xs" style={{ color: '#6B655C', letterSpacing: '0.06em' }}>
+                Báo giá có hiệu lực đến{' '}
+              </span>
+              <b className="font-tabular" style={{ color: '#1C1917' }}>{quoteValidUntil}</b>
+            </div>
+            <ul className="text-xs leading-snug space-y-0.5 list-disc pl-4" style={{ color: '#44403C' }}>
+              <li>Giá và tình trạng chỗ có thể thay đổi cho đến khi xuất vé.</li>
+              <li>Điều kiện hoàn, đổi vé theo quy định của hãng và từng hạng vé.</li>
+              <li>Vui lòng kiểm tra họ tên, hành trình và ngày giờ bay trước khi xác nhận xuất vé.</li>
+            </ul>
+          </div>
+        )}
+
         {/* Check-in & Airport Procedure Notices (Flat Document Notice — Confirm / PNR / E-Ticket) */}
         {!isQuote && !isConfirm && !isInvoice && visibility.notices && (
           <div
@@ -1580,6 +1614,23 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
         </div>
         <span className="font-tabular font-semibold text-scale-sm shrink-0">Hotline: {agency.phone}</span>
       </div>
+      {(agency.legalName || agency.address || agency.taxCode || agency.license || agency.email || agency.website) && (
+        <div
+          className="px-5 pb-3 lg:px-7 text-xs leading-relaxed"
+          style={{ backgroundColor: '#F7F4EC', color: '#6B655C' }}
+        >
+          {[
+            agency.legalName,
+            agency.address,
+            agency.taxCode ? `MST: ${agency.taxCode}` : '',
+            agency.license ? `GP/ĐKKD: ${agency.license}` : '',
+            agency.email ? `Email: ${agency.email}` : '',
+            agency.website ? `Website: ${agency.website}` : '',
+          ]
+            .filter(Boolean)
+            .join(' · ')}
+        </div>
+      )}
     </div>
   );
 };
