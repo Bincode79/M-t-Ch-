@@ -1183,21 +1183,20 @@ export default function App() {
   const isIntl = routeType === 'international';
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#F1F5F9] text-slate-900">
+    <div className="min-h-screen flex flex-col bg-[#F3F0E8] text-slate-900">
       {/* HEADER ỨNG DỤNG */}
       <header
-        className="sticky top-0 z-40 shadow-md transition-all duration-200 text-white"
-        style={{ background: airline.headerGradient }}
+        className="sticky top-0 z-40 transition-all duration-200 text-white"
+        style={{ backgroundColor: airline.primary }}
       >
         <div className="max-w-7xl mx-auto px-3 sm:px-6 py-2.5 flex items-center justify-between gap-4">
           <div className="flex items-center gap-2.5 min-w-0">
             <div
-              className="w-10 h-9 rounded-lg bg-white/12 border border-white/25 flex items-center justify-center shrink-0"
-              style={{ borderBottom: `2px solid ${airline.accent}` }}
+              className="w-10 h-9 rounded-[4px] bg-white flex items-center justify-center shrink-0"
             >
               <AirlineLogoMini airline={airlineCode} />
             </div>
-            <h1 className="text-base sm:text-lg font-bold tracking-tight text-white leading-tight whitespace-nowrap shrink-0">
+            <h1 className="text-base sm:text-lg font-semibold text-white leading-tight whitespace-nowrap shrink-0">
               AgentDesk
             </h1>
           </div>
@@ -1206,7 +1205,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => openAddressBook(null)}
-              className="px-3 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 border border-white/25 text-white text-xs font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="px-3 py-1.5 rounded-[6px] bg-transparent hover:bg-white/10 border border-white text-white text-xs font-medium flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <BookUser className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">Sổ hành khách ({savedContacts.length})</span>
@@ -1215,7 +1214,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => setAgencyModalOpen(true)}
-              className="px-3 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 border border-white/25 text-white text-xs font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="px-3 py-1.5 rounded-[6px] bg-transparent hover:bg-white/10 border border-white text-white text-xs font-medium flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Building2 className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">Cấu hình đại lý</span>
@@ -1225,7 +1224,7 @@ export default function App() {
         </div>
 
         {/* THANH 4 PHÂN HỆ NGHIỆP VỤ */}
-        <div className="bg-black/15 border-t border-white/15">
+        <div className="border-t border-white/30">
           <div className="max-w-7xl mx-auto px-3 sm:px-6 flex overflow-x-auto scroll-smooth no-scrollbar gap-1 pr-4 sm:pr-6">
             {MODE_TABS.map((tab) => {
               const active = mode === tab.id;
@@ -1236,7 +1235,7 @@ export default function App() {
                   onClick={() => handleSwitchMode(tab.id)}
                   className={`flex-1 min-w-max py-2.5 px-2.5 sm:px-3 text-[12px] sm:text-[12.5px] font-semibold border-b-[3px] flex items-center justify-center gap-1 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                     active
-                      ? 'text-white border-white bg-white/15'
+                      ? 'text-white border-white bg-white/10'
                       : 'text-white/80 hover:text-white border-transparent'
                   }`}
                 >
@@ -1246,17 +1245,16 @@ export default function App() {
             })}
           </div>
         </div>
-        {/* 3px signature brand accent stripe */}
-        <div className="h-[3px] w-full brand-accent-bg transition-colors duration-200" />
+        <div className="h-[2px] w-full transition-colors duration-200" style={{ backgroundColor: airline.accent }} />
       </header>
 
       {/* THANH CHUYỂN NHANH TRÊN MOBILE / TABLET */}
-      <div className="lg:hidden sticky top-[91px] z-30 bg-white border-b border-slate-200 px-3 py-2 flex gap-2 shadow-sm">
+      <div className="lg:hidden sticky top-[91px] z-30 bg-white border-b border-[#E4DFD4] px-3 py-2 flex gap-2">
         <button
           type="button"
           onClick={() => setMobileView('form')}
-          className={`flex-1 py-2 px-3 rounded-lg text-xs font-bold text-center transition-colors cursor-pointer ${
-            mobileView === 'form' ? 'surface-brand' : 'bg-slate-100 text-slate-900'
+          className={`flex-1 py-2 px-3 rounded-[6px] border text-xs font-medium text-center transition-colors cursor-pointer ${
+            mobileView === 'form' ? 'surface-brand border-transparent' : 'bg-white border-[#E4DFD4] text-slate-900'
           }`}
         >
           1. Nhập dữ liệu
@@ -1264,8 +1262,8 @@ export default function App() {
         <button
           type="button"
           onClick={() => setMobileView('preview')}
-          className={`flex-1 py-2 px-3 rounded-lg text-xs font-bold text-center transition-colors cursor-pointer ${
-            mobileView === 'preview' ? 'surface-brand' : 'bg-slate-100 text-slate-900'
+          className={`flex-1 py-2 px-3 rounded-[6px] border text-xs font-medium text-center transition-colors cursor-pointer ${
+            mobileView === 'preview' ? 'surface-brand border-transparent' : 'bg-white border-[#E4DFD4] text-slate-900'
           }`}
         >
           2. Xem & Xuất phiếu
@@ -1331,9 +1329,9 @@ export default function App() {
           {isDetailedFormOpen && (
             <div className="space-y-4">
               {/* CHỌN HÃNG HÀNG KHÔNG (KÈM LOGO MINI & MÀU THỰC TẾ) */}
-              <div className="surface-white rounded-xl border border-slate-200 p-4 shadow-sm">
+              <div className="bg-white rounded-[6px] border border-[#E4DFD4] p-4">
                 <div className="flex items-center justify-between gap-2 mb-3">
-                  <h2 className="text-sm font-bold text-slate-900">Hãng hàng không khai thác</h2>
+                  <h2 className="text-sm font-semibold text-slate-900">Hãng hàng không khai thác</h2>
                   <span className="text-xs font-mono-num font-bold text-slate-700">
                     {airline.iata} · {airline.ticketPrefix}
                   </span>
@@ -1350,19 +1348,18 @@ export default function App() {
                         type="button"
                         onClick={() => handleSelectAirline(cfg.code, true)}
                         style={{
-                          borderColor: isSelected ? cfg.primary : '#E2E8F0',
+                          borderColor: isSelected ? cfg.primary : '#E4DFD4',
                           backgroundColor: isSelected ? cfg.soft : '#FFFFFF',
                         }}
-                        className={`p-2.5 rounded-lg text-left transition-all cursor-pointer ${
-                          isSelected ? 'border-2 shadow-xs' : 'border hover:border-slate-300'
+                        className={`p-2.5 rounded-[6px] text-left transition-colors cursor-pointer ${
+                          isSelected ? 'border-2' : 'border hover:border-[#CFC8B8]'
                         } ${colSpan}`}
                       >
                         <div className="flex items-center gap-2 mb-1.5">
                           <div
-                            className="w-9 h-7 rounded-md flex items-center justify-center shrink-0"
+                            className="w-9 h-7 rounded-[4px] flex items-center justify-center shrink-0"
                             style={{
-                              background: cfg.headerGradient,
-                              borderBottom: `2px solid ${cfg.accent}`,
+                              backgroundColor: cfg.primary,
                             }}
                           >
                             <AirlineLogoMini airline={cfg.code} />
@@ -1374,7 +1371,7 @@ export default function App() {
                             {cfg.iata} · {cfg.ticketPrefix}
                           </span>
                         </div>
-                        <div className="font-bold text-xs text-slate-900 leading-tight truncate">
+                        <div className="font-medium text-xs text-slate-900 leading-tight truncate">
                           {cfg.name}
                         </div>
                       </button>
@@ -1382,65 +1379,20 @@ export default function App() {
                   })}
                 </div>
 
-                <div className="mt-3 pt-2.5 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-700">
+                <div className="mt-3 pt-2.5 border-t border-[#E4DFD4] flex flex-wrap items-center justify-between gap-2 text-xs text-slate-700">
                   <span>Đội bay chính: {airline.fleet.join(', ')}</span>
                   <span className="font-tabular font-bold text-slate-900">
                     Tổng đài hãng: {airline.hotline}
                   </span>
                 </div>
 
-                {airlineCode === 'VNA' && (
-                  <div className="mt-2.5 pt-2.5 border-t border-sky-100 flex items-center justify-between gap-3">
-                    <img
-                      src="/assets/aistudio/Vietnam_Airlines_logo_PNG__4__91e09065.png"
-                      alt="Vietnam Airlines Reach Further SkyTeam"
-                      referrerPolicy="no-referrer"
-                      onError={(e) => {
-                        e.currentTarget.style.display = 'none';
-                      }}
-                      className="h-7 w-auto object-contain"
-                    />
-                    <img
-                      src="/assets/aistudio/Vietnam_Airlines_logo_PNG__14__4fdac2be.png"
-                      alt="Đuôi tàu bay Vietnam Airlines Bông Sen Vàng"
-                      referrerPolicy="no-referrer"
-                      onError={(e) => {
-                        e.currentTarget.style.display = 'none';
-                      }}
-                      className="h-8 w-auto object-contain"
-                    />
-                  </div>
-                )}
-
-                {airlineCode === 'VJ' && (
-                  <div className="mt-2.5 pt-2.5 border-t border-red-100 flex items-center justify-between gap-3">
-                    <img
-                      src="/assets/aistudio/VietJet_Air_logo_PNG__3__9200ac45.png"
-                      alt="Fly into the future with Vietjet"
-                      referrerPolicy="no-referrer"
-                      onError={(e) => {
-                        e.currentTarget.style.display = 'none';
-                      }}
-                      className="h-7 w-auto object-contain"
-                    />
-                    <img
-                      src="/assets/aistudio/VietJet_Air_logo_PNG__2__2514248a.png"
-                      alt="Tàu bay Vietjet Air"
-                      referrerPolicy="no-referrer"
-                      onError={(e) => {
-                        e.currentTarget.style.display = 'none';
-                      }}
-                      className="h-8 w-auto object-contain"
-                    />
-                  </div>
-                )}
               </div>
 
           {/* KHỐI 3: CÔNG CỤ TẠO & QUẢN LÝ MÃ ĐẶT CHỖ (CHỈ HIỆN Ở TAB 3) */}
           {isPnr && (
-            <div className="surface-white rounded-xl border border-slate-200 p-4 shadow-sm space-y-3">
+            <div className="bg-white rounded-[6px] border border-[#E4DFD4] p-4 space-y-3">
               <div className="flex items-center justify-between gap-2">
-                <h2 className="text-sm font-bold text-slate-900">Tạo & lưu sổ mã đặt chỗ (PNR)</h2>
+                <h2 className="text-sm font-semibold text-slate-900">Tạo & lưu sổ mã đặt chỗ (PNR)</h2>
                 <button
                   type="button"
                   onClick={handleGeneratePNR}
@@ -1451,7 +1403,7 @@ export default function App() {
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                 <div>
-                  <label className="block text-xs font-bold text-slate-900 mb-1">
+                  <label className="block text-xs font-medium text-slate-900 mb-1">
                     Mã đặt chỗ (PNR)
                   </label>
                   <input
@@ -1463,11 +1415,11 @@ export default function App() {
                         'pnr',
                       )
                     }
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono-num font-bold uppercase bg-white"
+                  className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 font-mono-num font-medium uppercase bg-white"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-slate-900 mb-1">
+                  <label className="block text-xs font-medium text-slate-900 mb-1">
                     Thời hạn xuất vé (Time Limit)
                   </label>
                   <input
@@ -1476,7 +1428,7 @@ export default function App() {
                     onChange={(e) =>
                       setFlight((prev) => ({ ...prev, timeLimit: e.target.value }), 'timeLimit')
                     }
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 bg-white"
+                className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 bg-white"
                   />
                 </div>
                 <div className="flex items-end">
@@ -1547,13 +1499,13 @@ export default function App() {
 
           {/* THÔNG TIN MÃ ĐẶT CHỖ & TRẠNG THÁI (HIỆN Ở TAB 2, 3, 4) */}
           {!isQuote && (
-            <div className="surface-white rounded-xl border border-slate-200 p-4 shadow-sm">
-              <h2 className="text-sm font-bold text-slate-900 mb-3">
+            <div className="bg-white rounded-[6px] border border-[#E4DFD4] p-4">
+              <h2 className="text-sm font-semibold text-slate-900 mb-3">
                 Thông tin đặt chỗ & trạng thái vé
               </h2>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
-                  <label className="block text-xs font-bold text-slate-900 mb-1">
+                  <label className="block text-xs font-medium text-slate-900 mb-1">
                     Mã đặt chỗ (PNR)
                   </label>
                   <input
@@ -1565,11 +1517,11 @@ export default function App() {
                         'pnr',
                       )
                     }
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono-num font-bold uppercase bg-white"
+                  className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 font-mono-num font-medium uppercase bg-white"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-slate-900 mb-1">
+                  <label className="block text-xs font-medium text-slate-900 mb-1">
                     Trạng thái đặt chỗ
                   </label>
                   <select
@@ -1577,7 +1529,7 @@ export default function App() {
                     onChange={(e) =>
                       setFlight((prev) => ({ ...prev, status: e.target.value }))
                     }
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 bg-white"
+                className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 bg-white"
                   >
                     {STATUS_OPTIONS.map((opt) => (
                       <option key={opt} value={opt}>
@@ -1587,7 +1539,7 @@ export default function App() {
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-slate-900 mb-1">
+                  <label className="block text-xs font-medium text-slate-900 mb-1">
                     Thời hạn giữ chỗ
                   </label>
                   <input
@@ -1596,7 +1548,7 @@ export default function App() {
                     onChange={(e) =>
                       setFlight((prev) => ({ ...prev, timeLimit: e.target.value }), 'timeLimit')
                     }
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 bg-white"
+                className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 bg-white"
                   />
                 </div>
               </div>
@@ -1605,9 +1557,9 @@ export default function App() {
 
           {/* THÔNG TIN HÀNH KHÁCH (NỘI ĐỊA / QUỐC TẾ) - HIỆN Ở TAB 2, 3, 4 */}
           {!isQuote && (
-            <div className="surface-white rounded-xl border border-slate-200 p-4 shadow-sm space-y-3">
+            <div className="bg-white rounded-[6px] border border-[#E4DFD4] p-4 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="text-sm font-bold text-slate-900">Thông tin hành khách đặt vé</h2>
+                <h2 className="text-sm font-semibold text-slate-900">Thông tin hành khách đặt vé</h2>
                 <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-lg">
                   <button
                     type="button"
@@ -1729,7 +1681,7 @@ export default function App() {
 
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                       <div className="sm:col-span-2">
-                        <label className="block text-[11px] font-bold text-slate-900 mb-0.5">
+                        <label className="block text-[11px] font-medium text-slate-900 mb-0.5">
                           Họ và tên (không dấu)
                         </label>
                         <input
@@ -1738,11 +1690,11 @@ export default function App() {
                           onChange={(e) =>
                             updatePassengerField(p.id, 'name', e.target.value.toUpperCase())
                           }
-                          className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 uppercase font-bold"
+                            className="w-full rounded-[6px] border border-[#E4DFD4] bg-white px-2.5 py-1.5 uppercase font-medium"
                         />
                       </div>
                       <div>
-                        <label className="block text-[11px] font-bold text-slate-900 mb-0.5">
+                        <label className="block text-[11px] font-medium text-slate-900 mb-0.5">
                           Giới tính
                         </label>
                         <select
@@ -1750,7 +1702,7 @@ export default function App() {
                           onChange={(e) =>
                             updatePassengerField(p.id, 'gender', e.target.value as 'Nam' | 'Nữ')
                           }
-                          className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5"
+                          className="w-full rounded-[6px] border border-[#E4DFD4] bg-white px-2.5 py-1.5"
                         >
                           <option value="Nam">Nam</option>
                           <option value="Nữ">Nữ</option>
@@ -1761,20 +1713,20 @@ export default function App() {
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                       {!isIntl ? (
                         <div>
-                          <label className="block text-[11px] font-bold text-slate-900 mb-0.5">
+                        <label className="block text-[11px] font-medium text-slate-900 mb-0.5">
                             Số CCCD
                           </label>
                           <input
                             type="text"
                             value={p.idNumber}
                             onChange={(e) => updatePassengerField(p.id, 'idNumber', e.target.value)}
-                            className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-tabular"
+                            className="w-full rounded-[6px] border border-[#E4DFD4] bg-white px-2.5 py-1.5 font-tabular"
                           />
                         </div>
                       ) : (
                         <>
                           <div>
-                            <label className="block text-[11px] font-bold text-slate-900 mb-0.5">
+                        <label className="block text-[11px] font-medium text-slate-900 mb-0.5">
                               Số hộ chiếu (Passport)
                             </label>
                             <input
@@ -1787,11 +1739,11 @@ export default function App() {
                                   e.target.value.toUpperCase(),
                                 )
                               }
-                              className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-mono-num uppercase"
+                              className="w-full rounded-[6px] border border-[#E4DFD4] bg-white px-2.5 py-1.5 font-mono-num uppercase"
                             />
                           </div>
                           <div>
-                            <label className="block text-[11px] font-bold text-slate-900 mb-0.5">
+                        <label className="block text-[11px] font-medium text-slate-900 mb-0.5">
                               Ngày hết hạn hộ chiếu
                             </label>
                             <input
@@ -1800,38 +1752,38 @@ export default function App() {
                               onChange={(e) =>
                                 updatePassengerField(p.id, 'passportExpiry', e.target.value)
                               }
-                              className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-tabular"
+                            className="w-full rounded-[6px] border border-[#E4DFD4] bg-white px-2.5 py-1.5 font-tabular"
                             />
                           </div>
                         </>
                       )}
                       <div>
-                        <label className="block text-[11px] font-bold text-slate-900 mb-0.5">
+                        <label className="block text-[11px] font-medium text-slate-900 mb-0.5">
                           Ngày tháng năm sinh
                         </label>
                         <input
                           type="text"
                           value={p.dob}
                           onChange={(e) => updatePassengerField(p.id, 'dob', e.target.value)}
-                          className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-tabular"
+                            className="w-full rounded-[6px] border border-[#E4DFD4] bg-white px-2.5 py-1.5 font-tabular"
                         />
                       </div>
                       <div className={isIntl ? 'sm:col-span-3' : ''}>
-                        <label className="block text-[11px] font-bold text-slate-900 mb-0.5">
+                        <label className="block text-[11px] font-medium text-slate-900 mb-0.5">
                           Số điện thoại
                         </label>
                         <input
                           type="text"
                           value={p.phone}
                           onChange={(e) => updatePassengerField(p.id, 'phone', e.target.value)}
-                          className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-tabular"
+                            className="w-full rounded-[6px] border border-[#E4DFD4] bg-white px-2.5 py-1.5 font-tabular"
                         />
                       </div>
                     </div>
 
                     {isEticket && (
                       <div>
-                        <label className="block text-[11px] font-bold text-slate-900 mb-0.5">
+                        <label className="block text-[11px] font-medium text-slate-900 mb-0.5">
                           Số vé điện tử (13 số IATA)
                         </label>
                         <input
@@ -1840,7 +1792,7 @@ export default function App() {
                           onChange={(e) =>
                             updatePassengerField(p.id, 'ticketNumber', e.target.value)
                           }
-                          className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-mono-num font-bold"
+                          className="w-full rounded-[6px] border border-[#E4DFD4] bg-white px-2.5 py-1.5 font-mono-num font-medium"
                         />
                       </div>
                     )}
@@ -1881,10 +1833,10 @@ export default function App() {
           )}
 
           {/* CHI TIẾT CHẶNG BAY */}
-          <div className="surface-white rounded-xl border border-slate-200 p-4 shadow-sm space-y-3">
+            <div className="bg-white rounded-[6px] border border-[#E4DFD4] p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
-                <h2 className="text-sm font-bold text-slate-900">Thông tin chi tiết chặng bay</h2>
+                <h2 className="text-sm font-semibold text-slate-900">Thông tin chi tiết chặng bay</h2>
                 <span className="hidden sm:inline text-xs text-slate-500">·</span>
                 <span className="hidden sm:inline text-xs font-semibold text-slate-600 truncate">
                   {airline.name}
@@ -1960,32 +1912,32 @@ export default function App() {
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-bold text-slate-900 mb-1">Thành phố đi</label>
+                <label className="block text-xs font-medium text-slate-900 mb-1">Thành phố đi</label>
                 <input
                   type="text"
                   value={flight.originCity}
                   onChange={(e) =>
                     setFlight((prev) => ({ ...prev, originCity: e.target.value }), 'originCity')
                   }
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 bg-white"
+                className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 bg-white"
                 />
               </div>
               <div>
-                <label className="block text-xs font-bold text-slate-900 mb-1">Thành phố đến</label>
+                <label className="block text-xs font-medium text-slate-900 mb-1">Thành phố đến</label>
                 <input
                   type="text"
                   value={flight.destCity}
                   onChange={(e) =>
                     setFlight((prev) => ({ ...prev, destCity: e.target.value }), 'destCity')
                   }
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 bg-white"
+                className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 bg-white"
                 />
               </div>
             </div>
 
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
               <div>
-                <label className="block text-xs font-bold text-slate-900 mb-1">
+                  <label className="block text-xs font-medium text-slate-900 mb-1">
                   Mã sân bay đi
                 </label>
                 <input
@@ -1997,11 +1949,11 @@ export default function App() {
                       'originCode',
                     )
                   }
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono-num font-bold uppercase bg-white"
+                  className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 font-mono-num font-medium uppercase bg-white"
                 />
               </div>
               <div>
-                <label className="block text-xs font-bold text-slate-900 mb-1">
+                  <label className="block text-xs font-medium text-slate-900 mb-1">
                   Giờ khởi hành
                 </label>
                 <input
@@ -2010,11 +1962,11 @@ export default function App() {
                   onChange={(e) =>
                     setFlight((prev) => ({ ...prev, depTime: e.target.value }), 'depTime')
                   }
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 font-tabular font-semibold bg-white"
+                  className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 font-tabular font-semibold bg-white"
                 />
               </div>
               <div>
-                <label className="block text-xs font-bold text-slate-900 mb-1">
+                  <label className="block text-xs font-medium text-slate-900 mb-1">
                   Mã sân bay đến
                 </label>
                 <input
@@ -2026,25 +1978,25 @@ export default function App() {
                       'destCode',
                     )
                   }
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono-num font-bold uppercase bg-white"
+                  className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 font-mono-num font-medium uppercase bg-white"
                 />
               </div>
               <div>
-                <label className="block text-xs font-bold text-slate-900 mb-1">Giờ hạ cánh</label>
+                <label className="block text-xs font-medium text-slate-900 mb-1">Giờ hạ cánh</label>
                 <input
                   type="text"
                   value={flight.arrTime}
                   onChange={(e) =>
                     setFlight((prev) => ({ ...prev, arrTime: e.target.value }), 'arrTime')
                   }
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 font-tabular font-semibold bg-white"
+                  className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 font-tabular font-semibold bg-white"
                 />
               </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
               <div>
-                <label className="block text-xs font-bold text-slate-900 mb-1">
+                  <label className="block text-xs font-medium text-slate-900 mb-1">
                   Ngày khởi hành
                 </label>
                 <input
@@ -2053,11 +2005,11 @@ export default function App() {
                   onChange={(e) =>
                     setFlight((prev) => ({ ...prev, date: e.target.value }), 'date')
                   }
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 bg-white"
+                className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 bg-white"
                 />
               </div>
               <div>
-                <label className="block text-xs font-bold text-slate-900 mb-1">
+                  <label className="block text-xs font-medium text-slate-900 mb-1">
                   Thời gian bay
                 </label>
                 <input
@@ -2066,11 +2018,11 @@ export default function App() {
                   onChange={(e) =>
                     setFlight((prev) => ({ ...prev, duration: e.target.value }), 'duration')
                   }
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 bg-white"
+                className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 bg-white"
                 />
               </div>
               <div>
-                <label className="block text-xs font-bold text-slate-900 mb-1">
+                  <label className="block text-xs font-medium text-slate-900 mb-1">
                   Số hiệu chuyến bay
                 </label>
                 <input
@@ -2082,14 +2034,14 @@ export default function App() {
                       'flightNo',
                     )
                   }
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono-num font-bold uppercase bg-white"
+                  className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 font-mono-num font-medium uppercase bg-white"
                 />
               </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <div>
-                <label className="block text-xs font-bold text-slate-900 mb-1">Sân bay đi</label>
+                <label className="block text-xs font-medium text-slate-900 mb-1">Sân bay đi</label>
                 <input
                   type="text"
                   value={flight.originAirport}
@@ -2099,11 +2051,11 @@ export default function App() {
                       'originAirport',
                     )
                   }
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 bg-white"
+                className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 bg-white"
                 />
               </div>
               <div>
-                <label className="block text-xs font-bold text-slate-900 mb-1">
+                  <label className="block text-xs font-medium text-slate-900 mb-1">
                   Sân bay đến & Nhà ga
                 </label>
                 <input
@@ -2112,14 +2064,14 @@ export default function App() {
                   onChange={(e) =>
                     setFlight((prev) => ({ ...prev, destAirport: e.target.value }), 'destAirport')
                   }
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 bg-white"
+                className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 bg-white"
                 />
               </div>
             </div>
 
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
               <div>
-                <label className="block text-xs font-bold text-slate-900 mb-1">Tàu bay</label>
+                <label className="block text-xs font-medium text-slate-900 mb-1">Tàu bay</label>
                 <input
                   type="text"
                   list="aircraft-suggestions"
@@ -2127,7 +2079,7 @@ export default function App() {
                   onChange={(e) =>
                     setFlight((prev) => ({ ...prev, aircraft: e.target.value }), 'aircraft')
                   }
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 bg-white"
+                className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 bg-white"
                 />
                 <datalist id="aircraft-suggestions">
                   {airline.fleet.map((f) => (
@@ -2136,18 +2088,18 @@ export default function App() {
                 </datalist>
               </div>
               <div>
-                <label className="block text-xs font-bold text-slate-900 mb-1">Hạng ghế</label>
+                <label className="block text-xs font-medium text-slate-900 mb-1">Hạng ghế</label>
                 <input
                   type="text"
                   value={flight.cabin}
                   onChange={(e) =>
                     setFlight((prev) => ({ ...prev, cabin: e.target.value }), 'cabin')
                   }
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 bg-white"
+                className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 bg-white"
                 />
               </div>
               <div>
-                <label className="block text-xs font-bold text-slate-900 mb-1">
+                  <label className="block text-xs font-medium text-slate-900 mb-1">
                   Hành lý ký gửi
                 </label>
                 <input
@@ -2159,11 +2111,11 @@ export default function App() {
                       'baggageChecked',
                     )
                   }
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 bg-white"
+                className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 bg-white"
                 />
               </div>
               <div>
-                <label className="block text-xs font-bold text-slate-900 mb-1">
+                  <label className="block text-xs font-medium text-slate-900 mb-1">
                   Hành lý xách tay
                 </label>
                 <input
@@ -2175,7 +2127,7 @@ export default function App() {
                       'baggageCarry',
                     )
                   }
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 bg-white"
+                className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 bg-white"
                 />
               </div>
             </div>
@@ -2244,7 +2196,7 @@ export default function App() {
                   )
                 }
                 placeholder={`Để trống để dùng mặc định (${airline.ticketPrefix}-${flight.pnr.trim().toUpperCase() || 'PENDING'}) hoặc dán URL tra cứu...`}
-                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-mono-num text-slate-900"
+                className="w-full rounded-[6px] border border-[#E4DFD4] bg-white px-3 py-2 text-xs font-mono-num text-slate-900"
               />
 
               <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600">
@@ -2263,12 +2215,12 @@ export default function App() {
           </div>
 
           {/* BẢNG GIÁ & MÃ GIẢM GIÁ */}
-          <div className="surface-white rounded-xl border border-slate-200 p-4 shadow-sm space-y-3">
+            <div className="bg-white rounded-[6px] border border-[#E4DFD4] p-4 space-y-3">
             <div className="flex items-center justify-between gap-2">
-              <h2 className="text-sm font-bold text-slate-900">
+                <h2 className="text-sm font-semibold text-slate-900">
                 Chiết tính giá vé & áp mã giảm giá
               </h2>
-              <label className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-900 cursor-pointer">
+              <label className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-900 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={pricing.showPrice}
@@ -2283,29 +2235,29 @@ export default function App() {
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
               <div>
-                <label className="block text-xs font-bold text-slate-900 mb-1">
+                  <label className="block text-xs font-medium text-slate-900 mb-1">
                   Giá vé gốc hãng (VNĐ)
                 </label>
                 <input
                   type="text"
                   value={pricing.basePrice}
                   onChange={(e) => handleCurrencyFieldChange('basePrice', e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 font-tabular font-bold bg-white"
+                className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 font-tabular font-medium bg-white"
                 />
               </div>
               <div>
-                <label className="block text-xs font-bold text-slate-900 mb-1">
+                  <label className="block text-xs font-medium text-slate-900 mb-1">
                   Phí dịch vụ xuất vé (VNĐ)
                 </label>
                 <input
                   type="text"
                   value={pricing.serviceFee}
                   onChange={(e) => handleCurrencyFieldChange('serviceFee', e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 font-tabular bg-white"
+                className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 font-tabular bg-white"
                 />
               </div>
               <div>
-                <label className="block text-xs font-bold text-slate-900 mb-1">
+                  <label className="block text-xs font-medium text-slate-900 mb-1">
                   Mã giảm giá (Promo Code)
                 </label>
                 <input
@@ -2314,34 +2266,34 @@ export default function App() {
                   onChange={(e) =>
                     setPricing((prev) => ({ ...prev, promoCode: e.target.value.toUpperCase() }))
                   }
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono-num font-bold uppercase bg-white"
+                  className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 font-mono-num font-medium uppercase bg-white"
                 />
               </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-end">
               <div>
-                <label className="block text-xs font-bold text-slate-900 mb-1">
+                  <label className="block text-xs font-medium text-slate-900 mb-1">
                   Loại ưu đãi giảm giá
                 </label>
                 <select
                   value={pricing.discountType}
                   onChange={(e) => handleDiscountTypeChange(e.target.value as DiscountType)}
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 bg-white"
+                className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 bg-white"
                 >
                   <option value="amount">Giảm trực tiếp (VNĐ)</option>
                   <option value="percent">Giảm theo phần trăm (%)</option>
                 </select>
               </div>
               <div>
-                <label className="block text-xs font-bold text-slate-900 mb-1">
+                  <label className="block text-xs font-medium text-slate-900 mb-1">
                   Mức giảm áp dụng
                 </label>
                 <input
                   type="text"
                   value={pricing.discountVal}
                   onChange={(e) => handleDiscountValChange(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 font-tabular font-bold bg-white"
+                className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 font-tabular font-medium bg-white"
                 />
               </div>
               <div className="flex gap-1.5">
@@ -2437,7 +2389,7 @@ export default function App() {
           }`}
         >
           {/* THANH CÔNG CỤ XUẤT ẢNH & PDF */}
-          <div className="surface-white rounded-xl border border-slate-200 p-3 shadow-sm flex flex-wrap items-center justify-between gap-2">
+          <div className="bg-white rounded-[6px] border border-[#E4DFD4] p-3 flex flex-wrap items-center justify-between gap-2">
             <span className="text-xs font-bold text-slate-900 whitespace-nowrap">
               Xuất phiếu gửi khách:
             </span>
@@ -2446,7 +2398,7 @@ export default function App() {
                 type="button"
                 disabled={isExporting}
                 onClick={handleShareImage}
-                className="flex-1 sm:flex-initial px-3 py-2 rounded-lg surface-brand text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm hover:opacity-95 disabled:opacity-60 transition-opacity whitespace-nowrap shrink-0 cursor-pointer"
+                className="flex-1 sm:flex-initial px-3 py-2 rounded-[6px] surface-brand text-xs font-medium flex items-center justify-center gap-1.5 hover:opacity-95 disabled:opacity-60 transition-opacity whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <Share2 className="w-3.5 h-3.5" />
                 <span>Gửi Zalo / Chia sẻ</span>
@@ -2496,7 +2448,7 @@ export default function App() {
           {/* KHUNG CO GIÃN ĐA THIẾT BỊ */}
           <div
             ref={previewWrapperRef}
-            className="w-full flex justify-center overflow-hidden bg-slate-200/70 rounded-xl p-2 sm:p-3 border border-slate-300"
+            className="w-full flex justify-center overflow-hidden bg-[#ECE7DC] rounded-[6px] p-2 sm:p-3 border border-[#E4DFD4]"
           >
             <div
               className="flex justify-center"
@@ -2548,7 +2500,7 @@ export default function App() {
 
       {/* TOAST THÔNG BÁO */}
       {toastMessage && (
-        <div className="fixed bottom-4 right-4 z-50 surface-brand px-4 py-2.5 rounded-lg shadow-lg text-xs font-bold text-white">
+        <div className="fixed bottom-4 right-4 z-50 surface-brand px-4 py-2.5 rounded-[6px] text-xs font-medium text-white">
           {toastMessage}
         </div>
       )}
