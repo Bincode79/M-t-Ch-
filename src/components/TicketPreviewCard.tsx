@@ -204,6 +204,8 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
 }) => {
   const isQuote = mode === 'quote';
   const isBoarding = mode === 'boarding';
+  // Confirmation ticket shows only passenger and flight details.
+  const isConfirm = mode === 'confirm';
   const isIntl = routeType === 'international';
   const hasBoardingPassFields = Boolean(
     boardingPass &&
@@ -308,45 +310,72 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
         color: '#1C1917',
         padding: 'var(--space-3) var(--space-6) var(--space-6)',
       }}>
-        {/* QR lookup stub pinned to the top of the ticket (not shown on quotes) */}
-        {!isQuote && (() => {
+        {/* Booking panel: PNR, status, deadline and lookup QR in one block (not shown on quotes) */}
+        {!isQuote && !isConfirm && (() => {
           const cleanPnr = flight.pnr.trim().toUpperCase();
           const defaultPayload = `${airline.ticketPrefix}-${cleanPnr || 'PENDING'}`;
           const customData = flight.qrCustomData.trim();
           const effectivePayload = customData || defaultPayload;
           const isUrlPayload = /^https?:\/\//i.test(customData);
+          const statusOk = /xuất vé|đã xác nhận|confirmed|issued/i.test(String(flight.status));
+          const labelStyle = { color: '#6B655C', letterSpacing: '0.06em' } as const;
 
           return (
             <div
-              className="px-4 py-3 flex items-center justify-between gap-4"
+              className="px-5 py-4 flex items-center justify-between gap-5"
               style={{
                 border: '1px solid #E4DFD4',
+                borderLeft: `4px solid ${airline.accent}`,
                 borderRadius: '8px',
                 backgroundColor: '#F7F4EC',
               }}
             >
-              <div className="min-w-0 flex-1 space-y-1">
-                <div
-                  className="text-xs font-semibold uppercase"
-                  style={{ color: '#6B655C', letterSpacing: '0.06em' }}
-                >
-                  {customData ? 'Mã QR tra cứu & xác thực vé' : 'Hãng vận chuyển'}
-                </div>
-                {customData ? (
+              <div className="min-w-0 flex-1 space-y-2.5">
+                <div>
+                  <div className="text-xs font-semibold uppercase" style={labelStyle}>
+                    Mã đặt chỗ (PNR)
+                  </div>
                   <div
-                    className="text-scale-sm font-mono-num font-semibold break-all leading-snug"
-                    style={{ color: '#1C1917' }}
+                    className="font-mono-num font-bold leading-tight"
+                    style={{ color: '#1C1917', fontSize: '30px', letterSpacing: '0.08em' }}
                   >
-                    {customData}
+                    {cleanPnr || '---'}
                   </div>
-                ) : (
-                  <div className="text-scale-lg font-bold leading-tight" style={{ color: '#1C1917' }}>
-                    {airline.name}
+                </div>
+                <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs" style={{ color: '#44403C' }}>
+                  <div className="flex items-center gap-1.5">
+                    <span>Trạng thái:</span>
+                    <span
+                      className="px-2 py-0.5 rounded-full font-semibold"
+                      style={
+                        statusOk
+                          ? { backgroundColor: '#ECFDF5', color: '#047857', border: '1px solid #A7F3D0' }
+                          : { backgroundColor: '#FFFBEB', color: '#92400E', border: '1px solid #FDE68A' }
+                      }
+                    >
+                      {flight.status}
+                    </span>
                   </div>
-                )}
-                <div className="text-xs leading-snug" style={{ color: '#44403C' }}>
+                  <div>
+                    <span className="font-semibold uppercase" style={labelStyle}>
+                      {isBoarding ? 'Giờ khởi hành' : 'Hạn giữ chỗ'}:
+                    </span>{' '}
+                    <span className="font-tabular text-scale-sm font-semibold" style={{ color: '#1C1917' }}>
+                      {isBoarding ? `${flight.depTime} · ${flight.date}` : flight.timeLimit}
+                    </span>
+                  </div>
+                </div>
+                <div className="text-xs leading-snug" style={{ color: '#6B655C' }}>
                   {isUrlPayload ? `Liên kết ${airline.name} · ` : ''}
-                  Mã hãng {airline.iata} · Đầu số vé {airline.ticketPrefix}
+                  {airline.name} · Đầu số vé {airline.ticketPrefix}
+                  {customData ? (
+                    <>
+                      {' '}·{' '}
+                      <span className="font-mono-num break-all" style={{ color: '#44403C' }}>
+                        {customData}
+                      </span>
+                    </>
+                  ) : null}
                 </div>
               </div>
 
@@ -359,73 +388,15 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
                     borderRadius: '8px',
                   }}
                 >
-                  <TicketQrCodeSvg payload={effectivePayload} px={96} />
+                  <TicketQrCodeSvg payload={effectivePayload} px={104} />
                 </div>
                 <span className="text-xs" style={{ color: '#6B655C' }}>
-                  {customData ? 'Quét để tra cứu' : `Quét để tra cứu · ${defaultPayload}`}
+                  Quét để tra cứu
                 </span>
               </div>
             </div>
           );
         })()}
-
-        {/* PNR & Status Block (Confirm / PNR / E-Ticket) */}
-        {!isQuote && (
-          <div
-            className="flex flex-wrap items-center justify-between gap-3 pb-4"
-            style={{ borderBottom: '1px solid #E4DFD4' }}
-          >
-            <div>
-              <div
-                className="px-3.5 py-2 inline-flex items-baseline gap-2"
-                style={{
-                  backgroundColor: '#F7F4EC',
-                  border: `1px solid ${airline.accent}`,
-                  borderLeft: `4px solid ${airline.accent}`,
-                  borderRadius: '8px',
-                  color: '#1C1917',
-                }}
-              >
-                <span
-                  className="text-xs font-semibold uppercase"
-                  style={{ color: '#6B655C', letterSpacing: '0.06em' }}
-                >
-                  Mã đặt chỗ
-                </span>
-                <span
-                  className="text-scale-xl font-mono-num font-bold"
-                  style={{ color: '#1C1917', letterSpacing: '0.06em' }}
-                >
-                  {flight.pnr.toUpperCase()}
-                </span>
-              </div>
-              <div className="mt-2 text-xs flex items-center gap-1.5" style={{ color: '#44403C' }}>
-                <span>Trạng thái:</span>
-                <span
-                  className="px-2 py-0.5 rounded-full font-semibold"
-                  style={
-                    /xuất vé|đã xác nhận|confirmed|issued/i.test(String(flight.status))
-                      ? { backgroundColor: '#ECFDF5', color: '#047857', border: '1px solid #A7F3D0' }
-                      : { backgroundColor: '#FFFBEB', color: '#92400E', border: '1px solid #FDE68A' }
-                  }
-                >
-                  {flight.status}
-                </span>
-              </div>
-            </div>
-            <div className="text-left @min-[520px]:text-right text-xs" style={{ color: '#1C1917' }}>
-              <div
-                className="font-semibold uppercase"
-                style={{ color: '#6B655C', letterSpacing: '0.06em' }}
-              >
-                {isBoarding ? 'Giờ khởi hành' : 'Thời hạn giữ chỗ'}
-              </div>
-              <div className="font-tabular text-scale-sm font-semibold mt-0.5">
-                {isBoarding ? `${flight.depTime} · ${flight.date}` : flight.timeLimit}
-              </div>
-            </div>
-          </div>
-        )}
 
         {/* Boarding Pass Gate / Seat / Time Strip */}
         {showBoardingStrip && (
@@ -786,7 +757,7 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
             </div>
 
             {/* Registered Add-On Services strip when pricing block is hidden */}
-            {!pricing.showPrice && selectedAddOns.length > 0 && (
+            {!isConfirm && !pricing.showPrice && selectedAddOns.length > 0 && (
               <div
                 className="px-3.5 py-2 flex flex-wrap items-center gap-1.5 text-scale-sm"
                 style={{
@@ -817,7 +788,7 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
         </div>
 
         {/* Pricing & Promo Breakdown Block (Flat Statement Layout — No Nested Box-in-Box) */}
-        {pricing.showPrice && (
+        {pricing.showPrice && !isConfirm && (
           <div className="pt-1" style={{ backgroundColor: '#FFFFFF', color: '#1C1917' }}>
             <div
               className="px-3.5 py-2 mb-2.5 rounded-md flex items-center justify-between gap-2"
@@ -928,7 +899,7 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
         )}
 
         {/* Check-in & Airport Procedure Notices (Flat Document Notice — Confirm / PNR / E-Ticket) */}
-        {!isQuote && (
+        {!isQuote && !isConfirm && (
           <div
             className="overflow-hidden"
             style={{
