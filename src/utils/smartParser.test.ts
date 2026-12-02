@@ -83,5 +83,44 @@ const fallback = parseSmartTextOffline('HAN - SGN 08:30 - 10:40 25/12/2026', 'VJ
 check('fallback airline VJ', fallback.airline, undefined);
 check('aircraft undefined when airline not detected', fallback.flightUpdates.aircraft, undefined);
 
+
+// 8. Quick-fill regressions found in the audit
+const twoPax = parseSmartTextOffline(
+  'Đặt 2 vé VJ132 ngày 30/12 SGN-HAN 06:00-08:10 khách NGUYEN VAN AN và TRAN THI BICH, sđt 0987654321, giá 1tr800',
+  'VJ',
+);
+check('two passenger names split', twoPax.passengers.map((p) => p.name), ['NGUYEN VAN AN', 'TRAN THI BICH']);
+check('first passenger keeps phone', twoPax.passengers[0].phone, '0987654321');
+
+check(
+  'year before "khách" is not a passenger count',
+  parseSmartTextOffline('hết hạn 15/08/2031 khách LE MINH TUAN', 'VU').requestedPassengerCount,
+  1,
+);
+check(
+  'passport expiry parsed',
+  parseSmartTextOffline('Hộ chiếu C8912345 hết hạn 15/08/2031', 'VU').passengers[0].passportExpiry,
+  '15/08/2031',
+);
+check(
+  'phone with +84 and spaces',
+  parseSmartTextOffline('khách Tran Thi Mai +84 912 345 678 CCCD 079300012345', 'VJ').passengers[0].phone,
+  '+84 912 345 678',
+);
+const hStyle = parseSmartTextOffline('VN240 HAN-SGN 7h30 - 9h45 ngày 25/12', 'VNA');
+check('7h30 style times', [hStyle.flightUpdates.depTime, hStyle.flightUpdates.arrTime], ['07:30', '09:45']);
+const compactTimes = parseSmartTextOffline('VN240 HAN-SGN 0830-1040 ngày 25/12', 'VNA');
+check('compact 0830-1040 times', [compactTimes.flightUpdates.depTime, compactTimes.flightUpdates.arrTime], ['08:30', '10:40']);
+check(
+  'bare DD/MM flight date',
+  parseSmartTextOffline('khách A B bay VJ150 15/02 HAN-SGN 20:00-22:10', 'VJ').flightUpdates.date?.startsWith('Ngày 15/02/'),
+  true,
+);
+check(
+  'DOB is not taken as flight date',
+  parseSmartTextOffline('khách NGUYEN VAN A ns 12/05/1988 HAN-SGN 08:30-10:40', 'VNA').flightUpdates.date,
+  undefined,
+);
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed > 0 ? 1 : 0);

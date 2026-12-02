@@ -176,7 +176,20 @@ export function parseSmartTextOffline(
   }
 
   // 5. Times & Duration
-  const times = raw.match(/\b([01]?\d|2[0-3]):[0-5]\d\b/g);
+  let times: string[] | null = raw.match(/\b([01]?\d|2[0-3]):[0-5]\d\b/g);
+  if (!times || times.length < 2) {
+    // "7h30 - 9h45" style
+    const hStyle = Array.from(raw.matchAll(/\b([01]?\d|2[0-3])h([0-5]\d)\b/gi)).map(
+      (m) => `${m[1]}:${m[2]}`,
+    );
+    if (hStyle.length >= 2) {
+      times = hStyle;
+    } else {
+      // compact "0830-1040"
+      const compact = raw.match(/\b([01]\d|2[0-3])([0-5]\d)\s*[-–]\s*([01]\d|2[0-3])([0-5]\d)\b/);
+      if (compact) times = [`${compact[1]}:${compact[2]}`, `${compact[3]}:${compact[4]}`];
+    }
+  }
   if (times && times.length >= 2) {
     const dep = times[0].trim().padStart(5, '0');
     const arr = times[1].trim().padStart(5, '0');
@@ -226,6 +239,19 @@ export function parseSmartTextOffline(
     if (flightDateCandidate) {
       flightUpdates.date = `Ngày ${flightDateCandidate[1].replace(/-/g, '/')}`;
       filledFieldsCount += 1;
+    } else {
+      // Last resort: a bare DD/MM (e.g. "bay VJ150 15/02") that is not part of a longer date or a time
+      const shortCandidate = Array.from(raw.matchAll(/(?<![\d/:.-])(\d{1,2})[/-](\d{1,2})(?![\d/:.-]|\d)/g)).find(
+        (m) => {
+          const day = parseInt(m[1], 10);
+          const month = parseInt(m[2], 10);
+          return day >= 1 && day <= 31 && month >= 1 && month <= 12;
+        },
+      );
+      if (shortCandidate) {
+        flightUpdates.date = resolveShortFlightDate(`${shortCandidate[1]}/${shortCandidate[2]}`);
+        filledFieldsCount += 1;
+      }
     }
   }
 
@@ -296,7 +322,7 @@ export function parseSmartTextOffline(
 
   // 9. Passenger count & details
   const paxCountMatch = raw.match(
-    /(?:đặt|dat|mua|sl|số lượng)?\s*(\d+)\s*(?:vé|ve|khách|khach|người|nguoi|pax)(?=$|[\s,.;:!?()/-])/i,
+    /(?:đặt|dat|mua|sl|số lượng)?\s*(?<![\d/.,:-])(\d{1,2})\s*(?:vé|ve|khách|khach|người|nguoi|pax)(?=$|[\s,.;:!?()/-])/i,
   );
   let requestedPassengerCount = paxCountMatch ? Math.min(9, Math.max(1, parseInt(paxCountMatch[1], 10))) : 0;
 
@@ -304,25 +330,34 @@ export function parseSmartTextOffline(
   const cccdMatch = raw.match(/(?:cccd|cmnd|căn cước|id)[:\s#-]*(\d{9,12})\b/i);
   const passportMatch = raw.match(/(?:hộ chiếu|ho chieu|passport|hc)[:\s#-]*([A-Z]\d{6,8})\b/i);
   const phoneMatch = raw.match(/(?:sđt|sdt|đt|dt|phone|zalo|liên hệ)[:\s#-]*((?:0|\+84)(?:[\s.-]?\d){8,10})(?=$|[\s,.;:!?()])/i)
-    || raw.match(/\b(0[35789](?:[\s.-]?\d){8})\b/);
+    || raw.match(/(?<![\d])((?:\+84[\s.-]?|0)[35789](?:[\s.-]?\d){8})(?!\d)/);
   const dobMatch = raw.match(/(?:ns|sinh|ngày sinh|dob)[:\s#-]*(\d{1,2}[/-]\d{1,2}[/-]\d{4})\b/i);
   const ticketMatch = raw.match(/\b(\d{13})\b/);
+  const passportExpiryMatch = raw.match(
+    /(?:hết hạn|het han|hsd|exp(?:ire|iry)?)[:\s#-]*(\d{1,2}[/-]\d{1,2}[/-]\d{4})\b/i,
+  );
 
   // Try to detect passenger name after "khách" / "hành khách" / "MR" / "MS" / "MRS" or uppercase 2-4 words
   const nameAfterKeyword = raw.match(
-    /(?:hành khách|hanh khach|khách|khach|tên|ten|mr\.?|mrs\.?|ms\.?)[:\s]+([A-ZÀ-Ỹ][a-zà-ỹA-ZÀ-Ỹ]+(?:\s+[A-ZÀ-Ỹa-zà-ỹ]+){1,4})/i,
+    /(?:hành khách|hanh khach|khách|khach|tên|ten|mr\.?|mrs\.?|ms\.?)[:\s]+([A-ZÀ-Ỹ][a-zà-ỹA-ZÀ-Ỹ]+(?:[\s,;&+]+[A-ZÀ-Ỹa-zà-ỹ]+){1,9})/i,
   );
   const uppercaseNameMatch = !nameAfterKeyword
     ? raw.match(/\b([A-Z]{2,}(?:\s+[A-Z]{2,}){1,4})\b/)
     : null;
 
   let extractedName = '';
+  let nameList: string[] = [];
   if (nameAfterKeyword) {
     // Stop before numbers or Vietnamese field keywords like CCCD, SĐT, ngày sinh, giá
     const rawSegment = nameAfterKeyword[1].split(
-      /(?:^|\s)(?:cccd|cmnd|sdt|sđt|điện thoại|dien thoai|zalo|hc|passport|hộ chiếu|ho chieu|ns|ngày sinh|ngay sinh|sinh|dob|giá|gia|giảm|giam|\d)/i,
+      /(?:^|\s)(?:cccd|cmnd|sdt|sđt|điện thoại|dien thoai|zalo|hc|passport|hộ chiếu|ho chieu|ns|ngày sinh|ngay sinh|sinh|dob|giá|gia|giảm|giam|đi|di|bay|từ|tu|về|ve|vé|ngày|ngay|đến|den|\d)(?=$|[\s:/.-])/i,
     )[0];
-    extractedName = toUnsignedUpperName(rawSegment);
+    // "A và B", "A, B", "A & B" → several passengers
+    nameList = rawSegment
+      .split(/\s+(?:và|va|and)\s+|\s*[,;&+]\s*/i)
+      .map((part) => toUnsignedUpperName(part))
+      .filter((part) => part.split(' ').length >= 2 && part.split(' ').length <= 5);
+    extractedName = nameList[0] || toUnsignedUpperName(rawSegment);
   } else if (uppercaseNameMatch) {
     const candidate = uppercaseNameMatch[1];
     if (!/\b(PNR|VND|VNĐ|HAN|SGN|DAD|LPQ|ECO|FLEX|LITE|DELUXE)\b/.test(candidate)) {
@@ -345,11 +380,17 @@ export function parseSmartTextOffline(
       gender: inferGenderFromNameOrText(extractedName, nameAfterKeyword?.[0]),
       idNumber: cccdMatch?.[1],
       passportNumber: passportMatch?.[1]?.toUpperCase(),
+      passportExpiry: passportExpiryMatch?.[1]?.replace(/-/g, '/'),
       dob,
       phone: phoneMatch?.[1],
       ticketNumber: ticketMatch?.[1],
     });
     filledFieldsCount += 1;
+    // Extra names listed in the same message become additional passengers (identity fields stay on the first)
+    nameList.slice(1).forEach((extraName) => {
+      passengers.push({ name: extraName, gender: inferGenderFromNameOrText(extraName) });
+      filledFieldsCount += 1;
+    });
     if (passportMatch && !routeType) {
       routeType = 'international';
     }
