@@ -2228,7 +2228,7 @@ export default function App() {
                       </div>
                     </div>
 
-                    {isPnr && (
+                    {(isPnr || mode === 'eticket') && (
                       <div className="grid grid-cols-2 gap-3 pt-1">
                         <div>
                           <label className="block text-xs font-medium text-slate-900 mb-0.5">

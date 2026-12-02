@@ -356,14 +356,18 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
                       {flight.status}
                     </span>
                   </div>
-                  {mode === 'pnr' && (
+                  {(mode === 'pnr' || mode === 'eticket' || isBoarding) && (
                     <div className="flex items-center gap-1.5">
                       <span>Thanh toán:</span>
                       <span
                         className="px-2 py-0.5 rounded-full font-semibold"
-                        style={{ backgroundColor: '#FEF2F2', color: '#B91C1C', border: '1px solid #FECACA' }}
+                        style={
+                          mode === 'pnr'
+                            ? { backgroundColor: '#FEF2F2', color: '#B91C1C', border: '1px solid #FECACA' }
+                            : { backgroundColor: '#ECFDF5', color: '#047857', border: '1px solid #A7F3D0' }
+                        }
                       >
-                        Chưa thanh toán
+                        {mode === 'pnr' ? 'Chưa thanh toán' : 'Đã thanh toán'}
                       </span>
                     </div>
                   )}
@@ -564,7 +568,7 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
                         </div>
                       ))}
                     </div>
-                    {mode === 'pnr' && (
+                    {(mode === 'pnr' || mode === 'eticket') && (
                       <div
                         className="grid grid-cols-2 gap-3 pt-2.5"
                         style={{ borderTop: '1px solid #E4DFD4' }}
