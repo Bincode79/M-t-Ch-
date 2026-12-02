@@ -9,6 +9,7 @@ import {
   FlightInfo,
   Passenger,
   PassengerPrivacyConfig,
+  PaymentInfo,
   PricingInfo,
   RouteType,
 } from '../types/airline';
@@ -31,6 +32,7 @@ interface TicketPreviewCardProps {
   flight: FlightInfo;
   passengers: Passenger[];
   pricing: PricingInfo;
+  payment?: PaymentInfo;
   agency: AgencyConfig;
   passengerPrivacy?: PassengerPrivacyConfig;
   boardingPass?: BoardingPassInfo;
@@ -42,6 +44,7 @@ const DOC_TYPE_LABELS: Record<AppMode, string> = {
   pnr: 'Phiếu thông tin mã đặt chỗ',
   eticket: 'Vé điện tử (E-Ticket)',
   boarding: 'Thẻ lên máy bay (Boarding Pass)',
+  invoice: 'Hóa đơn thanh toán',
 };
 
 const FALLBACK_QR_SIZE = 21;
@@ -219,6 +222,145 @@ const Code128Barcode: React.FC<{ value: string; height?: number; className?: str
   );
 };
 
+// If the official VNPay logo is dropped into src/assets/logos/vnpay.(svg|png) it is used automatically;
+// otherwise a plain text lockup is shown.
+const vnpayLogoFiles = import.meta.glob('../assets/logos/vnpay.{svg,png}', {
+  eager: true,
+  import: 'default',
+  query: '?url',
+}) as Record<string, string>;
+const vnpayLogoUrl = Object.values(vnpayLogoFiles)[0];
+
+const VnpayMark: React.FC<{ height?: number }> = ({ height = 18 }) =>
+  vnpayLogoUrl ? (
+    <img src={vnpayLogoUrl} alt="VNPAY" style={{ height: `${height}px`, width: 'auto', display: 'block' }} />
+  ) : (
+    <span
+      aria-label="VNPAY"
+      className="font-bold leading-none"
+      style={{ fontSize: `${height}px`, letterSpacing: '0.01em', fontStyle: 'italic' }}
+    >
+      <span style={{ color: '#ED1C24' }}>VN</span>
+      <span style={{ color: '#005BAA' }}>PAY</span>
+    </span>
+  );
+
+interface PaymentBlockProps {
+  airline: AirlineConfig;
+  agency: AgencyConfig;
+  orderRef: string;
+  amountDue: number;
+  gatewayUrl?: string;
+  gatewayAmount?: number;
+  gatewayTxnRef?: string;
+  gatewayExpires?: string;
+  method?: string;
+  orderInfo: string;
+}
+
+function formatGatewayExpiry(value?: string): string {
+  if (!value || !/^\d{14}$/.test(value)) return '';
+  return `${value.slice(6, 8)}/${value.slice(4, 6)}/${value.slice(0, 4)} ${value.slice(8, 10)}:${value.slice(10, 12)}`;
+}
+
+// Online payment via the VNPay gateway: scan the QR (or open the link) to pay automatically.
+const PaymentInfoBlock: React.FC<PaymentBlockProps> = ({
+  airline,
+  agency,
+  orderRef,
+  amountDue,
+  gatewayUrl,
+  gatewayAmount,
+  gatewayTxnRef,
+  gatewayExpires,
+  method,
+  orderInfo,
+}) => {
+  const hasLink = Boolean(gatewayUrl) && gatewayAmount === amountDue && amountDue > 0;
+  return (
+    <div className="space-y-2">
+      <div
+        className="flex items-center justify-between px-3.5 py-2 rounded-md"
+        style={{ backgroundColor: airline.primary, color: '#FFFFFF', borderBottom: `3px solid ${airline.accent}` }}
+      >
+        <SectionTitle color={airline.primary}>Thanh toán trực tuyến</SectionTitle>
+        <span
+          className="flex items-center gap-2 px-2.5 py-1 rounded-md"
+          style={{ backgroundColor: '#FFFFFF' }}
+        >
+          <VnpayMark height={16} />
+        </span>
+      </div>
+      <div
+        className="flex flex-col @min-[520px]:flex-row items-center justify-between gap-4 @min-[520px]:gap-5 px-4 py-3"
+        style={{ border: '1px solid #E4DFD4', borderRadius: '8px', backgroundColor: '#FFFFFF' }}
+      >
+        <div className="min-w-0 w-full @min-[520px]:w-auto @min-[520px]:flex-1 space-y-3">
+          {amountDue > 0 ? (
+            <>
+              <div className="grid grid-cols-1 @min-[520px]:grid-cols-2 gap-x-5 gap-y-3">
+                <BpField label="Số tiền cần thanh toán" value={`${formatCurrency(amountDue)} đ`} accent="#B91C1C" />
+                <BpField label="Mã thanh toán" value={gatewayTxnRef || orderRef} mono accent={airline.primary} />
+                <BpField label="Đơn vị thụ hưởng" value={agency.name} />
+                <BpField label="Nội dung thanh toán" value={orderInfo} />
+                {hasLink && formatGatewayExpiry(gatewayExpires) ? (
+                  <BpField label="Hiệu lực thanh toán đến" value={formatGatewayExpiry(gatewayExpires)} />
+                ) : null}
+                <BpField label="Cổng thanh toán" value="VNPay (xác nhận tự động)" />
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {['Thẻ ATM nội địa', 'QR ngân hàng', 'Visa / Master / JCB'].map((m) => (
+                  <span
+                    key={m}
+                    className="text-xs font-semibold px-2 py-0.5 rounded-full"
+                    style={{ color: '#44403C', backgroundColor: '#F7F4EC', border: '1px solid #E4DFD4' }}
+                  >
+                    {m}
+                  </span>
+                ))}
+              </div>
+              <p className="text-xs leading-snug" style={{ color: '#44403C' }}>
+                {hasLink ? (
+                  <>
+                    Quét mã QR bằng ứng dụng ngân hàng hoặc camera điện thoại để mở cổng <b>VNPay</b> và thanh toán
+                    bằng thẻ ATM nội địa, QR ngân hàng hoặc thẻ quốc tế. Hệ thống xác nhận tự động, vé được xuất ngay
+                    sau khi thanh toán thành công.
+                  </>
+                ) : (
+                  <>
+                    Link thanh toán VNPay chưa được tạo. Vui lòng liên hệ {agency.phone} để nhận link thanh toán
+                    trực tuyến.
+                  </>
+                )}
+              </p>
+              <p className="text-xs leading-snug" style={{ color: '#6B655C' }}>
+                Hoặc chuyển khoản thủ công: {agency.bankName} · STK{' '}
+                <b className="font-mono-num" style={{ color: '#1C1917' }}>{agency.bankAccountNumber}</b> ·{' '}
+                {agency.bankAccountHolder}.
+              </p>
+            </>
+          ) : (
+            <p className="text-scale-sm" style={{ color: '#44403C' }}>
+              <b style={{ color: '#047857' }}>Đã thanh toán đủ</b>
+              {method ? ` qua ${method}` : ''}. Cảm ơn quý khách. Mọi thắc mắc vui lòng liên hệ {agency.phone}.
+            </p>
+          )}
+        </div>
+        {hasLink ? (
+          <div className="shrink-0 flex flex-col items-center gap-1">
+            <div className="p-1.5" style={{ border: '1px solid #D4CFC3', borderRadius: '8px', backgroundColor: '#FFFFFF' }}>
+              <TicketQrCodeSvg payload={gatewayUrl as string} px={128} />
+            </div>
+            <span className="flex items-center gap-1.5 text-xs font-semibold" style={{ color: '#6B655C' }}>
+              Quét để thanh toán qua <VnpayMark height={13} />
+            </span>
+          </div>
+        ) : null}
+      </div>
+    </div>
+  );
+};
+
 interface BoardingCardProps {
   airline: AirlineConfig;
   flight: FlightInfo;
@@ -371,6 +513,7 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
   flight,
   passengers,
   pricing,
+  payment,
   agency,
   passengerPrivacy = { showIdNumber: true, showPhone: true, maskSensitive: false },
   boardingPass,
@@ -379,6 +522,7 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
   const isBoarding = mode === 'boarding';
   // Confirmation ticket shows only passenger and flight details.
   const isConfirm = mode === 'confirm';
+  const isInvoice = mode === 'invoice';
   const isIntl = routeType === 'international';
   const hasBoardingPassFields = Boolean(
     boardingPass &&
@@ -408,6 +552,30 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
     discountAmount = Math.round(subtotal * (pct / 100));
   }
   const finalPrice = Math.max(0, subtotal - discountAmount);
+
+  const payStatus: 'unpaid' | 'partial' | 'paid' =
+    !payment || payment.status === 'auto'
+      ? mode === 'pnr' || mode === 'invoice'
+        ? 'unpaid'
+        : 'paid'
+      : payment.status;
+  const paidNum =
+    payStatus === 'paid'
+      ? finalPrice
+      : payStatus === 'partial'
+        ? Math.min(finalPrice, parseCurrency(payment?.paidAmount || ''))
+        : 0;
+  const remainingNum = Math.max(0, finalPrice - paidNum);
+  const PAY_PALETTE = {
+    unpaid: { bg: '#FEF2F2', fg: '#B91C1C', bd: '#FECACA', text: 'Chưa thanh toán' },
+    partial: { bg: '#FFFBEB', fg: '#92400E', bd: '#FDE68A', text: 'Thanh toán một phần' },
+    paid: { bg: '#ECFDF5', fg: '#047857', bd: '#A7F3D0', text: 'Đã thanh toán' },
+  }[payStatus];
+  const payMethod = payStatus !== 'unpaid' ? payment?.method || '' : '';
+  const issueDate = new Date().toLocaleDateString('vi-VN');
+  const invoiceNo = `HD-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${
+    flight.pnr.trim().toUpperCase() || '000000'
+  }`;
 
   return (
     <div id="ticket-capture-area" ref={captureRef} className="w-full tk-bg-white tk-text-ink @container">
@@ -484,7 +652,7 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
         padding: 'var(--space-3) var(--space-6) var(--space-6)',
       }}>
         {/* Booking panel: PNR, status, deadline and lookup QR in one block (not shown on quotes) */}
-        {!isQuote && !isConfirm && !isBoarding && (() => {
+        {!isQuote && !isConfirm && !isBoarding && !isInvoice && (() => {
           const cleanPnr = flight.pnr.trim().toUpperCase();
           const defaultPayload = `${airline.ticketPrefix}-${cleanPnr || 'PENDING'}`;
           const customData = flight.qrCustomData.trim();
@@ -534,13 +702,11 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
                       <span>Thanh toán:</span>
                       <span
                         className="px-2 py-0.5 rounded-full font-semibold"
-                        style={
-                          mode === 'pnr'
-                            ? { backgroundColor: '#FEF2F2', color: '#B91C1C', border: '1px solid #FECACA' }
-                            : { backgroundColor: '#ECFDF5', color: '#047857', border: '1px solid #A7F3D0' }
-                        }
+                        style={{ backgroundColor: PAY_PALETTE.bg, color: PAY_PALETTE.fg, border: `1px solid ${PAY_PALETTE.bd}` }}
                       >
-                        {mode === 'pnr' ? 'Chưa thanh toán' : 'Đã thanh toán'}
+                        {PAY_PALETTE.text}
+                        {payStatus === 'partial' && payment?.paidAmount ? ` · đã trả ${payment.paidAmount} đ` : ''}
+                        {payMethod ? ` · ${payMethod}` : ''}
                       </span>
                     </div>
                   )}
@@ -585,6 +751,94 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
             </div>
           );
         })()}
+
+        {/* Invoice header: number, date, customer and itinerary summary */}
+        {isInvoice && (
+          <div className="space-y-4">
+            <div
+              className="px-5 py-4 flex flex-wrap items-center justify-between gap-x-5 gap-y-3"
+              style={{
+                border: '1px solid #E4DFD4',
+                borderLeft: `4px solid ${airline.accent}`,
+                borderRadius: '8px',
+                backgroundColor: '#F7F4EC',
+              }}
+            >
+              <div className="min-w-0 space-y-2">
+                <div>
+                  <div className="text-xs font-semibold uppercase" style={{ color: '#6B655C', letterSpacing: '0.06em' }}>
+                    Số hóa đơn
+                  </div>
+                  <div className="font-mono-num font-bold leading-tight text-[15px] @min-[520px]:text-[22px]" style={{ color: '#1C1917', letterSpacing: '0.02em' }}>
+                    {invoiceNo}
+                  </div>
+                </div>
+                <div className="flex flex-wrap gap-x-5 gap-y-1 text-xs" style={{ color: '#44403C' }}>
+                  <span>
+                    Ngày lập: <b className="font-tabular text-scale-sm" style={{ color: '#1C1917' }}>{issueDate}</b>
+                  </span>
+                  <span>
+                    Mã đặt chỗ:{' '}
+                    <b className="font-mono-num text-scale-sm" style={{ color: '#1C1917' }}>
+                      {flight.pnr.trim().toUpperCase() || '---'}
+                    </b>
+                  </span>
+                </div>
+              </div>
+              <div
+                className="shrink-0 text-center px-4 py-2"
+                style={{ border: `2px solid ${PAY_PALETTE.fg}`, borderRadius: '8px', color: PAY_PALETTE.fg, backgroundColor: PAY_PALETTE.bg }}
+              >
+                <div className="font-bold uppercase text-scale-base" style={{ letterSpacing: '0.04em' }}>
+                  {PAY_PALETTE.text}
+                </div>
+                {payMethod ? <div className="text-xs font-semibold">{payMethod}</div> : null}
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <div
+                className="flex items-center justify-between px-3.5 py-2 rounded-md"
+                style={{ backgroundColor: airline.primary, color: '#FFFFFF', borderBottom: `3px solid ${airline.accent}` }}
+              >
+                <SectionTitle color={airline.primary}>Khách hàng</SectionTitle>
+                <BandPill>{passengers.length} hành khách</BandPill>
+              </div>
+              <div className="px-1 space-y-1 text-scale-base">
+                {passengers.map((p, idx) => (
+                  <div key={p.id} className="flex items-baseline justify-between gap-3">
+                    <span className="font-bold">
+                      {idx + 1}. {p.gender === 'Nam' ? 'MR' : 'MS'} {p.name.toUpperCase()}
+                    </span>
+                    {idx === 0 && p.phone ? (
+                      <span className="font-tabular text-scale-sm" style={{ color: '#6B655C' }}>
+                        {passengerPrivacy.maskSensitive ? maskPhoneNumber(p.phone) : p.phone}
+                      </span>
+                    ) : null}
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <div
+                className="flex items-center justify-between px-3.5 py-2 rounded-md"
+                style={{ backgroundColor: airline.primary, color: '#FFFFFF', borderBottom: `3px solid ${airline.accent}` }}
+              >
+                <SectionTitle color={airline.primary}>Hành trình</SectionTitle>
+                <BandPill>{flight.flightNo.toUpperCase()}</BandPill>
+              </div>
+              <div className="px-1 text-scale-base space-y-0.5">
+                <div className="font-bold">
+                  {flight.originCity} ({flight.originCode.toUpperCase()}) → {flight.destCity} ({flight.destCode.toUpperCase()})
+                </div>
+                <div style={{ color: '#44403C' }}>
+                  {flight.date} · {flight.depTime} – {flight.arrTime} · {flight.cabin}
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* One real-style boarding card (body + stub) per passenger */}
         {isBoarding && (
@@ -671,7 +925,7 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
         )}
 
         {/* Passenger Information Block (Confirm / PNR / E-Ticket) */}
-        {!isQuote && !isBoarding && (
+        {!isQuote && !isBoarding && !isInvoice && (
           <div className="space-y-2">
             <div
               className="flex items-center justify-between px-3.5 py-2 rounded-md"
@@ -806,7 +1060,7 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
         )}
 
         {/* Flight Segment Block */}
-        <div className={isBoarding ? 'hidden' : 'space-y-2'}>
+        <div className={isBoarding || isInvoice ? 'hidden' : 'space-y-2'}>
           <div
             className="flex items-center justify-between px-3.5 py-2 rounded-md"
             style={{ backgroundColor: airline.primary, color: '#FFFFFF', borderBottom: `3px solid ${airline.accent}` }}
@@ -1033,7 +1287,7 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
         </div>
 
         {/* Pricing & Promo Breakdown Block (Flat Statement Layout — No Nested Box-in-Box) */}
-        {pricing.showPrice && !isConfirm && !isBoarding && (
+        {(pricing.showPrice || isInvoice) && !isConfirm && !isBoarding && (
           <div className="pt-1" style={{ backgroundColor: '#FFFFFF', color: '#1C1917' }}>
             <div
               className="px-3.5 py-2 mb-2.5 rounded-md flex items-center justify-between gap-2"
@@ -1143,8 +1397,73 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
           </div>
         )}
 
+        {/* Invoice payment summary and signatures */}
+        {isInvoice && (
+          <div className="space-y-4">
+            <div
+              className="px-5 py-4 space-y-2"
+              style={{ border: '1px solid #E4DFD4', borderRadius: '8px', backgroundColor: '#F7F4EC' }}
+            >
+              <div className="flex items-baseline justify-between text-scale-base">
+                <span style={{ color: '#44403C' }}>Tổng giá trị hóa đơn</span>
+                <span className="font-tabular font-bold">{formatCurrency(finalPrice)} đ</span>
+              </div>
+              <div className="flex items-baseline justify-between text-scale-base">
+                <span style={{ color: '#44403C' }}>Đã thanh toán{payMethod ? ` (${payMethod})` : ''}</span>
+                <span className="font-tabular font-bold" style={{ color: '#047857' }}>
+                  {formatCurrency(paidNum)} đ
+                </span>
+              </div>
+              <div
+                className="flex items-baseline justify-between pt-2"
+                style={{ borderTop: '1px dashed #C9C3B6' }}
+              >
+                <span className="font-bold uppercase text-scale-sm" style={{ letterSpacing: '0.06em' }}>
+                  Còn phải thanh toán
+                </span>
+                <span
+                  className="font-tabular font-bold"
+                  style={{ fontSize: '26px', color: remainingNum > 0 ? '#B91C1C' : '#047857' }}
+                >
+                  {formatCurrency(remainingNum)} đ
+                </span>
+              </div>
+            </div>
+
+            <PaymentInfoBlock
+              airline={airline}
+              agency={agency}
+              orderRef={invoiceNo}
+              amountDue={remainingNum}
+              gatewayUrl={payment?.gatewayUrl}
+              gatewayAmount={payment?.gatewayAmount}
+              gatewayTxnRef={payment?.gatewayTxnRef}
+              gatewayExpires={payment?.gatewayExpires}
+              method={payMethod}
+              orderInfo={`Thanh toan ve may bay ${flight.pnr.trim().toUpperCase()}`.trim()}
+            />
+
+            <div className="grid grid-cols-2 gap-6 pt-2 text-center text-scale-sm">
+              <div>
+                <div className="font-bold uppercase" style={{ letterSpacing: '0.04em' }}>Người lập hóa đơn</div>
+                <div className="text-xs" style={{ color: '#6B655C' }}>(Ký, ghi rõ họ tên)</div>
+                <div style={{ height: '56px' }} />
+                <div className="font-serif font-semibold">{agency.name}</div>
+              </div>
+              <div>
+                <div className="font-bold uppercase" style={{ letterSpacing: '0.04em' }}>Khách hàng</div>
+                <div className="text-xs" style={{ color: '#6B655C' }}>(Ký, ghi rõ họ tên)</div>
+                <div style={{ height: '56px' }} />
+                <div className="font-serif font-semibold">
+                  {passengers[0] ? passengers[0].name.toUpperCase() : ''}
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* Check-in & Airport Procedure Notices (Flat Document Notice — Confirm / PNR / E-Ticket) */}
-        {!isQuote && !isConfirm && (
+        {!isQuote && !isConfirm && !isInvoice && (
           <div
             className="overflow-hidden"
             style={{

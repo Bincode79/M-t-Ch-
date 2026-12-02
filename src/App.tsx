@@ -34,6 +34,7 @@ import { useFlightHistory } from './hooks/useFlightHistory';
 import { useAirlineSelection } from './hooks/useAirlineSelection';
 import { buildCustomerEmailContent } from './utils/emailFormatter';
 import { runSmartQuickFillParse } from './utils/smartParser';
+import { computeFinalPrice, resolvePayment } from './utils/payment';
 import {
   AIRLINE_ORDER,
   AIRLINES,
@@ -53,6 +54,7 @@ import {
   FlightInfo,
   Passenger,
   PassengerPrivacyConfig,
+  PaymentInfo,
   PricingInfo,
   RouteType,
   SavedBooking,
@@ -79,6 +81,7 @@ const MODE_TABS: { id: AppMode; label: string }[] = [
   { id: 'pnr', label: '3. Tạo mã đặt chỗ' },
   { id: 'eticket', label: '4. Xuất vé điện tử' },
   { id: 'boarding', label: '5. Thẻ lên máy bay' },
+  { id: 'invoice', label: '6. Hóa đơn thanh toán' },
 ];
 
 function loadInitialAgency(): AgencyConfig {
@@ -179,6 +182,8 @@ export default function App() {
     maskSensitive: false,
   });
   const [pricing, setPricing] = useState<PricingInfo>(INITIAL_PRICING);
+  const [payment, setPayment] = useState<PaymentInfo>({ status: 'auto', method: 'VNPay', paidAmount: '' });
+  const [vnpayLoading, setVnpayLoading] = useState(false);
   const [rawPaste, setRawPaste] = useState<string>('');
   const [pastedImage, setPastedImage] = useState<PastedImageAsset | null>(null);
   const [isAnalyzingQuickFill, setIsAnalyzingQuickFill] = useState<boolean>(false);
@@ -224,6 +229,7 @@ export default function App() {
     addOns: true,
     pnr: true,
     booking: true,
+    payment: true,
   });
 
   const SECTION_LABELS: Record<string, string> = {
@@ -236,6 +242,7 @@ export default function App() {
     addOns: 'Dịch vụ thêm',
     pnr: 'Mã PNR',
     booking: 'Đặt chỗ',
+    payment: 'Thanh toán',
   };
 
   const toggleSection = (key: string) => {
@@ -253,6 +260,7 @@ export default function App() {
       addOns: next,
       pnr: next,
       booking: next,
+      payment: next,
     });
   };
 
@@ -265,6 +273,48 @@ export default function App() {
       setToastMessage(null);
     }, 2800);
   }, []);
+
+  const handleCreateVnpayLink = async () => {
+    const total = computeFinalPrice(pricing);
+    const { remaining } = resolvePayment(payment, mode, total);
+    if (remaining < 5000) {
+      showToast('Không có số tiền cần thanh toán (tối thiểu 5.000 đ)');
+      return;
+    }
+    const pnr = flight.pnr.trim().toUpperCase();
+    const payer = (passengers[0]?.name || '').toUpperCase();
+    setVnpayLoading(true);
+    try {
+      const res = await fetch('/api/vnpay/create-payment-url', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          amount: remaining,
+          txnRef: `${pnr || 'AD'}${Date.now().toString().slice(-8)}`,
+          orderInfo: `Thanh toan ve may bay ${pnr} ${payer}`.trim(),
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        url?: string;
+        txnRef?: string;
+        expiresAt?: string;
+        error?: string;
+      };
+      if (!res.ok || !data.url) throw new Error(data.error || 'Không tạo được link VNPay');
+      setPayment((prev) => ({
+        ...prev,
+        gatewayUrl: data.url,
+        gatewayAmount: remaining,
+        gatewayTxnRef: data.txnRef,
+        gatewayExpires: data.expiresAt,
+      }));
+      showToast('Đã tạo link thanh toán VNPay');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Không tạo được link VNPay');
+    } finally {
+      setVnpayLoading(false);
+    }
+  };
 
   const handleUndoFlight = useCallback(() => {
     if (!canUndoFlight) return;
@@ -394,7 +444,7 @@ export default function App() {
   const handleSwitchMode = useCallback(
     (nextMode: AppMode, overrideAirlineCode?: AirlineCode) => {
       setMode(nextMode);
-      if (nextMode === 'quote') {
+      if (nextMode === 'quote' || nextMode === 'invoice') {
         setPricing((prev) => ({ ...prev, showPrice: true }));
       } else {
         setPricing((prev) => ({ ...prev, showPrice: false }));
@@ -2925,6 +2975,110 @@ export default function App() {
             })()}
             </div>
           )}
+
+          {/* THANH TOÁN */}
+          {sectionVisibility.payment && mode !== 'quote' && mode !== 'confirm' && (
+            <div className="bg-white rounded-[6px] border border-[#E4DFD4] p-4 space-y-3">
+              <div className="flex items-center gap-2">
+                <h2 className="form-title">Thanh toán</h2>
+                <button
+                  type="button"
+                  onClick={() => toggleSection('payment')}
+                  className="p-1 rounded-md border transition-colors whitespace-nowrap cursor-pointer border-brand-border brand-bg-soft brand-text"
+                >
+                  <ChevronUp className="w-3 h-3" />
+                </button>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <div>
+                  <label className="block text-xs font-medium text-slate-900 mb-1">
+                    Trạng thái thanh toán
+                  </label>
+                  <select
+                    value={payment.status}
+                    onChange={(e) =>
+                      setPayment((prev) => ({ ...prev, status: e.target.value as PaymentInfo['status'] }))
+                    }
+                    className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 bg-white"
+                  >
+                    <option value="auto">Tự động theo loại phiếu</option>
+                    <option value="unpaid">Chưa thanh toán</option>
+                    <option value="partial">Thanh toán một phần</option>
+                    <option value="paid">Đã thanh toán</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-900 mb-1">
+                    Hình thức thanh toán
+                  </label>
+                  <select
+                    value={payment.method}
+                    onChange={(e) => setPayment((prev) => ({ ...prev, method: e.target.value }))}
+                    className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 bg-white"
+                  >
+                    <option>VNPay</option>
+                    <option>Tiền mặt</option>
+                    <option>Chuyển khoản</option>
+                    <option>Thẻ ATM / Visa / Master</option>
+                    <option>Ví điện tử (MoMo / ZaloPay)</option>
+                    <option>Công nợ đại lý</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-900 mb-1">
+                    Số tiền đã thanh toán (VNĐ)
+                  </label>
+                  <input
+                    type="text"
+                    value={payment.paidAmount}
+                    disabled={payment.status !== 'partial'}
+                    placeholder={payment.status === 'partial' ? 'VD: 2.000.000' : 'Chỉ nhập khi thanh toán một phần'}
+                    onChange={(e) =>
+                      setPayment((prev) => ({
+                        ...prev,
+                        paidAmount: e.target.value.replace(/[^\d]/g, '').replace(/\B(?=(\d{3})+(?!\d))/g, '.'),
+                      }))
+                    }
+                    className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 font-tabular bg-white disabled:bg-slate-100"
+                  />
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-3 pt-1">
+                <button
+                  type="button"
+                  onClick={handleCreateVnpayLink}
+                  disabled={vnpayLoading}
+                  className="btn btn-primary"
+                >
+                  {vnpayLoading ? 'Đang tạo link...' : 'Tạo link thanh toán VNPay'}
+                </button>
+                {payment.gatewayUrl ? (
+                  <>
+                    <span className="text-xs" style={{ color: '#44403C' }}>
+                      Đã tạo link cho{' '}
+                      <b className="font-tabular">{formatCurrency(payment.gatewayAmount ?? 0)} đ</b> · mã{' '}
+                      <span className="font-mono-num">{payment.gatewayTxnRef}</span>
+                    </span>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => {
+                        navigator.clipboard?.writeText(payment.gatewayUrl as string);
+                        showToast('Đã sao chép link thanh toán VNPay');
+                      }}
+                    >
+                      Sao chép link
+                    </button>
+                  </>
+                ) : (
+                  <span className="text-xs" style={{ color: '#6B655C' }}>
+                    Tạo link theo số tiền còn phải thanh toán; mã QR hiện trên phiếu mã đặt chỗ và hóa đơn.
+                  </span>
+                )}
+              </div>
+            </div>
+          )}
         </section>
 
         {/* CỘT PHẢI: XEM TRƯỚC PHIẾU & XUẤT ẢNH */}
@@ -3024,6 +3178,7 @@ export default function App() {
                   flight={flight}
                   passengers={passengers}
                   pricing={pricing}
+                  payment={payment}
                   agency={agency}
                   passengerPrivacy={passengerPrivacy}
                   boardingPass={{ seatNumber, boardingGate, boardingTime }}

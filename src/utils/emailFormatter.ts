@@ -29,6 +29,7 @@ const EMAIL_MODE_LABELS: Record<AppMode, string> = {
   pnr: 'THÔNG TIN MÃ ĐẶT CHỖ (PNR)',
   eticket: 'VÉ ĐIỆN TỬ (E-TICKET)',
   boarding: 'THẺ LÊN MÁY BAY (BOARDING PASS)',
+  invoice: 'HÓA ĐƠN THANH TOÁN',
 };
 
 export function buildCustomerEmailContent({

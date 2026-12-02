@@ -1,6 +1,6 @@
 export type AirlineCode = 'VNA' | 'VJ' | 'QH' | 'VU' | 'BL';
 
-export type AppMode = 'quote' | 'confirm' | 'pnr' | 'eticket' | 'boarding';
+export type AppMode = 'quote' | 'confirm' | 'pnr' | 'eticket' | 'boarding' | 'invoice';
 
 export interface BoardingPassInfo {
   seatNumber: string;
@@ -92,6 +92,19 @@ export interface AddOnServiceItem {
   quantity: number;
   selected: boolean;
   isCustom?: boolean;
+}
+
+export type PaymentStatus = 'auto' | 'unpaid' | 'partial' | 'paid';
+
+export interface PaymentInfo {
+  status: PaymentStatus; // 'auto' follows the ticket type (PNR = unpaid, e-ticket = paid)
+  method: string;
+  paidAmount: string;
+  // VNPay payment link created for the amount currently due
+  gatewayUrl?: string;
+  gatewayAmount?: number;
+  gatewayTxnRef?: string;
+  gatewayExpires?: string; // yyyyMMddHHmmss (GMT+7)
 }
 
 export interface PricingInfo {

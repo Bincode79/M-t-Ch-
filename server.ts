@@ -4,6 +4,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
+import { buildVnpayUrl, readVnpayConfig, sanitizeOrderInfo, sanitizeTxnRef } from './vnpay';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -150,6 +151,29 @@ interface SmartParseRequestBody {
 async function startServer() {
   const app = express();
   app.use(express.json({ limit: '16mb' }));
+
+  app.post('/api/vnpay/create-payment-url', (req, res) => {
+    const config = readVnpayConfig(`${req.protocol}://${req.get('host')}/`);
+    if (!config) {
+      res.status(503).json({
+        error: 'Chưa cấu hình VNPay: hãy đặt VNP_TMN_CODE và VNP_HASH_SECRET trong .env rồi khởi động lại server.',
+        code: 'VNPAY_NOT_CONFIGURED',
+      });
+      return;
+    }
+    const body = (req.body || {}) as { amount?: unknown; txnRef?: unknown; orderInfo?: unknown };
+    const amount = Number(body.amount);
+    if (!Number.isInteger(amount) || amount < 5000 || amount > 999_999_999) {
+      res.status(400).json({ error: 'Số tiền phải là số nguyên từ 5.000 đến dưới 1 tỷ đồng.', code: 'INVALID_AMOUNT' });
+      return;
+    }
+    const txnRef =
+      sanitizeTxnRef(typeof body.txnRef === 'string' ? body.txnRef : '') || `AD${Date.now()}`;
+    const orderInfo = sanitizeOrderInfo(typeof body.orderInfo === 'string' ? body.orderInfo : '');
+    const ipAddr = (req.ip || req.socket.remoteAddress || '127.0.0.1').replace('::ffff:', '');
+    const { url, expiresAt } = buildVnpayUrl(config, { amount, txnRef, orderInfo, ipAddr });
+    res.json({ url, txnRef, expiresAt });
+  });
 
   app.post('/api/smart-parse', async (req, res) => {
     const body = (req.body || {}) as SmartParseRequestBody;
