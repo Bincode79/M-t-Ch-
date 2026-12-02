@@ -232,14 +232,14 @@ export default function App() {
     root.style.setProperty('--brand-border', airline.border);
   }, [airline]);
 
-  // Fit 460px ticket preview cleanly inside its container across desktop, tablet, and mobile
+  // Fit the responsive ticket canvas cleanly inside its container across desktop, tablet, and mobile.
   const updatePreviewScale = useCallback(() => {
     const wrapper = previewWrapperRef.current;
     const card = captureRef.current;
     if (!wrapper || !card) return;
 
     const availableWidth = wrapper.clientWidth - 20;
-    const cardWidth = 460;
+    const cardWidth = card.offsetWidth;
     if (availableWidth < cardWidth && availableWidth > 180) {
       const nextScale = availableWidth / cardWidth;
       setPreviewScale(nextScale);
@@ -1271,7 +1271,7 @@ export default function App() {
       </div>
 
       {/* KHÔNG GIAN LÀM VIỆC CHÍNH */}
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-4 sm:py-6 grid grid-cols-1 lg:grid-cols-[minmax(0,1.08fr)_minmax(430px,0.92fr)] lg:items-start gap-5 lg:gap-6">
+      <main className="flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-4 sm:py-6 grid grid-cols-1 lg:grid-cols-[minmax(360px,0.74fr)_minmax(0,1.26fr)] xl:grid-cols-[minmax(390px,0.72fr)_minmax(0,1.28fr)] lg:items-start gap-5 lg:gap-6">
         {/* CỘT TRÁI: BIỂU MẪU NGHIỆP VỤ */}
         <section
           className={`min-w-0 space-y-4 ${
@@ -1337,7 +1337,7 @@ export default function App() {
                   </span>
                 </div>
 
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                <div className="grid grid-cols-2 gap-2.5">
                   {AIRLINE_ORDER.map((code) => {
                     const cfg = AIRLINES[code];
                     const isSelected = airlineCode === code;
@@ -1351,7 +1351,7 @@ export default function App() {
                           backgroundColor: isSelected ? cfg.soft : '#FFFFFF',
                           boxShadow: isSelected ? `0 0 0 1px ${cfg.primary}` : 'none',
                         }}
-                        className={`relative min-h-[104px] overflow-hidden p-3 rounded-[6px] text-left transition-colors duration-150 cursor-pointer ${
+                        className={`relative min-h-[96px] overflow-hidden p-2.5 rounded-[6px] text-left transition-colors duration-150 cursor-pointer ${
                           isSelected ? 'border-2' : 'border hover:border-[#CFC8B8]'
                         }`}
                       >
@@ -1391,7 +1391,7 @@ export default function App() {
                     );
                   })}
                   <div
-                    className="relative min-h-[104px] overflow-hidden rounded-[6px] border border-[#E4DFD4] bg-[#F7F4EC] p-3"
+                    className="relative min-h-[96px] overflow-hidden rounded-[6px] border border-[#E4DFD4] bg-[#F7F4EC] p-2.5"
                     style={{ borderLeftColor: airline.primary, borderLeftWidth: '3px' }}
                   >
                     <AirlineTailFin
@@ -2412,16 +2412,16 @@ export default function App() {
 
         {/* CỘT PHẢI: XEM TRƯỚC PHIẾU & XUẤT ẢNH */}
         <section
-          className={`min-w-0 space-y-3 lg:sticky lg:top-[108px] lg:max-h-[calc(100vh-124px)] lg:overflow-y-auto lg:pr-1 ${
+          className={`min-w-0 space-y-3 lg:sticky lg:top-[100px] lg:max-h-[calc(100vh-112px)] lg:overflow-y-auto lg:pr-2 ${
             mobileView === 'form' ? 'hidden lg:block' : 'block'
           }`}
         >
           {/* THANH CÔNG CỤ XUẤT ẢNH & PDF */}
-          <div className="bg-white rounded-[6px] border border-[#E4DFD4] p-3 flex flex-wrap items-center justify-between gap-2">
+          <div className="bg-white rounded-[6px] border border-[#E4DFD4] p-3 flex flex-col items-start gap-2 xl:flex-row xl:items-center xl:justify-between">
             <span className="text-xs font-bold text-slate-900 whitespace-nowrap">
               Xuất phiếu gửi khách:
             </span>
-            <div className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto">
+            <div className="flex flex-wrap items-center gap-1.5 w-full xl:w-auto">
               <button
                 type="button"
                 disabled={isExporting}
@@ -2476,14 +2476,15 @@ export default function App() {
           {/* KHUNG CO GIÃN ĐA THIẾT BỊ */}
           <div
             ref={previewWrapperRef}
-            className="w-full flex justify-center overflow-hidden bg-[#ECE7DC] rounded-[6px] p-2 sm:p-3 border border-[#E4DFD4]"
+            className="w-full flex justify-center overflow-hidden bg-[#ECE7DC] rounded-[6px] p-2 sm:p-4 lg:p-5 border border-[#E4DFD4]"
           >
             <div
-              className="flex justify-center"
+              className="flex justify-center w-full"
               style={{ height: scaledHeight ? `${scaledHeight}px` : 'auto' }}
             >
               <div
                 ref={scaleWrapperRef}
+                className="w-[460px] lg:w-[740px] shrink-0"
                 style={{
                   transform: `scale(${previewScale})`,
                   transformOrigin: 'top center',

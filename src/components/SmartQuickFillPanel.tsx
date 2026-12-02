@@ -167,7 +167,7 @@ export const SmartQuickFillPanel: React.FC<SmartQuickFillPanelProps> = ({
         }}
         onDragLeave={() => setIsDragging(false)}
         onDrop={handleDrop}
-        className="surface-white rounded-[6px] border border-[#E4DFD4] p-4 space-y-3"
+        className="surface-white rounded-[6px] border border-[#E4DFD4] p-3.5 space-y-2.5"
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
@@ -211,8 +211,8 @@ export const SmartQuickFillPanel: React.FC<SmartQuickFillPanelProps> = ({
         </div>
 
         {/* 2 CÁCH DÁN SIÊU TỐC: VĂN BẢN TỰ DO + HÌNH ẢNH */}
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5">
-          <div className="md:col-span-8">
+        <div className="grid grid-cols-1 2xl:grid-cols-12 gap-2.5">
+          <div className="2xl:col-span-8">
             <textarea
               rows={3}
               value={rawPaste}
@@ -222,7 +222,7 @@ export const SmartQuickFillPanel: React.FC<SmartQuickFillPanelProps> = ({
             />
           </div>
 
-          <div className="md:col-span-4">
+          <div className="2xl:col-span-4">
             <input
               ref={fileInputRef}
               type="file"

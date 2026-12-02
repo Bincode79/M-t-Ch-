@@ -200,12 +200,12 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
   const finalPrice = Math.max(0, subtotal - discountAmount);
 
   return (
-    <div id="ticket-capture-area" ref={captureRef} className="tk-bg-white tk-text-ink">
+    <div id="ticket-capture-area" ref={captureRef} className="w-full tk-bg-white tk-text-ink">
       <div className="w-full" style={{ height: '4px', backgroundColor: airline.primary }} />
       <div className="w-full" style={{ height: '2px', backgroundColor: airline.accent }} />
       {/* Airline identity header: white ground preserves the full-colour logo in captures. */}
       <div
-        className="px-5 py-3.5 flex items-center justify-between gap-3"
+        className="px-5 py-3.5 lg:px-7 lg:py-5 flex items-center justify-between gap-3 lg:gap-5"
         style={{
           backgroundColor: '#FFFFFF',
           color: '#1C1917',
@@ -247,7 +247,7 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
       </div>
 
       {/* Main white ticket body (strict dark ink on crisp white) */}
-      <div className="p-5 space-y-4" style={{
+      <div className="p-5 space-y-4 lg:p-7 lg:space-y-5" style={{
         backgroundColor: '#FFFFFF',
         color: '#1C1917',
         padding: 'var(--space-5)',
@@ -427,7 +427,7 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
           >
             {/* Route Header Bar */}
             <div
-              className="px-3.5 py-2 flex items-center justify-between gap-3"
+              className="px-3.5 py-2 lg:px-5 lg:py-3 flex items-center justify-between gap-3 lg:gap-5"
               style={{ backgroundColor: airline.primary, color: '#FFFFFF' }}
             >
               <div
@@ -448,12 +448,12 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
 
             {/* 2-Column Segment Details (Flexbox ~62% / ~38% with min-w-0 and gap-4 to prevent overlap) */}
             <div
-              className="p-3.5 flex items-stretch gap-4 min-w-0"
+              className="p-3.5 lg:p-5 flex items-stretch gap-4 lg:gap-5 min-w-0"
               style={{ backgroundColor: '#FFFFFF', color: '#1C1917' }}
             >
               {/* Left Column (~62%): Schedule & Airports */}
               <div
-                className="w-[62%] min-w-0 pr-3.5 flex flex-col justify-between space-y-2.5 overflow-hidden"
+                className="w-[62%] min-w-0 pr-3.5 lg:pr-5 flex flex-col justify-between space-y-2.5 lg:space-y-3 overflow-hidden"
                 style={{ borderRight: '1px solid #E4DFD4' }}
               >
                 <div className="min-w-0">
@@ -527,7 +527,7 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
 
               {/* Right Column (~38%): Flight No, Aircraft, Cabin, Baggage */}
               <div
-                className="w-[38%] min-w-0 flex flex-col justify-between space-y-2.5 text-xs overflow-hidden"
+                className="w-[38%] min-w-0 flex flex-col justify-between space-y-2.5 lg:space-y-3 text-xs overflow-hidden"
                 style={{ color: '#1C1917' }}
               >
                 <div className="space-y-1.5 min-w-0">
@@ -858,7 +858,7 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
 
       {/* Footer */}
       <div
-        className="px-5 py-2.5 flex items-center justify-between gap-3"
+        className="px-5 py-2.5 lg:px-7 lg:py-3.5 flex items-center justify-between gap-3 lg:gap-5"
         style={{ backgroundColor: '#F7F4EC', borderTop: '1px solid #E4DFD4', color: '#1C1917' }}
       >
         <div className="min-w-0 flex items-center gap-3">
