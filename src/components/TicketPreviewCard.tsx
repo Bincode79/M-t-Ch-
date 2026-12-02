@@ -17,7 +17,7 @@ import {
   parseCurrency,
 } from '../utils/formatters';
 import { parseBaggageAllowance } from '../utils/baggage';
-import { AirlineLogoFull, AirlineLogoMini } from './AirlineLogos';
+import { AirlineLogoFull, AirlineLogoMini, AirlineTailFin } from './AirlineLogos';
 import { CarryOnBagSvg, CheckedLuggageSvg } from './BaggageAllowanceStrip';
 
 interface TicketPreviewCardProps {
@@ -422,8 +422,11 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
                 <span className="shrink-0">✈</span>
                 <span className="min-w-0 break-words">{flight.destCity}</span>
               </div>
-              <div className="flex items-center shrink-0">
-                <AirlineLogoMini airline={airline.code} />
+              <div className="flex items-center gap-1.5 shrink-0">
+                <span className="text-[10px] font-mono-num font-bold tracking-wide opacity-90">
+                  {airline.iata}
+                </span>
+                <AirlineTailFin code={airline.code} className="w-7 h-9" />
               </div>
             </div>
 
@@ -839,16 +842,21 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
 
       {/* Footer */}
       <div
-        className="px-5 py-2.5 flex items-center justify-between text-[11px]"
+        className="px-5 py-2.5 flex items-center justify-between gap-3 text-[11px]"
         style={{ backgroundColor: '#F7F4EC', borderTop: '1px solid #E4DFD4', color: '#1C1917' }}
       >
-        <span
-          className="font-serif"
-          style={{ fontFamily: '"Source Serif 4", Georgia, serif', fontWeight: 600 }}
-        >
-          {agency.name}
-        </span>
-        <span className="font-mono-num font-normal">Hotline: {agency.phone}</span>
+        <div className="min-w-0 flex items-center gap-2.5">
+          <AirlineTailFin code={airline.code} className="w-6 h-8 shrink-0" />
+          <div className="min-w-0 leading-tight">
+            <div className="font-serif truncate" style={{ fontFamily: '"Source Serif 4", Georgia, serif', fontWeight: 600 }}>
+              {agency.name}
+            </div>
+            <div className="font-mono-num text-[10px]" style={{ color: airline.primary }}>
+              {airline.iata} · {airline.name}
+            </div>
+          </div>
+        </div>
+        <span className="font-mono-num font-normal shrink-0">Hotline: {agency.phone}</span>
       </div>
     </div>
   );

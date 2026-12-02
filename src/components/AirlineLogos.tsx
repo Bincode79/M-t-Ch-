@@ -1,8 +1,13 @@
 import React from 'react';
 import { AirlineCode } from '../types/airline';
 
-interface LogoProps { airline: AirlineCode; }
+interface LogoProps { airline: AirlineCode; size?: number; }
 type MarkProps = { width: number; height: number };
+export interface AirlineTailFinProps {
+  code: AirlineCode;
+  className?: string;
+  style?: React.CSSProperties;
+}
 
 /** Compact official-style Vietnam Airlines six-petal lotus. */
 const VietnamLotus: React.FC<MarkProps & { color?: string; cutoutColor?: string }> = ({ width, height, color = '#DBA111', cutoutColor = '#fff' }) => (
@@ -76,13 +81,13 @@ const FullLogo: React.FC<{ name: string; color: string; mark: React.ReactNode }>
   </div>
 );
 
-export const AirlineLogoMini: React.FC<LogoProps> = ({ airline }) => {
+export const AirlineLogoMini: React.FC<LogoProps> = ({ airline, size = 28 }) => {
   switch (airline) {
-    case 'VNA': return <VietnamMini width={28} height={28} />;
-    case 'VJ': return <VietjetMini width={28} height={28} />;
-    case 'QH': return <BambooMark width={25} height={18} />;
-    case 'VU': return <VietravelMark width={27} height={18} />;
-    case 'BL': return <PacificMark width={27} height={18} />;
+    case 'VNA': return <VietnamMini width={size} height={size} />;
+    case 'VJ': return <VietjetMini width={size} height={size} />;
+    case 'QH': return <BambooMark width={Math.round(size * .9)} height={Math.round(size * .64)} />;
+    case 'VU': return <VietravelMark width={Math.round(size * .96)} height={Math.round(size * .64)} />;
+    case 'BL': return <PacificMark width={Math.round(size * .96)} height={Math.round(size * .64)} />;
   }
 };
 
@@ -93,5 +98,68 @@ export const AirlineLogoFull: React.FC<LogoProps> = ({ airline }) => {
     case 'QH': return <FullLogo name="Bamboo Airways" color="#1F7A34" mark={<BambooMark width={42} height={30} />} />;
     case 'VU': return <FullLogo name="Vietravel Airlines" color="#0E2A4A" mark={<VietravelMark width={42} height={28} />} />;
     case 'BL': return <FullLogo name="Pacific Airlines" color="#0C2F6B" mark={<PacificMark width={42} height={28} />} />;
+  }
+};
+
+/**
+ * A small, export-safe aircraft tail mark.  The shared silhouette is deliberately
+ * simple: it stays sharp when html-to-image rasterises a ticket at a small size.
+ */
+export const AirlineTailFin: React.FC<AirlineTailFinProps> = ({ code, className, style }) => {
+  const common = {
+    className,
+    style: { display: 'block', ...style },
+    viewBox: '0 0 72 92',
+    fill: 'none',
+    role: 'img' as const,
+    'aria-label': `${code} aircraft tail fin`,
+  };
+
+  const fin = 'M11 88H56L71 4C72 1 69 0 66 2L8 72C4 76 6 88 11 88Z';
+
+  switch (code) {
+    case 'VNA':
+      return (
+        <svg {...common}>
+          <path d={fin} fill="#006885" />
+          <path d="M11 88H56L59 72C43 74 26 81 8 72C4 76 6 88 11 88Z" fill="#00536B" opacity=".55" />
+          <g transform="translate(18 28) scale(.36)">
+            <VietnamLotus width={100} height={76} cutoutColor="#006885" />
+          </g>
+        </svg>
+      );
+    case 'VJ':
+      return (
+        <svg {...common}>
+          <path d={fin} fill="#E31E24" />
+          <path d="M8 72C26 77 45 69 60 54L56 76C42 85 27 89 11 88C6 88 4 76 8 72Z" fill="#FCD116" />
+          <path d="M13 38L56 12" stroke="#FFFFFF" strokeWidth="5.5" strokeLinecap="square" />
+          <path d="M18 47L51 27" stroke="#FFFFFF" strokeWidth="2" opacity=".88" />
+        </svg>
+      );
+    case 'QH':
+      return (
+        <svg {...common}>
+          <path d={fin} fill="#0B6E4F" />
+          <path d="M14 68C26 51 41 38 62 25C53 42 39 57 18 76" stroke="#8BC34A" strokeWidth="7" strokeLinecap="round" />
+          <path d="M20 76C30 62 42 52 55 45" stroke="#C6E66B" strokeWidth="3" strokeLinecap="round" />
+        </svg>
+      );
+    case 'VU':
+      return (
+        <svg {...common}>
+          <path d={fin} fill="#1A2B4C" />
+          <path d="M13 69C29 60 43 45 63 20L56 52C40 68 26 79 11 85Z" fill="#F2A900" />
+          <path d="M16 76C31 64 42 55 54 40" stroke="#FFE08A" strokeWidth="2" opacity=".8" />
+        </svg>
+      );
+    case 'BL':
+      return (
+        <svg {...common}>
+          <path d={fin} fill="#103A7E" />
+          <path d="M10 68L60 30L57 43L10 79Z" fill="#F05A28" />
+          <path d="M15 80L56 52L53 64L12 88Z" fill="#FF7A45" />
+        </svg>
+      );
   }
 };

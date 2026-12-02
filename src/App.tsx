@@ -23,7 +23,7 @@ import {
 import { AddOnServicesPanel } from './components/AddOnServicesPanel';
 import { AddressBookModal } from './components/AddressBookModal';
 import { AgencyModal } from './components/AgencyModal';
-import { AirlineLogoMini } from './components/AirlineLogos';
+import { AirlineLogoMini, AirlineTailFin } from './components/AirlineLogos';
 import { BaggageAllowanceStrip } from './components/BaggageAllowanceStrip';
 import { PastedImageAsset, SmartQuickFillPanel } from './components/SmartQuickFillPanel';
 import { TicketPreviewCard } from './components/TicketPreviewCard';
@@ -1351,18 +1351,29 @@ export default function App() {
                           borderColor: isSelected ? cfg.primary : '#E4DFD4',
                           backgroundColor: isSelected ? cfg.soft : '#FFFFFF',
                         }}
-                        className={`p-2.5 rounded-[6px] text-left transition-colors cursor-pointer ${
+                        className={`relative min-h-[104px] overflow-hidden p-3 rounded-[6px] text-left transition-colors cursor-pointer ${
                           isSelected ? 'border-2' : 'border hover:border-[#CFC8B8]'
                         } ${colSpan}`}
                       >
-                        <div className="flex items-center gap-2 mb-1.5">
+                        {isSelected && (
+                          <span
+                            className="absolute inset-x-0 top-0 h-1"
+                            style={{ backgroundColor: cfg.primary }}
+                          />
+                        )}
+                        <AirlineTailFin
+                          code={cfg.code}
+                          className="absolute -right-1 -bottom-3 h-[70px] w-[55px] opacity-100"
+                        />
+                        <div className="relative z-10 flex items-center gap-2 mb-2">
                           <div
-                            className="w-9 h-7 rounded-[4px] flex items-center justify-center shrink-0"
+                            className="w-10 h-10 rounded-[4px] flex items-center justify-center shrink-0"
                             style={{
-                              backgroundColor: cfg.primary,
+                              backgroundColor: '#FFFFFF',
+                              border: `1px solid ${cfg.primary}`,
                             }}
                           >
-                            <AirlineLogoMini airline={cfg.code} />
+                            <AirlineLogoMini airline={cfg.code} size={40} />
                           </div>
                           <span
                             className="text-[11px] font-mono-num font-bold whitespace-nowrap"
@@ -1371,7 +1382,7 @@ export default function App() {
                             {cfg.iata} · {cfg.ticketPrefix}
                           </span>
                         </div>
-                        <div className="font-medium text-xs text-slate-900 leading-tight truncate">
+                        <div className="relative z-10 max-w-[calc(100%-38px)] font-medium text-xs text-slate-900 leading-tight">
                           {cfg.name}
                         </div>
                       </button>
