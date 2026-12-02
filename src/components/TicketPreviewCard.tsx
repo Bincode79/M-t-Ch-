@@ -167,6 +167,19 @@ const TicketQrCodeSvg: React.FC<{ payload: string }> = ({ payload }) => {
   );
 };
 
+const SectionTitle: React.FC<{ color: string; children: React.ReactNode }> = ({ color, children }) => (
+  <h3
+    className="flex items-center gap-2 text-scale-base font-bold uppercase"
+    style={{ color: '#1C1917', letterSpacing: '0.06em' }}
+  >
+    <span
+      aria-hidden="true"
+      style={{ display: 'inline-block', width: '4px', height: '16px', borderRadius: '2px', backgroundColor: color }}
+    />
+    {children}
+  </h3>
+);
+
 export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
   captureRef,
   mode,
@@ -496,12 +509,7 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
               className="flex items-center justify-between pb-1.5"
               style={{ borderBottom: '1px solid #E4DFD4' }}
             >
-              <h3
-                className="text-scale-sm font-bold uppercase"
-                style={{ color: '#1C1917', letterSpacing: '0.08em' }}
-              >
-                Thông tin hành khách
-              </h3>
+              <SectionTitle color={airline.primary}>Thông tin hành khách</SectionTitle>
               <span
                 className="text-xs font-semibold px-2 py-0.5 rounded-full"
                 style={{ color: '#44403C', backgroundColor: '#F7F4EC', border: '1px solid #E4DFD4' }}
@@ -598,12 +606,7 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
             className="flex items-center justify-between pb-1.5"
             style={{ borderBottom: '1px solid #E4DFD4' }}
           >
-            <h3
-              className="text-scale-sm font-bold uppercase tracking-wider"
-              style={{ color: '#1C1917' }}
-            >
-              Thông tin chuyến bay
-            </h3>
+            <SectionTitle color={airline.primary}>Thông tin chuyến bay</SectionTitle>
             <span className="font-mono-num text-scale-sm font-bold" style={{ color: '#1C1917' }}>
               {flight.flightNo.toUpperCase()}
             </span>
@@ -852,12 +855,7 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
               className="pb-1.5 mb-2.5 flex items-center justify-between gap-2"
               style={{ borderBottom: '1px solid #E4DFD4' }}
             >
-              <h3
-                className="text-scale-sm font-bold uppercase"
-                style={{ color: '#1C1917', letterSpacing: '0.08em' }}
-              >
-                Chi tiết giá vé & ưu đãi
-              </h3>
+              <SectionTitle color={airline.primary}>Chi tiết giá vé & ưu đãi</SectionTitle>
               <span
                 className="px-2 py-0.5 text-scale-sm font-mono-num font-normal"
                 style={{
@@ -989,12 +987,7 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
                 borderBottom: '1px solid #E4DFD4',
               }}
             >
-              <h3
-                className="text-scale-sm font-bold uppercase"
-                style={{ color: '#1C1917', letterSpacing: '0.08em' }}
-              >
-                Lưu ý làm thủ tục
-              </h3>
+              <SectionTitle color={airline.primary}>Lưu ý làm thủ tục</SectionTitle>
               <span className="text-scale-sm font-normal" style={{ color: '#1C1917' }}>
                 {airline.name}
               </span>
