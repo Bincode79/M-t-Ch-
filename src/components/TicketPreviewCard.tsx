@@ -356,6 +356,17 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
                       {flight.status}
                     </span>
                   </div>
+                  {mode === 'pnr' && (
+                    <div className="flex items-center gap-1.5">
+                      <span>Thanh toán:</span>
+                      <span
+                        className="px-2 py-0.5 rounded-full font-semibold"
+                        style={{ backgroundColor: '#FEF2F2', color: '#B91C1C', border: '1px solid #FECACA' }}
+                      >
+                        Chưa thanh toán
+                      </span>
+                    </div>
+                  )}
                   <div>
                     <span className="font-semibold uppercase" style={labelStyle}>
                       {isBoarding ? 'Giờ khởi hành' : 'Hạn giữ chỗ'}:
@@ -553,6 +564,48 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
                         </div>
                       ))}
                     </div>
+                    {mode === 'pnr' && (
+                      <div
+                        className="grid grid-cols-2 gap-3 pt-2.5"
+                        style={{ borderTop: '1px solid #E4DFD4' }}
+                      >
+                        {(
+                          [
+                            ['Chiều đi', p.seatOutbound, p.baggageOutbound],
+                            ['Chiều về', p.seatReturn, p.baggageReturn],
+                          ] as const
+                        ).map(([leg, seat, bag]) => (
+                          <div
+                            key={leg}
+                            className="px-3 py-2"
+                            style={{
+                              backgroundColor: '#FFFFFF',
+                              border: '1px solid #E4DFD4',
+                              borderRadius: '6px',
+                            }}
+                          >
+                            <div
+                              className="text-xs font-semibold uppercase mb-1"
+                              style={{ color: airline.primary, letterSpacing: '0.06em' }}
+                            >
+                              {leg}
+                            </div>
+                            <div className="flex items-baseline justify-between gap-2 text-scale-sm">
+                              <span style={{ color: '#6B655C' }}>Ghế</span>
+                              <span className="font-mono-num font-bold" style={{ color: '#1C1917' }}>
+                                {seat?.trim() || '—'}
+                              </span>
+                            </div>
+                            <div className="flex items-baseline justify-between gap-2 text-scale-sm mt-0.5">
+                              <span style={{ color: '#6B655C' }}>Hành lý</span>
+                              <span className="font-tabular font-bold" style={{ color: '#1C1917' }}>
+                                {bag?.trim() || '—'}
+                              </span>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 );
               })}

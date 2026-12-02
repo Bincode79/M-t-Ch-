@@ -2228,6 +2228,67 @@ export default function App() {
                       </div>
                     </div>
 
+                    {isPnr && (
+                      <div className="grid grid-cols-2 gap-3 pt-1">
+                        <div>
+                          <label className="block text-xs font-medium text-slate-900 mb-0.5">
+                            Ghế chiều đi
+                          </label>
+                          <input
+                            type="text"
+                            value={p.seatOutbound ?? ''}
+                            placeholder="VD: 12A"
+                            onChange={(e) =>
+                              updatePassengerField(p.id, 'seatOutbound', e.target.value.toUpperCase())
+                            }
+                            className="w-full rounded-[6px] border border-[#E4DFD4] bg-white px-2.5 py-1.5 font-tabular"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-medium text-slate-900 mb-0.5">
+                            Ghế chiều về
+                          </label>
+                          <input
+                            type="text"
+                            value={p.seatReturn ?? ''}
+                            placeholder="VD: 14C"
+                            onChange={(e) =>
+                              updatePassengerField(p.id, 'seatReturn', e.target.value.toUpperCase())
+                            }
+                            className="w-full rounded-[6px] border border-[#E4DFD4] bg-white px-2.5 py-1.5 font-tabular"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-medium text-slate-900 mb-0.5">
+                            Hành lý chiều đi (kg)
+                          </label>
+                          <input
+                            type="text"
+                            value={p.baggageOutbound ?? ''}
+                            placeholder="VD: 23KG"
+                            onChange={(e) =>
+                              updatePassengerField(p.id, 'baggageOutbound', e.target.value.toUpperCase())
+                            }
+                            className="w-full rounded-[6px] border border-[#E4DFD4] bg-white px-2.5 py-1.5 font-tabular"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-medium text-slate-900 mb-0.5">
+                            Hành lý chiều về (kg)
+                          </label>
+                          <input
+                            type="text"
+                            value={p.baggageReturn ?? ''}
+                            placeholder="VD: 23KG"
+                            onChange={(e) =>
+                              updatePassengerField(p.id, 'baggageReturn', e.target.value.toUpperCase())
+                            }
+                            className="w-full rounded-[6px] border border-[#E4DFD4] bg-white px-2.5 py-1.5 font-tabular"
+                          />
+                        </div>
+                      </div>
+                    )}
+
                     {isEticket && (
                       <div>
                         <label className="block text-xs font-medium text-slate-900 mb-0.5">

@@ -53,6 +53,11 @@ export interface Passenger {
   dob: string;
   phone: string;
   ticketNumber: string;
+  // Per-passenger seat and baggage for the outbound / return legs (PNR ticket)
+  seatOutbound?: string;
+  seatReturn?: string;
+  baggageOutbound?: string;
+  baggageReturn?: string;
 }
 
 export interface FlightInfo {
