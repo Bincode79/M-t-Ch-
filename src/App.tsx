@@ -46,6 +46,7 @@ import {
   verifyVnpayReturnWithServer,
   type VnpayReturnResult,
 } from './utils/vnpayReturn';
+import { applyVnpayResult, saveVnpayDraft, takeVnpayDraft } from './utils/vnpayDraft';
 import {
   EMPTY_AGENCY_CONFIG,
   isAgencyConfigured,
@@ -271,8 +272,9 @@ export default function App() {
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [vnpayResults, setVnpayResults] = useState<VnpayReturnResult[]>(loadVnpayResults);
 
-  // VNPay sends the payer back with signed vnp_* params. Verify them server-side once, then strip the
-  // params so a browser refresh cannot replay the result.
+  // VNPay sends the payer back with signed vnp_* params and a full page load that resets the form.
+  // Verify the params server-side once, reopen the ticket saved for that vnp_TxnRef, apply the
+  // verified result to it, then strip the params so a refresh cannot replay the result.
   useEffect(() => {
     const params = extractVnpayReturnParams(window.location.search);
     if (!params) return;
@@ -281,22 +283,74 @@ export default function App() {
       const result = await verifyVnpayReturnWithServer(params);
       if (cancelled) return;
       setVnpayResults(saveVnpayResult(result));
-      if (result.valid && isVnpaySuccess(result) && result.txnRef) {
-        setPayment((prev) => ({
-          ...prev,
-          gatewayTxnRef: result.txnRef,
-          gatewayResponseCode: result.responseCode,
-          gatewayMessage: result.message,
-          gatewayTransactionNo: result.transactionNo,
-        }));
+      const draft = result.txnRef ? takeVnpayDraft(result.txnRef) : null;
+      if (draft) {
+        const nextPayment = applyVnpayResult(draft.payment, computeFinalPrice(draft.pricing), result);
+        setRouteType(draft.routeType);
+        setAirlineCode(draft.airlineCode);
+        setSelectedFareIdx(draft.selectedFareIdx);
+        setFlight(draft.flight);
+        setPassengers(draft.passengers);
+        setPassengerPrivacy(draft.passengerPrivacy);
+        setPricing(draft.pricing);
+        setPayment(nextPayment);
+        setTicketVisibility(draft.ticketVisibility);
+        setSeatNumber(draft.boardingPass.seatNumber);
+        setBoardingGate(draft.boardingPass.boardingGate);
+        setBoardingTime(draft.boardingPass.boardingTime);
+        setBoardingGroup(draft.boardingPass.boardingGroup);
+        setCheckInCounter(draft.boardingPass.checkInCounter);
+        setMode(draft.mode);
+        lastModeByGroupRef.current[MODE_TO_TAB_GROUP[draft.mode]] = draft.mode;
       }
-      setToastMessage(describeVnpayResult(result));
+      setToastMessage(
+        draft || !result.valid
+          ? describeVnpayResult(result)
+          : `${describeVnpayResult(result)} Không tìm thấy phiếu của giao dịch này trên máy, mở lại phiếu và đối chiếu mã giao dịch.`,
+      );
       clearVnpayReturnParams();
     })();
     return () => {
       cancelled = true;
     };
+    // Runs once on load; setters are stable.
   }, []);
+
+  // While a VNPay link is open (not yet paid), keep a snapshot of the ticket under its vnp_TxnRef so
+  // the return redirect can reopen it. Edits made after creating the link are kept too.
+  useEffect(() => {
+    const txnRef = payment.gatewayTxnRef;
+    if (!txnRef || !payment.gatewayUrl || payment.gatewayResponseCode === '00') return;
+    saveVnpayDraft(txnRef, {
+      mode,
+      routeType,
+      airlineCode,
+      selectedFareIdx,
+      flight,
+      passengers,
+      passengerPrivacy,
+      pricing,
+      payment,
+      ticketVisibility,
+      boardingPass: { seatNumber, boardingGate, boardingTime, boardingGroup, checkInCounter },
+    });
+  }, [
+    mode,
+    routeType,
+    airlineCode,
+    selectedFareIdx,
+    flight,
+    passengers,
+    passengerPrivacy,
+    pricing,
+    payment,
+    ticketVisibility,
+    seatNumber,
+    boardingGate,
+    boardingTime,
+    boardingGroup,
+    checkInCounter,
+  ]);
 
   const toastTimerRef = useRef<number | null>(null);
   const previewWrapperRef = useRef<HTMLDivElement | null>(null);
@@ -382,9 +436,16 @@ export default function App() {
 
   const handleCreateVnpayLink = async () => {
     const total = computeFinalPrice(pricing);
-    const { remaining } = resolvePayment(payment, mode, total);
+    const { status, remaining } = resolvePayment(payment, mode, total);
     if (remaining < 5000) {
-      showToast('Không có số tiền cần thanh toán (tối thiểu 5.000 đ)');
+      const enteredPaid = parseCurrency(payment.paidAmount || '');
+      showToast(
+        status === 'paid'
+          ? 'Phiếu đang ở trạng thái "Đã thanh toán", không cần tạo link VNPay'
+          : status === 'partial' && enteredPaid >= total
+            ? `Số tiền đã thanh toán (${formatCurrency(enteredPaid)} đ) không nhỏ hơn tổng hóa đơn (${formatCurrency(total)} đ). Kiểm tra lại số tiền.`
+            : 'Số tiền còn phải thanh toán dưới 5.000 đ, VNPay không nhận giao dịch này',
+      );
       return;
     }
     const pnr = flight.pnr.trim().toUpperCase();
@@ -485,7 +546,10 @@ export default function App() {
     const card = captureRef.current;
     if (!wrapper || !card) return;
 
-    const availableWidth = wrapper.clientWidth - 20;
+    // clientWidth includes the wrapper's padding; measure the content box the card actually sits in.
+    const style = window.getComputedStyle(wrapper);
+    const availableWidth =
+      wrapper.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
     const cardWidth = card.offsetWidth;
     if (availableWidth < cardWidth && availableWidth > 180) {
       const nextScale = availableWidth / cardWidth;
@@ -1703,10 +1767,10 @@ export default function App() {
       </div>
 
       {/* KHÔNG GIAN LÀM VIỆC CHÍNH */}
-      <main className="flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-4 sm:py-6 grid grid-cols-1 lg:grid-cols-[minmax(360px,0.7fr)_minmax(0,1.3fr)] xl:grid-cols-[minmax(440px,0.8fr)_minmax(0,1.2fr)] lg:items-start gap-5 lg:gap-6">
+      <main className="flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-4 sm:py-6 grid grid-cols-1 lg:grid-cols-[minmax(320px,0.6fr)_minmax(0,1.4fr)] xl:grid-cols-[minmax(380px,0.68fr)_minmax(0,1.32fr)] lg:items-start gap-5 lg:gap-6">
         {/* CỘT TRÁI: BIỂU MẪU NGHIỆP VỤ */}
         <section
-          className={`min-w-0 space-y-4 lg:sticky lg:top-[118px] lg:max-h-[calc(100vh-130px)] lg:overflow-y-auto lg:overflow-x-hidden lg:pr-2 scroll-thin ${
+          className={`@container min-w-0 space-y-4 lg:sticky lg:top-[118px] lg:max-h-[calc(100vh-130px)] lg:overflow-y-auto lg:overflow-x-hidden lg:pr-2 scroll-thin ${
             mobileView === 'preview' ? 'hidden lg:block' : 'block'
           }`}
         >
@@ -1936,7 +2000,7 @@ export default function App() {
               </div>
             )}
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            <div className="grid grid-cols-1 @min-[440px]:grid-cols-3 gap-2.5">
                 <div>
                   <label className="block text-xs font-medium text-slate-900 mb-1">
                     Mã đặt chỗ (PNR)
@@ -2080,7 +2144,7 @@ export default function App() {
                 </div>
                 <span className="text-xs font-semibold text-slate-500">PNR / Trạng thái</span>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 @min-[440px]:grid-cols-3 gap-3">
                 <div>
                   <label className="block text-xs font-medium text-slate-900 mb-1">
                     Mã đặt chỗ (PNR)
@@ -2146,7 +2210,7 @@ export default function App() {
                   {isBoarding ? 'Thẻ lên máy bay' : 'Tùy chọn thêm'}
                 </span>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 @min-[440px]:grid-cols-3 gap-3">
                 <div>
                   <label className="block text-xs font-medium text-slate-900 mb-1">
                     Số ghế (Seat)
@@ -2348,7 +2412,7 @@ export default function App() {
                       </div>
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <div className="grid grid-cols-1 @min-[440px]:grid-cols-3 gap-2">
                       <div className="sm:col-span-2">
                         <label className="block text-xs font-medium text-slate-900 mb-0.5">
                           Họ và tên (không dấu)
@@ -2379,7 +2443,7 @@ export default function App() {
                       </div>
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <div className="grid grid-cols-1 @min-[440px]:grid-cols-3 gap-2">
                       {!isIntl ? (
                         <div>
                         <label className="block text-xs font-medium text-slate-900 mb-0.5">
@@ -2777,7 +2841,7 @@ export default function App() {
               </div>
             )}
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            <div className="grid grid-cols-1 @min-[440px]:grid-cols-3 gap-2.5">
               <div>
                   <label className="block text-xs font-medium text-slate-900 mb-1">
                   Ngày khởi hành
@@ -3069,7 +3133,7 @@ export default function App() {
               </div>
             )}
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            <div className="grid grid-cols-1 @min-[440px]:grid-cols-3 gap-2.5">
               <div>
                   <label className="block text-xs font-medium text-slate-900 mb-1">
                   Giá vé gốc hãng (VNĐ)
@@ -3107,7 +3171,7 @@ export default function App() {
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-end">
+            <div className="grid grid-cols-1 @min-[440px]:grid-cols-3 gap-2.5 items-end">
               <div>
                   <label className="block text-xs font-medium text-slate-900 mb-1">
                   Loại ưu đãi giảm giá
@@ -3210,7 +3274,7 @@ export default function App() {
                 <AccChevron open={!collapsedCards.payment} />
               </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            <div className="grid grid-cols-1 @min-[440px]:grid-cols-3 gap-2.5">
                 <div>
                   <label className="block text-xs font-medium text-slate-900 mb-1">
                     Trạng thái thanh toán
@@ -3264,6 +3328,14 @@ export default function App() {
                     }}
                     className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 font-tabular bg-white disabled:bg-slate-100"
                   />
+                  {payment.status === 'partial' &&
+                    computeFinalPrice(pricing) > 0 &&
+                    parseCurrency(payment.paidAmount || '') >= computeFinalPrice(pricing) && (
+                      <div className="mt-1 text-xs leading-snug" style={{ color: 'var(--warning)' }}>
+                        Số tiền đã thanh toán không nhỏ hơn tổng hóa đơn ({formatCurrency(computeFinalPrice(pricing))} đ).
+                        Hãy sửa lại số tiền, hoặc chọn trạng thái &quot;Đã thanh toán&quot; nếu khách đã trả đủ.
+                      </div>
+                    )}
                 </div>
               </div>
 
@@ -3778,7 +3850,7 @@ export default function App() {
           {/* KHUNG CO GIÃN ĐA THIẾT BỊ */}
           <div
             ref={previewWrapperRef}
-            className="w-full flex justify-center overflow-hidden bg-[#E9ECEF] rounded-[4px] p-2 sm:p-4 lg:p-5 border border-[#E4DFD4]"
+            className="w-full flex justify-center overflow-hidden bg-[#E9ECEF] rounded-[4px] p-2 sm:p-3 border border-[#E4DFD4]"
           >
             <div
               className="flex justify-center w-full"

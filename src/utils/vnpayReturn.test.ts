@@ -6,7 +6,16 @@ import {
   loadVnpayResults,
   saveVnpayResult,
   verifyVnpayReturnWithServer,
+  type VnpayReturnResult,
 } from './vnpayReturn';
+import {
+  applyVnpayResult,
+  saveVnpayDraft,
+  takeVnpayDraft,
+  VNPAY_DRAFT_STORAGE_KEY,
+  type VnpayTicketDraft,
+} from './vnpayDraft';
+import type { PaymentInfo } from '../types/airline';
 
 let passed = 0;
 let failed = 0;
@@ -162,6 +171,58 @@ let replaced = '';
 };
 clearVnpayReturnParams();
 check('address bar keeps unrelated params', replaced, '/?keep=1#frag');
+
+// --- ticket snapshot kept while a VNPay link is open --------------------------------------
+store.clear();
+const draftA = { mode: 'invoice', marker: 'A' } as unknown as VnpayTicketDraft;
+const draftB = { mode: 'invoice', marker: 'B' } as unknown as VnpayTicketDraft;
+saveVnpayDraft('TX1', draftA, 1_000);
+saveVnpayDraft('TX2', draftB, 2_000);
+check('draft is found by txnRef', takeVnpayDraft('TX1', 3_000), draftA);
+check('taking a draft removes it', takeVnpayDraft('TX1', 3_000), null);
+check('other drafts are kept', takeVnpayDraft('TX2', 3_000), draftB);
+saveVnpayDraft('OLD', draftA, 0);
+check('drafts older than 7 days are dropped', takeVnpayDraft('OLD', 8 * 24 * 60 * 60 * 1000), null);
+store.set(VNPAY_DRAFT_STORAGE_KEY, 'not json');
+check('corrupt draft storage yields null', takeVnpayDraft('TX1'), null);
+for (let i = 0; i < 7; i++) saveVnpayDraft(`T${i}`, draftA, 10_000 + i);
+check('only the 5 newest drafts are kept', takeVnpayDraft('T1', 20_000), null);
+check('newest draft survives the cap', takeVnpayDraft('T6', 20_000), draftA);
+
+// --- applyVnpayResult --------------------------------------------------------------------
+const openLink: PaymentInfo = {
+  status: 'partial',
+  method: 'Chuyển khoản',
+  paidAmount: '2.000.000',
+  gatewayUrl: 'https://sandbox.vnpaytest.vn/x',
+  gatewayAmount: 2_250_000,
+  gatewayTxnRef: 'TX9',
+};
+const ok: VnpayReturnResult = {
+  valid: true,
+  responseCode: '00',
+  txnRef: 'TX9',
+  amount: 2_250_000,
+  bankCode: 'NCB',
+  transactionNo: '15757272',
+  message: 'Giao dịch thành công',
+};
+const paidAll = applyVnpayResult(openLink, 4_250_000, ok);
+check('paying the rest marks the invoice paid', paidAll.status, 'paid');
+check('paid amount adds the gateway amount', paidAll.paidAmount, (4_250_000).toLocaleString('vi-VN'));
+check('used link is dropped', [paidAll.gatewayUrl, paidAll.gatewayAmount], [undefined, undefined]);
+check('transaction number is kept', paidAll.gatewayTransactionNo, '15757272');
+check('applying twice changes nothing', applyVnpayResult(paidAll, 4_250_000, ok), paidAll);
+const partly = applyVnpayResult({ ...openLink, status: 'unpaid', paidAmount: '' }, 4_250_000, ok);
+check('paying part of the total stays partial', [partly.status, partly.paidAmount], [
+  'partial',
+  (2_250_000).toLocaleString('vi-VN'),
+]);
+check('unverified result is ignored', applyVnpayResult(openLink, 4_250_000, { ...ok, valid: false }), openLink);
+check('result for another link is ignored', applyVnpayResult(openLink, 4_250_000, { ...ok, txnRef: 'TX0' }), openLink);
+const declined = applyVnpayResult(openLink, 4_250_000, { ...ok, responseCode: '24', message: 'Khách hủy' });
+check('failed payment keeps status and link', [declined.status, declined.gatewayUrl], ['partial', openLink.gatewayUrl]);
+check('failed payment records the code', declined.gatewayResponseCode, '24');
 
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed > 0) process.exit(1);

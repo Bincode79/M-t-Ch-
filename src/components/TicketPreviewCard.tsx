@@ -136,7 +136,10 @@ function buildQrMatrix(payload: string): boolean[][] {
     // Never truncate: a clipped URL still renders a scannable-looking code that leads nowhere.
     // A version-40 / level-M QR holds ~2331 bytes, far above any VNPay or VietQR payload, so the
     // right move on overflow is to fall back to the placeholder matrix, not to cut the string.
-    const qr = QRCode.create(payload || 'PENDING', { errorCorrectionLevel: 'M' });
+    // Long signed URLs (VNPAY ~530 chars) use level L: 81 instead of 89 modules, so each module stays
+    // large enough for a phone camera. Printed/screen tickets are clean, so L's 7% recovery is enough.
+    const level = (payload || '').length > 300 ? 'L' : 'M';
+    const qr = QRCode.create(payload || 'PENDING', { errorCorrectionLevel: level });
     const size = qr.modules.size;
     const grid: boolean[][] = [];
     for (let r = 0; r < size; r++) {
@@ -155,7 +158,8 @@ function buildQrMatrix(payload: string): boolean[][] {
 const TicketQrCodeSvg: React.FC<{ payload: string; px?: number }> = ({ payload, px = 78 }) => {
   const matrix = React.useMemo(() => buildQrMatrix(payload), [payload]);
   const size = matrix.length;
-  const quiet = 2;
+  // ISO/IEC 18004 quiet zone: 4 modules of white around the symbol.
+  const quiet = 4;
   const viewSize = size + quiet * 2;
 
   return (
@@ -488,9 +492,9 @@ const BankTransferBlock: React.FC<BankTransferBlockProps> = ({
               : 'Quét mã QR bằng ứng dụng ngân hàng hoặc camera điện thoại để mở cổng VNPAY, số tiền đã được điền sẵn. Sau khi thanh toán, đại lý kiểm tra giao dịch và xuất vé cho quý khách.'}
         </p>
       </div>
-      <div className="shrink-0 flex flex-col items-center gap-1" style={{ width: '176px' }}>
-        <div className="p-1.5" style={{ border: '1px solid #D4CFC3', borderRadius: '8px', backgroundColor: '#FFFFFF' }}>
-          <TicketQrCodeSvg payload={gatewayUrl} px={140} />
+      <div className="shrink-0 flex flex-col items-center gap-1" style={{ width: '220px' }}>
+        <div className="p-1" style={{ border: '1px solid #D4CFC3', borderRadius: '8px', backgroundColor: '#FFFFFF' }}>
+          <TicketQrCodeSvg payload={gatewayUrl} px={210} />
         </div>
         <span className="text-scale-base font-semibold text-center leading-tight" style={{ color: '#1C1917' }}>
           Quét thanh toán
@@ -1848,6 +1852,12 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
                       {formatCurrency(paidNum)} VND
                     </span>
                   </div>
+                  {payment?.gatewayResponseCode === '00' && payment.gatewayTransactionNo ? (
+                    <div className="text-scale-base" style={{ color: '#1C1917' }}>
+                      Giao dịch VNPAY đã xác thực · mã giao dịch{' '}
+                      <span className="font-mono-num">{payment.gatewayTransactionNo}</span>
+                    </div>
+                  ) : null}
                 </>
               )}
               <div
