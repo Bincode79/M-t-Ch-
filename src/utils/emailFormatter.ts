@@ -2,6 +2,7 @@ import {
   AgencyConfig,
   AirlineConfig,
   AppMode,
+  BoardingPassInfo,
   FlightInfo,
   Passenger,
   PassengerPrivacyConfig,
@@ -19,6 +20,7 @@ interface BuildCustomerEmailParams {
   pricing: PricingInfo;
   agency: AgencyConfig;
   passengerPrivacy?: PassengerPrivacyConfig;
+  boardingPass?: BoardingPassInfo;
 }
 
 const EMAIL_MODE_LABELS: Record<AppMode, string> = {
@@ -26,6 +28,7 @@ const EMAIL_MODE_LABELS: Record<AppMode, string> = {
   confirm: 'XÁC NHẬN ĐẶT VÉ',
   pnr: 'THÔNG TIN MÃ ĐẶT CHỖ (PNR)',
   eticket: 'VÉ ĐIỆN TỬ (E-TICKET)',
+  boarding: 'THẺ LÊN MÁY BAY (BOARDING PASS)',
 };
 
 export function buildCustomerEmailContent({
@@ -37,9 +40,11 @@ export function buildCustomerEmailContent({
   pricing,
   agency,
   passengerPrivacy = { showIdNumber: true, showPhone: true, maskSensitive: false },
+  boardingPass,
 }: BuildCustomerEmailParams): string {
   const isQuote = mode === 'quote';
-  const isEticket = mode === 'eticket';
+  const isEticket = mode === 'eticket' || mode === 'boarding';
+  const isBoarding = mode === 'boarding';
   const isIntl = routeType === 'international';
 
   const originCode = flight.originCode.trim().toUpperCase();
@@ -86,6 +91,18 @@ export function buildCustomerEmailContent({
   lines.push(`• Hạng ghế: ${flight.cabin}`);
   lines.push(`• Hành lý ký gửi: ${flight.baggageChecked}`);
   lines.push(`• Hành lý xách tay: ${flight.baggageCarry}`);
+  if (
+    isBoarding ||
+    (isEticket &&
+      boardingPass &&
+      (boardingPass.seatNumber.trim() ||
+        boardingPass.boardingGate.trim() ||
+        boardingPass.boardingTime.trim()))
+  ) {
+    lines.push(`• Số ghế (Seat): ${boardingPass?.seatNumber.trim().toUpperCase() || '---'}`);
+    lines.push(`• Cửa ra tàu bay (Gate): ${boardingPass?.boardingGate.trim().toUpperCase() || '---'}`);
+    lines.push(`• Giờ lên máy bay (Boarding): ${boardingPass?.boardingTime.trim() || '---'}`);
+  }
   lines.push('');
 
   // II. Passengers

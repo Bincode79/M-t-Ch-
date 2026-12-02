@@ -78,6 +78,7 @@ const MODE_TABS: { id: AppMode; label: string }[] = [
   { id: 'confirm', label: '2. Xác nhận đặt vé' },
   { id: 'pnr', label: '3. Tạo mã đặt chỗ' },
   { id: 'eticket', label: '4. Xuất vé điện tử' },
+  { id: 'boarding', label: '5. Thẻ lên máy bay' },
 ];
 
 function loadInitialAgency(): AgencyConfig {
@@ -196,6 +197,9 @@ export default function App() {
   const [agency, setAgency] = useState<AgencyConfig>(loadInitialAgency);
   const [agencyModalOpen, setAgencyModalOpen] = useState<boolean>(false);
   const [mobileView, setMobileView] = useState<'form' | 'preview'>('form');
+  const [seatNumber, setSeatNumber] = useState<string>('');
+  const [boardingGate, setBoardingGate] = useState<string>('');
+  const [boardingTime, setBoardingTime] = useState<string>('');
   const [isExporting, setIsExporting] = useState<boolean>(false);
   const [emailCopied, setEmailCopied] = useState<boolean>(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -214,6 +218,7 @@ export default function App() {
     quickFill: true,
     airline: true,
     passengers: true,
+    boarding: true,
     flight: true,
     pricing: true,
     addOns: true,
@@ -230,6 +235,7 @@ export default function App() {
       quickFill: next,
       airline: next,
       passengers: next,
+      boarding: next,
       flight: next,
       pricing: next,
       addOns: next,
@@ -382,7 +388,7 @@ export default function App() {
         setPricing((prev) => ({ ...prev, showPrice: false }));
       }
 
-      if (nextMode === 'eticket') {
+      if (nextMode === 'eticket' || nextMode === 'boarding') {
         const effectiveCode = overrideAirlineCode ?? airlineCode;
         const prefix = AIRLINES[effectiveCode].ticketPrefix;
         setFlight((prev) => ({ ...prev, status: 'Đã xuất vé điện tử' }));
@@ -1276,6 +1282,7 @@ export default function App() {
       pricing,
       agency,
       passengerPrivacy,
+      boardingPass: { seatNumber, boardingGate, boardingTime },
     });
 
     let copied = false;
@@ -1354,7 +1361,8 @@ export default function App() {
 
   const isQuote = mode === 'quote';
   const isPnr = mode === 'pnr';
-  const isEticket = mode === 'eticket';
+  const isBoarding = mode === 'boarding';
+  const isEticket = mode === 'eticket' || isBoarding;
   const isIntl = routeType === 'international';
 
   return (
@@ -1543,7 +1551,7 @@ export default function App() {
                 }}
               />
             );
-          })())
+          })()}
             </>
           )}
 

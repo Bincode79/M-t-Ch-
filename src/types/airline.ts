@@ -1,6 +1,12 @@
 export type AirlineCode = 'VNA' | 'VJ' | 'QH' | 'VU' | 'BL';
 
-export type AppMode = 'quote' | 'confirm' | 'pnr' | 'eticket';
+export type AppMode = 'quote' | 'confirm' | 'pnr' | 'eticket' | 'boarding';
+
+export interface BoardingPassInfo {
+  seatNumber: string;
+  boardingGate: string;
+  boardingTime: string;
+}
 
 export type RouteType = 'domestic' | 'international';
 

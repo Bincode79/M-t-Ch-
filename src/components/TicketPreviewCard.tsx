@@ -4,6 +4,7 @@ import {
   AgencyConfig,
   AirlineConfig,
   AppMode,
+  BoardingPassInfo,
   FlightInfo,
   Passenger,
   PassengerPrivacyConfig,
@@ -30,6 +31,7 @@ interface TicketPreviewCardProps {
   pricing: PricingInfo;
   agency: AgencyConfig;
   passengerPrivacy?: PassengerPrivacyConfig;
+  boardingPass?: BoardingPassInfo;
 }
 
 const DOC_TYPE_LABELS: Record<AppMode, string> = {
@@ -37,6 +39,7 @@ const DOC_TYPE_LABELS: Record<AppMode, string> = {
   confirm: 'Phiếu xác nhận đặt vé',
   pnr: 'Phiếu thông tin mã đặt chỗ',
   eticket: 'Vé điện tử (E-Ticket)',
+  boarding: 'Thẻ lên máy bay (Boarding Pass)',
 };
 
 const FALLBACK_QR_SIZE = 21;
@@ -173,10 +176,19 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
   pricing,
   agency,
   passengerPrivacy = { showIdNumber: true, showPhone: true, maskSensitive: false },
+  boardingPass,
 }) => {
   const isQuote = mode === 'quote';
-  const isEticket = mode === 'eticket';
+  const isBoarding = mode === 'boarding';
+  const isEticket = mode === 'eticket' || isBoarding;
   const isIntl = routeType === 'international';
+  const hasBoardingPassFields = Boolean(
+    boardingPass &&
+      (boardingPass.seatNumber.trim() ||
+        boardingPass.boardingGate.trim() ||
+        boardingPass.boardingTime.trim()),
+  );
+  const showBoardingStrip = isBoarding || (mode === 'eticket' && hasBoardingPassFields);
   const checkedBag = parseBaggageAllowance(flight.baggageChecked);
   const carryBag = parseBaggageAllowance(flight.baggageCarry);
 
@@ -287,9 +299,80 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
             </div>
             <div className="text-right text-xs" style={{ color: '#1C1917' }}>
               <div className="font-normal" style={{ color: '#1C1917' }}>
-                Thời hạn giữ chỗ
+                {isBoarding ? 'Giờ khởi hành' : 'Thời hạn giữ chỗ'}
               </div>
-              <div className="font-mono-num font-normal mt-0.5">{flight.timeLimit}</div>
+              <div className="font-mono-num font-normal mt-0.5">
+                {isBoarding ? `${flight.depTime} · ${flight.date}` : flight.timeLimit}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Boarding Pass Gate / Seat / Time Strip */}
+        {showBoardingStrip && (
+          <div
+            className="overflow-hidden"
+            style={{
+              backgroundColor: '#F7F4EC',
+              border: `1px solid ${airline.accent}`,
+              borderRadius: '6px',
+              color: '#1C1917',
+            }}
+          >
+            <div
+              className="px-3.5 py-1.5 flex items-center justify-between gap-2"
+              style={{
+                backgroundColor: airline.primary,
+                color: '#FFFFFF',
+              }}
+            >
+              <span className="text-scale-xs font-bold uppercase tracking-wider">
+                Boarding Pass · Thẻ lên máy bay
+              </span>
+              <span className="text-scale-xs font-mono-num font-bold">
+                {flight.flightNo.toUpperCase()} · {flight.originCode.toUpperCase()}→
+                {flight.destCode.toUpperCase()}
+              </span>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-[#E4DFD4]">
+              <div className="px-3 py-2.5">
+                <div className="text-[10px] uppercase tracking-wider" style={{ color: '#57534E' }}>
+                  Số ghế · Seat
+                </div>
+                <div
+                  className="text-scale-xl font-mono-num font-bold mt-0.5 uppercase"
+                  style={{ color: '#1C1917' }}
+                >
+                  {boardingPass?.seatNumber.trim().toUpperCase() || '---'}
+                </div>
+              </div>
+              <div className="px-3 py-2.5">
+                <div className="text-[10px] uppercase tracking-wider" style={{ color: '#57534E' }}>
+                  Cửa ra · Gate
+                </div>
+                <div
+                  className="text-scale-xl font-mono-num font-bold mt-0.5 uppercase"
+                  style={{ color: '#1C1917' }}
+                >
+                  {boardingPass?.boardingGate.trim().toUpperCase() || '---'}
+                </div>
+              </div>
+              <div className="px-3 py-2.5">
+                <div className="text-[10px] uppercase tracking-wider" style={{ color: '#57534E' }}>
+                  Giờ lên tàu · Boarding
+                </div>
+                <div className="text-scale-xl font-mono-num font-bold mt-0.5" style={{ color: '#1C1917' }}>
+                  {boardingPass?.boardingTime.trim() || '---'}
+                </div>
+              </div>
+              <div className="px-3 py-2.5">
+                <div className="text-[10px] uppercase tracking-wider" style={{ color: '#57534E' }}>
+                  Hạng · Class
+                </div>
+                <div className="text-scale-sm font-bold mt-1 leading-snug" style={{ color: '#1C1917' }}>
+                  {flight.cabin}
+                </div>
+              </div>
             </div>
           </div>
         )}

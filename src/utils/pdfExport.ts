@@ -6,6 +6,7 @@ const DOC_MODE_TITLES: Record<AppMode, string> = {
   confirm: 'Phiếu xác nhận đặt vé',
   pnr: 'Phiếu thông tin mã đặt chỗ',
   eticket: 'Vé điện tử (E-Ticket)',
+  boarding: 'Thẻ lên máy bay (Boarding Pass)',
 };
 
 function formatIssueDateTime(date: Date): string {
