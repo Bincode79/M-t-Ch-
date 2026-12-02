@@ -4,21 +4,48 @@ import { AirlineCode } from '../types/airline';
 interface LogoProps { airline: AirlineCode; }
 type MarkProps = { width: number; height: number };
 
-const VietnamLotus: React.FC<MarkProps> = ({ width, height }) => (
-  <svg width={width} height={height} viewBox="0 0 48 48" fill="none" aria-label="Vietnam Airlines">
-    <g fill="#E2B007">
-      <path d="M24 3C19 12 19 21 24 31C29 21 29 12 24 3Z" /><path d="M16 7C14 17 17 26 23 33C21 23 19 14 16 7Z" /><path d="M32 7C34 17 31 26 25 33C27 23 29 14 32 7Z" />
-      <path d="M9 14C10 24 16 31 23 35C18 27 13 20 9 14Z" /><path d="M39 14C38 24 32 31 25 35C30 27 35 20 39 14Z" /><path d="M4 23C10 31 17 35 23 37C16 32 9 27 4 23Z" />
-      <path d="M44 23C38 31 31 35 25 37C32 32 39 27 44 23Z" /><path d="M6 33C13 38 19 40 24 40C18 38 11 35 6 33Z" /><path d="M42 33C35 38 29 40 24 40C30 38 37 35 42 33Z" />
-      <path d="M14 42C20 46 28 46 34 42C28 43 20 43 14 42Z" />
+/** Compact official-style Vietnam Airlines six-petal lotus. */
+const VietnamLotus: React.FC<MarkProps & { color?: string; cutoutColor?: string }> = ({ width, height, color = '#DBA111', cutoutColor = '#fff' }) => (
+  <svg width={width} height={height} viewBox="0 0 100 76" fill="none" aria-label="Vietnam Airlines golden lotus" role="img">
+    <g fill={color}>
+      <path d="M49.9 6.2C42.4 16.8 36.8 28.6 36.8 43.7c0 13.1 5 22.5 13.1 27.7 8.1-5.2 13.2-14.6 13.2-27.7 0-15.1-5.8-26.9-13.2-37.5Z" />
+      <path d="M33.6 7.1C29.2 19.8 25.4 32.4 25.4 43.7c0 14.9 8.7 25.2 22 30-10.3-8.5-13.8-18.7-13.8-31.7 0-13 3-24.5 0-34.9Z" />
+      <path d="M66.4 7.1c-3 10.4 0 21.9 0 34.9 0 13-3.5 23.2-13.8 31.7 13.3-4.8 22-15.1 22-30 0-11.3-3.8-23.9-8.2-36.6Z" />
+      <path d="M22.7 26.6c-10.2 0-17.4 2-20.6 4.7 11.7 8 16.6 19.6 24.7 28.6C35.1 69.2 46.6 74.8 58.5 76c-17.1-8.3-24.3-17.8-27.2-29.1-1.7-6.6-.9-13.7-8.6-20.3Z" />
+      <path d="M77.3 26.6c10.2 0 17.4 2 20.6 4.7-11.7 8-16.6 19.6-24.7 28.6C64.9 69.2 53.4 74.8 41.5 76c17.1-8.3 24.3-17.8 27.2-29.1 1.7-6.6.9-13.7 8.6-20.3Z" />
+      <path d="M16.6 53.8C8.3 58.2 2.2 64 0 69.9c13.1-1.2 23.7 5.7 37.6 6.1 14.8.5 26-3.6 33.1-9.7-17.8 2.8-29.7.9-40.7-4.5-6.4-3.1-7.1-10.6-13.4-8Z" />
+      <path d="M83.4 53.8c8.3 4.4 14.4 10.2 16.6 16.1-13.1-1.2-23.7 5.7-37.6 6.1-14.8.5-26-3.6-33.1-9.7 17.8 2.8 29.7.9 40.7-4.5 6.4-3.1 7.1-10.6 13.4-8Z" />
     </g>
+    <path d="M50 55.1c-6.1 0-10.8 3.4-10.8 7.5 0 4 4.7 7.4 10.8 7.4s10.8-3.4 10.8-7.4c0-4.1-4.7-7.5-10.8-7.5Z" fill={cutoutColor} />
   </svg>
 );
 
-const VietjetMark: React.FC<MarkProps> = ({ width, height }) => (
-  <svg width={width} height={height} viewBox="0 0 72 32" fill="none" aria-label="Vietjet Air">
-    <path d="M4 26L20 5H30L17 26H4ZM18 26L34 5H44L31 26H18ZM32 26L48 5H58L45 26H32Z" fill="#E31C23" />
-    <path d="M42 27C50 18 59 13 69 10C63 18 55 24 45 29Z" fill="#FFD100" />
+const VietnamMini: React.FC<MarkProps> = ({ width, height }) => (
+  <svg width={width} height={height} viewBox="0 0 48 48" fill="none" aria-label="Vietnam Airlines" role="img">
+    <rect width="48" height="48" rx="24" fill="#006885" />
+    <g transform="translate(5 9) scale(.38)"><VietnamLotus width={100} height={76} cutoutColor="#006885" /></g>
+  </svg>
+);
+
+const VietjetWordmark: React.FC<{ color: string }> = ({ color }) => (
+  <g fill={color} fontFamily="Arial Narrow, Arial, sans-serif" fontStyle="italic" fontWeight="900" letterSpacing="-2">
+    <text x="4" y="31" fontSize="35" transform="skewX(-10)">Vietjet</text>
+    <text x="42" y="58" fontSize="26" transform="skewX(-10)">Air.com</text>
+  </g>
+);
+
+const VietjetFull: React.FC<MarkProps> = ({ width, height }) => (
+  <svg width={width} height={height} viewBox="0 0 146 64" fill="none" aria-label="Vietjet Air" role="img">
+    <VietjetWordmark color="#E31E24" />
+  </svg>
+);
+
+const VietjetMini: React.FC<MarkProps> = ({ width, height }) => (
+  <svg width={width} height={height} viewBox="0 0 56 56" fill="none" aria-label="Vietjet Air" role="img">
+    <rect width="56" height="56" rx="14" fill="#E31E24" />
+    <path d="M16 56H42c7.7 0 14-6.3 14-14V19C48.5 37.1 34.8 49.2 16 56Z" fill="#FCD116" />
+    <path d="M28 56h14c7.7 0 14-6.3 14-14V28.5C49 42.6 40.3 51.2 28 56Z" fill="#F9B200" />
+    <g transform="translate(6 9) scale(.31)"><VietjetWordmark color="#fff" /></g>
   </svg>
 );
 
@@ -51,8 +78,8 @@ const FullLogo: React.FC<{ name: string; color: string; mark: React.ReactNode }>
 
 export const AirlineLogoMini: React.FC<LogoProps> = ({ airline }) => {
   switch (airline) {
-    case 'VNA': return <VietnamLotus width={24} height={24} />;
-    case 'VJ': return <VietjetMark width={28} height={18} />;
+    case 'VNA': return <VietnamMini width={28} height={28} />;
+    case 'VJ': return <VietjetMini width={28} height={28} />;
     case 'QH': return <BambooMark width={25} height={18} />;
     case 'VU': return <VietravelMark width={27} height={18} />;
     case 'BL': return <PacificMark width={27} height={18} />;
@@ -61,8 +88,8 @@ export const AirlineLogoMini: React.FC<LogoProps> = ({ airline }) => {
 
 export const AirlineLogoFull: React.FC<LogoProps> = ({ airline }) => {
   switch (airline) {
-    case 'VNA': return <FullLogo name="Vietnam Airlines" color="#005F86" mark={<VietnamLotus width={40} height={40} />} />;
-    case 'VJ': return <FullLogo name="Vietjet Air" color="#E31C23" mark={<VietjetMark width={46} height={26} />} />;
+    case 'VNA': return <FullLogo name="Vietnam Airlines" color="#006885" mark={<VietnamLotus width={44} height={34} />} />;
+    case 'VJ': return <VietjetFull width={82} height={38} />;
     case 'QH': return <FullLogo name="Bamboo Airways" color="#1F7A34" mark={<BambooMark width={42} height={30} />} />;
     case 'VU': return <FullLogo name="Vietravel Airlines" color="#0E2A4A" mark={<VietravelMark width={42} height={28} />} />;
     case 'BL': return <FullLogo name="Pacific Airlines" color="#0C2F6B" mark={<PacificMark width={42} height={28} />} />;
