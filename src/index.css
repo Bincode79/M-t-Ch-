@@ -2,11 +2,11 @@
 
 :root {
   /* Brand colors (synced from airline config via App.tsx) */
-  --brand-primary: #005F86;
-  --brand-secondary: #003E5C;
+  --brand-primary: #00798C;
+  --brand-secondary: #00505E;
   --brand-accent: #E2B007;
-  --brand-soft: #E7F3F7;
-  --brand-border: #C5DDE6;
+  --brand-soft: #E3F3F5;
+  --brand-border: #BCDDE2;
   --text-muted: #6B655C;
 
   /* Ink hierarchy + semantic colors */
@@ -19,8 +19,8 @@
   --info: #1D4ED8;
 
   /* Brand RGB for rgba() usage in shadows/gradients */
-  --brand-primary-rgb: 0, 95, 134;
-  --brand-secondary-rgb: 0, 62, 92;
+  --brand-primary-rgb: 0, 121, 140;
+  --brand-secondary-rgb: 0, 80, 94;
   --brand-accent-rgb: 226, 176, 7;
 
   /* Typography scale — fixed sizes so the exported ticket looks identical on every screen (min 12px) */
@@ -283,4 +283,16 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="r
   .btn { min-height: 44px; }
   .btn-sm { min-height: 36px; }
   input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]), select { min-height: 44px; }
+}
+
+/* Form section titles — match the ticket's section bands */
+.form-title {
+  display: flex; align-items: center; gap: 8px;
+  font-size: 14px; font-weight: 700; line-height: 1.3;
+  text-transform: uppercase; letter-spacing: 0.06em;
+  color: var(--ink);
+}
+.form-title::before {
+  content: ''; flex-shrink: 0; width: 4px; height: 16px;
+  border-radius: 2px; background: var(--brand-primary);
 }

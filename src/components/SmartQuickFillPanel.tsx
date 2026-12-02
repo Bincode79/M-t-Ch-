@@ -175,7 +175,7 @@ export const SmartQuickFillPanel: React.FC<SmartQuickFillPanelProps> = ({
               <Sparkles className="w-4 h-4 text-white" />
             </div>
             <div>
-              <h2 className="text-sm font-bold text-[#1C1917] leading-tight">
+              <h2 className="form-title leading-tight">
                 Nhập liệu nhanh thông minh (Smart Quick-Fill)
               </h2>
               <p className="text-xs text-[#1C1917]">

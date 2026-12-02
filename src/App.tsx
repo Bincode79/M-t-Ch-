@@ -1466,7 +1466,7 @@ export default function App() {
       </div>
 
       {/* KHÔNG GIAN LÀM VIỆC CHÍNH */}
-      <main className="flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-4 sm:py-6 grid grid-cols-1 lg:grid-cols-[minmax(380px,0.78fr)_minmax(0,1.22fr)] xl:grid-cols-[minmax(440px,0.8fr)_minmax(0,1.2fr)] lg:items-start gap-5 lg:gap-6">
+      <main className="flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-4 sm:py-6 grid grid-cols-1 lg:grid-cols-[minmax(360px,0.7fr)_minmax(0,1.3fr)] xl:grid-cols-[minmax(420px,0.7fr)_minmax(0,1.3fr)] lg:items-start gap-5 lg:gap-6">
         {/* CỘT TRÁI: BIỂU MẪU NGHIỆP VỤ */}
         <section
           className={`min-w-0 space-y-4 ${
@@ -1569,7 +1569,7 @@ export default function App() {
               <div className="bg-white rounded-[6px] border border-[#E4DFD4] p-4">
                 <div className="flex items-center justify-between gap-2 mb-3">
                   <div className="flex items-center gap-2">
-                    <h2 className="text-sm font-bold text-[#1C1917]">Hãng hàng không khai thác</h2>
+                    <h2 className="form-title">Hãng hàng không khai thác</h2>
                     <button
                       type="button"
                       onClick={() => toggleSection('airline')}
@@ -1677,7 +1677,7 @@ export default function App() {
             <div className="bg-white rounded-[6px] border border-[#E4DFD4] p-4 space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <h2 className="text-sm font-bold text-[#1C1917]">Tạo & lưu sổ mã đặt chỗ (PNR)</h2>
+                  <h2 className="form-title">Tạo & lưu sổ mã đặt chỗ (PNR)</h2>
                   <button
                     type="button"
                     onClick={() => toggleSection('pnr')}
@@ -1835,7 +1835,7 @@ export default function App() {
             <div className="bg-white rounded-[6px] border border-[#E4DFD4] p-4">
               <div className="flex items-center justify-between gap-2 mb-3">
                 <div className="flex items-center gap-2">
-                  <h2 className="text-sm font-semibold text-slate-900">
+                  <h2 className="form-title">
                     Thông tin đặt chỗ & trạng thái vé
                   </h2>
                   <button
@@ -1913,7 +1913,7 @@ export default function App() {
             <div className="bg-white rounded-[6px] border border-[#E4DFD4] p-4 space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <h2 className="text-sm font-bold text-[#1C1917]">
+                  <h2 className="form-title">
                     Thông tin thẻ lên máy bay (Boarding Pass)
                   </h2>
                   <button
@@ -1990,7 +1990,7 @@ export default function App() {
             <div className="bg-white rounded-[6px] border border-[#E4DFD4] p-4 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <h2 className="text-sm font-bold text-[#1C1917]">Thông tin hành khách đặt vé</h2>
+                  <h2 className="form-title">Thông tin hành khách đặt vé</h2>
                   <button
                     type="button"
                     onClick={() => toggleSection('passengers')}
@@ -2285,7 +2285,7 @@ export default function App() {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
                 <div className="flex items-center gap-2">
-                  <h2 className="text-sm font-bold text-[#1C1917]">Thông tin chi tiết chặng bay</h2>
+                  <h2 className="form-title">Thông tin chi tiết chặng bay</h2>
                   <button
                     type="button"
                     onClick={() => toggleSection('flight')}
@@ -2686,7 +2686,7 @@ export default function App() {
             <div className="bg-white rounded-[6px] border border-[#E4DFD4] p-4 space-y-3">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <h2 className="text-sm font-bold text-[#1C1917]">
+                <h2 className="form-title">
                 Chiết tính giá vé & áp mã giảm giá
               </h2>
                 <button
@@ -2874,7 +2874,7 @@ export default function App() {
         >
           {/* THANH CÔNG CỤ XUẤT ẢNH & PDF */}
           <div className="bg-white rounded-[6px] border border-[#E4DFD4] p-3 flex flex-col items-start gap-2 2xl:flex-row 2xl:items-center 2xl:justify-between">
-            <span className="text-sm font-semibold text-slate-900 whitespace-nowrap">
+            <span className="form-title whitespace-nowrap">
               Xuất phiếu gửi khách:
             </span>
             <div className="flex flex-wrap items-center gap-2 w-full 2xl:w-auto">
@@ -2949,7 +2949,7 @@ export default function App() {
             >
               <div
                 ref={scaleWrapperRef}
-                className="w-[460px] lg:w-[740px] shrink-0"
+                className="w-[460px] lg:w-[820px] shrink-0"
                 style={{
                   transform: `scale(${previewScale})`,
                   transformOrigin: 'top center',
