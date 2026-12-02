@@ -79,14 +79,56 @@ import {
   sanitizePercentInput,
 } from './utils/formatters';
 
-const MODE_TABS: { id: AppMode; label: string }[] = [
-  { id: 'quote', label: '1. Báo giá chặng bay' },
-  { id: 'confirm', label: '2. Xác nhận đặt vé' },
-  { id: 'pnr', label: '3. Tạo mã đặt chỗ' },
-  { id: 'eticket', label: '4. Xuất vé điện tử' },
-  { id: 'boarding', label: '5. Thẻ lên máy bay' },
-  { id: 'invoice', label: '6. Hóa đơn thanh toán' },
+type TabGroupId = 'quote' | 'booking' | 'ticket' | 'invoice';
+
+interface ModeTabGroup {
+  id: TabGroupId;
+  label: string;
+  defaultMode: AppMode;
+  modes: { id: AppMode; label: string }[];
+}
+
+const MODE_TABS: ModeTabGroup[] = [
+  {
+    id: 'quote',
+    label: '1. Báo giá',
+    defaultMode: 'quote',
+    modes: [{ id: 'quote', label: 'Phiếu báo giá chặng bay' }],
+  },
+  {
+    id: 'booking',
+    label: '2. Đặt chỗ & Xác nhận',
+    defaultMode: 'confirm',
+    modes: [
+      { id: 'confirm', label: 'Xác nhận đặt vé' },
+      { id: 'pnr', label: 'Mã đặt chỗ (PNR)' },
+    ],
+  },
+  {
+    id: 'ticket',
+    label: '3. Vé & Lên máy bay',
+    defaultMode: 'eticket',
+    modes: [
+      { id: 'eticket', label: 'Vé điện tử (E-Ticket)' },
+      { id: 'boarding', label: 'Thẻ lên máy bay' },
+    ],
+  },
+  {
+    id: 'invoice',
+    label: '4. Hóa đơn thanh toán',
+    defaultMode: 'invoice',
+    modes: [{ id: 'invoice', label: 'Hóa đơn thanh toán' }],
+  },
 ];
+
+const MODE_TO_TAB_GROUP: Record<AppMode, TabGroupId> = {
+  quote: 'quote',
+  confirm: 'booking',
+  pnr: 'booking',
+  eticket: 'ticket',
+  boarding: 'ticket',
+  invoice: 'invoice',
+};
 
 function loadInitialAgency(): AgencyConfig {
   try {
@@ -128,6 +170,12 @@ function loadInitialSavedBookings(): SavedBooking[] {
 
 export default function App() {
   const [mode, setMode] = useState<AppMode>('quote');
+  const lastModeByGroupRef = useRef<Record<TabGroupId, AppMode>>({
+    quote: 'quote',
+    booking: 'confirm',
+    ticket: 'eticket',
+    invoice: 'invoice',
+  });
   const [routeType, setRouteType] = useState<RouteType>('domestic');
   const {
     flight,
@@ -470,6 +518,7 @@ export default function App() {
   const handleSwitchMode = useCallback(
     (nextMode: AppMode, overrideAirlineCode?: AirlineCode) => {
       setMode(nextMode);
+      lastModeByGroupRef.current[MODE_TO_TAB_GROUP[nextMode]] = nextMode;
       if (nextMode === 'quote' || nextMode === 'invoice') {
         setPricing((prev) => ({ ...prev, showPrice: true }));
       } else {
@@ -1350,9 +1399,10 @@ export default function App() {
   };
 
   const isQuote = mode === 'quote';
-  const isPnr = mode === 'pnr';
   const isBoarding = mode === 'boarding';
   const isEticket = mode === 'eticket' || isBoarding;
+  const activeTabGroupId = MODE_TO_TAB_GROUP[mode];
+  const activeTabGroup = MODE_TABS.find((tab) => tab.id === activeTabGroupId) ?? MODE_TABS[0];
   // Ticket type follows the route: any known non-Vietnamese airport makes it international
   useEffect(() => {
     const orig = flight.originCode.trim().toUpperCase();
@@ -1410,12 +1460,16 @@ export default function App() {
         <div className="border-t border-white/30">
           <div className="max-w-7xl mx-auto px-3 sm:px-6 flex overflow-x-auto scroll-smooth no-scrollbar gap-1 pr-4 sm:pr-6">
             {MODE_TABS.map((tab) => {
-              const active = mode === tab.id;
+              const active = activeTabGroupId === tab.id;
               return (
                 <button
                   key={tab.id}
                   type="button"
-                  onClick={() => handleSwitchMode(tab.id)}
+                  onClick={() => {
+                    if (active) return;
+                    handleSwitchMode(lastModeByGroupRef.current[tab.id] ?? tab.defaultMode);
+                  }}
+                  aria-current={active ? 'page' : undefined}
                   className={`flex-1 min-w-max py-3 px-3 sm:px-4 text-sm font-semibold border-b-[3px] flex items-center justify-center gap-1 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                     active
                       ? 'text-white border-white bg-white/10'
@@ -1635,8 +1689,8 @@ export default function App() {
             </div>
           )}
 
-          {/* KHỐI 3: CÔNG CỤ TẠO & QUẢN LÝ MÃ ĐẶT CHỖ (CHỈ HIỆN Ở TAB 3) */}
-          {isPnr && sectionVisibility.pnr && (
+          {/* KHỐI 3: CÔNG CỤ TẠO & QUẢN LÝ MÃ ĐẶT CHỖ (HIỆN Ở TAB ĐẶT CHỖ & XÁC NHẬN) */}
+          {activeTabGroupId === 'booking' && sectionVisibility.pnr && (
             <div className="acc-card bg-white rounded-[6px] border border-[#E4DFD4] p-4 space-y-3" data-collapsed={collapsedCards.pnr ? 'true' : 'false'}>
               <div className="acc-head flex flex-wrap items-center justify-between gap-2" onClick={(e) => handleAccHeadClick(e, 'pnr')}>
                 <div className="flex items-center gap-2">
@@ -2139,7 +2193,7 @@ export default function App() {
                       </div>
                     </div>
 
-                    {(isPnr || mode === 'eticket') && (
+                    {(activeTabGroupId === 'booking' || mode === 'eticket') && (
                       <div className="grid grid-cols-2 gap-3 pt-1">
                         <div>
                           <label className="block text-xs font-medium text-slate-900 mb-0.5">
@@ -2979,6 +3033,29 @@ export default function App() {
             mobileView === 'form' ? 'hidden lg:block' : 'block'
           }`}
         >
+          {/* CHỌN LOẠI PHIẾU TRONG TAB ĐANG MỞ (KHI TAB GỒM NHIỀU MẪU PHIẾU) */}
+          {activeTabGroup.modes.length > 1 && (
+            <div className="bg-white rounded-[6px] border border-[#E4DFD4] px-3 py-2 flex flex-wrap items-center gap-x-3 gap-y-1.5">
+              <span className="form-title whitespace-nowrap">Loại phiếu:</span>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {activeTabGroup.modes.map((sub) => {
+                  const selected = mode === sub.id;
+                  return (
+                    <button
+                      key={sub.id}
+                      type="button"
+                      aria-pressed={selected}
+                      onClick={() => handleSwitchMode(sub.id)}
+                      className={`btn btn-sm ${selected ? 'btn-primary' : 'btn-secondary'}`}
+                    >
+                      {sub.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           {/* THANH CÔNG CỤ XUẤT ẢNH & PDF */}
           <div className="bg-white rounded-[6px] border border-[#E4DFD4] px-3 py-2 flex flex-wrap items-center gap-x-3 gap-y-1.5">
             <span className="form-title whitespace-nowrap">

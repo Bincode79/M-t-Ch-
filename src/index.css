@@ -298,47 +298,50 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="r
 }
 
 /* === UNIFORM INPUT SIZING === */
-.uniform-input {
-  /* Font size đồng đều cho tất cả input/textarea/select */
+
+/* Use inline styles or Tailwind utilities directly on inputs for html2canvas compatibility */
+input.uniform-input,
+textarea.uniform-input,
+select.uniform-input {
   font-size: 14px;
-  
-  /* Height và padding đồng đều */
   height: 40px;
   padding: 8px 12px;
-  
-  /* Bo tròn đồng đều */
   border-radius: 6px;
-  
-  /* Border đồng đều */
   border: 1px solid var(--brand-border);
-  
-  /* Màu text đồng đều */
   color: var(--ink);
-  
-  /* Placeholder color */
-  &::placeholder {
-    color: var(--ink-3);
-  }
-  
-  /* Focus state */
-  &:focus {
-    outline: none;
-    border-color: var(--brand-primary);
-    box-shadow: 0 0 0 3px var(--brand-soft);
-  }
-  
-  /* Kích thước tối thiểu trên mobile */
-  @media (max-width: 639px) {
+}
+
+/* Placeholder color - use inline style for better html2canvas compatibility */
+input.uniform-input::placeholder,
+textarea.uniform-input::placeholder {
+  color: var(--ink-3);
+}
+
+/* Focus state */
+input.uniform-input:focus,
+textarea.uniform-input:focus {
+  outline: none;
+  border-color: var(--brand-primary);
+  box-shadow: 0 0 0 3px var(--brand-soft);
+}
+
+/* Responsive: mobile minimum height */
+@media (max-width: 639px) {
+  input.uniform-input,
+  textarea.uniform-input {
     min-height: 44px;
     padding: 10px 14px;
   }
 }
 
-/* Apply uniform sizing to inputs inside AgencyModal - overrides specific classes */
+/* Apply uniform sizing to inputs inside AgencyModal */
 .agency-modal-input {
-  @apply uniform-input;
-  /* Keep existing typography classes but ensure font-size is 14px */
   font-size: 14px !important;
+  height: 40px !important;
+  padding: 8px 12px !important;
+  border-radius: 6px !important;
+  border: 1px solid var(--brand-border) !important;
+  color: var(--ink) !important;
 }
 
 /* Thin scrollbars for in-form lists (flight detail body, fare-class chips) */

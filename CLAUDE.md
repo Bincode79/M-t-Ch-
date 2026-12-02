@@ -45,7 +45,7 @@ Trước khi báo hoàn thành một thay đổi: chạy `lint`, `build` và c�
 Cập nhật đủ các chỗ sau, nếu thiếu `tsc` sẽ báo lỗi hoặc phiếu sai:
 
 1. `AppMode` trong `src/types/airline.ts`.
-2. `MODE_TABS` và `handleSwitchMode` trong `src/App.tsx`.
+2. `MODE_TABS`, `MODE_TO_TAB_GROUP` và `handleSwitchMode` trong `src/App.tsx` (6 loại phiếu gom vào 4 tab chính).
 3. Ba bảng nhãn `Record<AppMode, string>`: `DOC_TYPE_LABELS` (`TicketPreviewCard.tsx`), `DOC_MODE_TITLES` (`pdfExport.ts`), `EMAIL_MODE_LABELS` (`emailFormatter.ts`).
 4. Điều kiện ẩn/hiện các khối trong `TicketPreviewCard.tsx`.
 
