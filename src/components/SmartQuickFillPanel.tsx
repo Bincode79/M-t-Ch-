@@ -175,10 +175,10 @@ export const SmartQuickFillPanel: React.FC<SmartQuickFillPanelProps> = ({
               <Sparkles className="w-4 h-4 text-white" />
             </div>
             <div>
-              <h2 className="text-sm font-semibold text-slate-900 leading-tight">
+              <h2 className="text-sm font-bold text-[#1C1917] leading-tight">
                 Nhập liệu nhanh thông minh (Smart Quick-Fill)
               </h2>
-              <p className="text-[11px] text-slate-600">
+              <p className="text-[11px] text-[#1C1917]">
                 Dán tin nhắn Zalo, mã GDS hoặc dán trực tiếp ảnh booking / CCCD / Hộ chiếu (Ctrl+V)
               </p>
             </div>
@@ -191,7 +191,7 @@ export const SmartQuickFillPanel: React.FC<SmartQuickFillPanelProps> = ({
                 onRawPasteChange(ZALO_CHAT_SAMPLE);
                 onAnalyze(ZALO_CHAT_SAMPLE, null);
               }}
-              className="px-2 py-1 text-[11px] font-medium rounded-[6px] border border-[#E4DFD4] bg-white text-[#1C1917] flex items-center gap-1 whitespace-nowrap cursor-pointer"
+              className="px-2 py-1 text-[11px] font-normal rounded-[6px] border border-[#E4DFD4] bg-white text-[#1C1917] flex items-center gap-1 whitespace-nowrap cursor-pointer"
             >
               <MessageSquareText className="w-3 h-3" />
               <span>Mẫu Zalo</span>
@@ -202,7 +202,7 @@ export const SmartQuickFillPanel: React.FC<SmartQuickFillPanelProps> = ({
                 type="button"
                 onClick={() => onLoadSampleGds(code)}
                 title={SAMPLE_GDS_TEXT[code]}
-                className="px-2 py-1 text-[11px] font-medium rounded-[6px] border border-[#E4DFD4] bg-white text-[#1C1917] whitespace-nowrap cursor-pointer"
+                className="px-2 py-1 text-[11px] font-normal rounded-[6px] border border-[#E4DFD4] bg-white text-[#1C1917] whitespace-nowrap cursor-pointer"
               >
                 {code}
               </button>
@@ -218,7 +218,7 @@ export const SmartQuickFillPanel: React.FC<SmartQuickFillPanelProps> = ({
               value={rawPaste}
               onChange={(e) => onRawPasteChange(e.target.value)}
               placeholder='Dán tin nhắn khách (VD: "Đặt 2 vé VN930 ngày 25/12 LPQ-HAN 19:25-20:30, khách DO THI HOE 12/05/1988 CCCD 001188012345 SĐT 0912345678, giá 4tr250 giảm 250k"), mã GDS Sabre/Amadeus hoặc nhấn Ctrl+V dán ảnh...'
-              className="w-full h-full min-h-[88px] rounded-[6px] border border-[#E4DFD4] p-2.5 text-sm text-slate-900 bg-white resize-y"
+              className="w-full h-full min-h-[88px] rounded-[6px] border border-[#E4DFD4] p-2.5 text-sm text-[#1C1917] bg-white resize-y"
             />
           </div>
 
@@ -252,7 +252,7 @@ export const SmartQuickFillPanel: React.FC<SmartQuickFillPanelProps> = ({
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
-                <span className="absolute bottom-1 left-1.5 right-1.5 truncate text-[10px] font-medium bg-white border border-[#E4DFD4] text-[#1C1917] rounded-[6px] px-1.5 py-0.5">
+                <span className="absolute bottom-1 left-1.5 right-1.5 truncate text-[10px] font-normal bg-white border border-[#E4DFD4] text-[#1C1917] rounded-[6px] px-1.5 py-0.5">
                   {pastedImage.name}
                 </span>
               </div>
@@ -266,7 +266,7 @@ export const SmartQuickFillPanel: React.FC<SmartQuickFillPanelProps> = ({
                   <ImagePlus className="w-4 h-4 brand-text" />
                   <Upload className="w-3.5 h-3.5" />
                 </div>
-                <span className="text-[11.5px] font-medium text-[#1C1917] leading-tight">
+                <span className="text-[11.5px] font-normal text-[#1C1917] leading-tight">
                   Dán ảnh (Ctrl+V) / Tải ảnh
                 </span>
                 <span className="text-[10.5px] text-[#1C1917] leading-tight">
@@ -281,16 +281,16 @@ export const SmartQuickFillPanel: React.FC<SmartQuickFillPanelProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-2.5">
           <div className="min-w-0 flex-1 text-xs">
             {parseError ? (
-              <span className="text-red-700 font-semibold">{parseError}</span>
+              <span className="text-[#1C1917] font-normal">{parseError}</span>
             ) : (
-              <span className="text-slate-700">{parseStatus}</span>
+              <span className="text-[#1C1917]">{parseStatus}</span>
             )}
           </div>
           <button
             type="button"
             disabled={isAnalyzing}
             onClick={() => onAnalyze()}
-            className="px-4 py-2 rounded-[6px] surface-brand text-xs font-semibold shrink-0 disabled:opacity-60 flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+              className="px-4 py-2 rounded-[6px] surface-brand text-xs font-bold shrink-0 disabled:opacity-60 flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
           >
             {isAnalyzing ? (
               <>
@@ -311,9 +311,9 @@ export const SmartQuickFillPanel: React.FC<SmartQuickFillPanelProps> = ({
           <div className="p-2.5 rounded-[6px] border border-[#E4DFD4] bg-white flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-start sm:items-center gap-2 min-w-0">
               <CheckCircle2 className="w-4 h-4 brand-text shrink-0 mt-0.5 sm:mt-0" />
-              <div className="min-w-0 text-xs text-slate-900">
-                <span className="font-medium">{lastSummary.noticeText}</span>
-                <span className="ml-1.5 text-[11px] text-slate-600 font-tabular">
+              <div className="min-w-0 text-xs text-[#1C1917]">
+                <span className="font-normal">{lastSummary.noticeText}</span>
+                <span className="ml-1.5 text-[11px] text-[#1C1917] font-tabular">
                   ({lastSummary.filledFieldsCount} trường ·{' '}
                   {lastSummary.source === 'gemini' ? 'AI Gemini' : 'Bóc tách nhanh'})
                 </span>
@@ -322,7 +322,7 @@ export const SmartQuickFillPanel: React.FC<SmartQuickFillPanelProps> = ({
             <button
               type="button"
               onClick={onGoToPreview}
-              className="px-3 py-1.5 rounded-[6px] surface-brand text-xs font-semibold flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+              className="px-3 py-1.5 rounded-[6px] surface-brand text-xs font-bold flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
             >
               <span>Xem & Xuất phiếu ngay</span>
               <ArrowRight className="w-3.5 h-3.5" />
@@ -333,24 +333,24 @@ export const SmartQuickFillPanel: React.FC<SmartQuickFillPanelProps> = ({
 
       {/* THANH TÓM TẮT NHANH 2 GIÂY + NÚT HIỆN/ẨN FORM CHỈNH SỬA CHI TIẾT */}
       <div className="surface-white rounded-[6px] border border-[#E4DFD4] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
-        <div className="min-w-0 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-800">
-          <span className="font-semibold text-slate-900">{compactSummary.airlineName}</span>
-          <span className="text-slate-400">·</span>
+        <div className="min-w-0 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[#1C1917]">
+          <span className="font-bold text-[#1C1917]">{compactSummary.airlineName}</span>
+          <span className="text-[#1C1917]">·</span>
           <span>
-            PNR <span className="font-mono-num font-semibold text-slate-900">{compactSummary.pnr}</span>
+            PNR <span className="font-mono-num font-bold text-[#1C1917]">{compactSummary.pnr}</span>
           </span>
-          <span className="text-slate-400">·</span>
-          <span className="font-mono-num font-semibold">{compactSummary.routeLabel}</span>
-          <span className="text-slate-400">·</span>
+          <span className="text-[#1C1917]">·</span>
+          <span className="font-mono-num font-normal">{compactSummary.routeLabel}</span>
+          <span className="text-[#1C1917]">·</span>
           <span className="font-tabular">{compactSummary.passengerCount} hành khách</span>
-          <span className="text-slate-400">·</span>
-          <span className="font-tabular font-semibold brand-text">{compactSummary.totalFormatted}</span>
+          <span className="text-[#1C1917]">·</span>
+          <span className="font-tabular font-bold text-[#1C1917]">{compactSummary.totalFormatted}</span>
         </div>
 
         <button
           type="button"
           onClick={onToggleDetailedForm}
-          className="px-3 py-1.5 rounded-[6px] border border-[#E4DFD4] bg-white text-xs font-medium text-[#1C1917] flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+          className="px-3 py-1.5 rounded-[6px] border border-[#E4DFD4] bg-white text-xs font-normal text-[#1C1917] flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
         >
           {isDetailedFormOpen ? (
             <>

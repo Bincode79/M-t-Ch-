@@ -146,16 +146,16 @@ export const BaggageAllowanceStrip: React.FC<BaggageAllowanceStripProps> = ({
           )}
         </div>
         <div className="min-w-0 leading-tight">
-          <div className="flex items-center gap-1.5 text-[11px] text-slate-600">
-            <span className="font-semibold">Ký gửi</span>
+          <div className="flex items-center gap-1.5 text-[11px] text-[#1C1917]">
+            <span className="font-normal">Ký gửi</span>
             <span aria-hidden="true">·</span>
-            <span className={checked.included ? 'font-semibold text-slate-900' : 'font-semibold text-red-700'}>
+            <span className="font-normal text-[#1C1917]">
               {checked.included
                 ? `${checked.pieces} kiện${checked.weightKg ? ` (${checked.weightKg}kg)` : ''}`
                 : 'Chưa bao gồm'}
             </span>
           </div>
-          <div className="text-xs font-tabular font-medium text-slate-900 truncate mt-0.5">
+          <div className="text-xs font-tabular font-normal text-[#1C1917] truncate mt-0.5">
             {checked.raw}
           </div>
         </div>
@@ -173,16 +173,16 @@ export const BaggageAllowanceStrip: React.FC<BaggageAllowanceStripProps> = ({
           )}
         </div>
         <div className="min-w-0 leading-tight">
-          <div className="flex items-center gap-1.5 text-[11px] text-slate-600">
-            <span className="font-semibold">Xách tay</span>
+          <div className="flex items-center gap-1.5 text-[11px] text-[#1C1917]">
+            <span className="font-normal">Xách tay</span>
             <span aria-hidden="true">·</span>
-            <span className="font-semibold text-slate-900 truncate">
+            <span className="font-normal text-[#1C1917] truncate">
               {carry.included
                 ? `${carry.pieces} kiện${carry.weightKg ? ` (${carry.weightKg}kg)` : ''}`
                 : 'Chưa bao gồm'}
             </span>
           </div>
-          <div className="text-xs font-tabular font-medium text-slate-900 truncate mt-0.5">
+          <div className="text-xs font-tabular font-normal text-[#1C1917] truncate mt-0.5">
             {carry.raw}
           </div>
         </div>
@@ -190,8 +190,8 @@ export const BaggageAllowanceStrip: React.FC<BaggageAllowanceStripProps> = ({
 
       <div className="sm:col-span-2 text-[11px] text-[#1C1917] flex items-center justify-between gap-2">
         <span>
-          Tiêu chuẩn hành lý hạng <span className="font-semibold text-slate-900">{fareLabel}</span> ·{' '}
-          <span className="font-semibold" style={{ color: airline.primary }}>
+          Tiêu chuẩn hành lý hạng <span className="font-normal text-[#1C1917]">{fareLabel}</span> ·{' '}
+          <span className="font-normal text-[#1C1917]">
             {airline.name}
           </span>
         </span>

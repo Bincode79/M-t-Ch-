@@ -74,11 +74,11 @@ export const AddOnServicesPanel: React.FC<AddOnServicesPanelProps> = ({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
           <PackagePlus className="w-4 h-4 brand-text shrink-0" />
-          <span className="text-xs font-semibold text-slate-900">
+          <span className="text-xs font-bold text-[#1C1917]">
             Bảng chọn dịch vụ gia tăng (cộng vào tổng vé)
           </span>
           {selectedItems.length > 0 && (
-            <span className="px-2 py-0.5 rounded-[6px] border border-[#E4DFD4] bg-white text-[#1C1917] text-[11px] font-medium font-tabular whitespace-nowrap">
+            <span className="px-2 py-0.5 rounded-[6px] border border-[#E4DFD4] bg-white text-[#1C1917] text-[11px] font-normal font-tabular whitespace-nowrap">
               {selectedItems.length} dịch vụ · +{formatCurrency(totalAddOnsAmount)} đ
             </span>
           )}
@@ -90,7 +90,7 @@ export const AddOnServicesPanel: React.FC<AddOnServicesPanelProps> = ({
               type="button"
               onClick={onSyncQtyWithPassengers}
               title={`Đặt số lượng các dịch vụ đã chọn bằng ${passengerCount} hành khách`}
-              className="px-2 py-1 rounded-[6px] border border-[#E4DFD4] bg-white text-[11px] font-medium text-[#1C1917] whitespace-nowrap cursor-pointer"
+              className="px-2 py-1 rounded-[6px] border border-[#E4DFD4] bg-white text-[11px] font-normal text-[#1C1917] whitespace-nowrap cursor-pointer"
             >
               ×{passengerCount} theo HK
             </button>
@@ -99,7 +99,7 @@ export const AddOnServicesPanel: React.FC<AddOnServicesPanelProps> = ({
             <button
               type="button"
               onClick={onClearSelectedAddOns}
-              className="px-2 py-1 rounded-[6px] border border-[#E4DFD4] bg-white text-[11px] font-medium text-[#1C1917] whitespace-nowrap cursor-pointer"
+              className="px-2 py-1 rounded-[6px] border border-[#E4DFD4] bg-white text-[11px] font-normal text-[#1C1917] whitespace-nowrap cursor-pointer"
             >
               Bỏ chọn
             </button>
@@ -107,7 +107,7 @@ export const AddOnServicesPanel: React.FC<AddOnServicesPanelProps> = ({
           <button
             type="button"
             onClick={() => setShowCustomForm((prev) => !prev)}
-            className="px-2.5 py-1 rounded-[6px] border border-[#E4DFD4] bg-white text-[11px] font-medium text-[#1C1917] flex items-center gap-1 whitespace-nowrap cursor-pointer"
+            className="px-2.5 py-1 rounded-[6px] border border-[#E4DFD4] bg-white text-[11px] font-normal text-[#1C1917] flex items-center gap-1 whitespace-nowrap cursor-pointer"
           >
             <Plus className="w-3 h-3" />
             <span>Thêm dịch vụ</span>
@@ -142,8 +142,8 @@ export const AddOnServicesPanel: React.FC<AddOnServicesPanelProps> = ({
                   <IconComponent className="w-3.5 h-3.5" />
                 </span>
                 <div className="min-w-0">
-                  <div className="text-xs font-semibold text-slate-900 truncate">{item.name}</div>
-                  <div className="text-[11px] text-slate-600 font-tabular">
+                  <div className="text-xs font-normal text-[#1C1917] truncate">{item.name}</div>
+                  <div className="text-[11px] text-[#1C1917] font-tabular">
                     {item.selected
                       ? `Thành tiền: +${formatCurrency(lineTotal)} đ`
                       : `Đơn giá gợi ý: ${formatCurrency(unitNum)} đ`}
@@ -161,9 +161,9 @@ export const AddOnServicesPanel: React.FC<AddOnServicesPanelProps> = ({
                     onChange={(e) =>
                       onUpdateAddOnPrice(item.id, formatCurrency(parseCurrency(e.target.value)))
                     }
-                    className="w-24 rounded-[6px] border border-[#E4DFD4] bg-white px-2 py-1 text-right text-xs font-tabular font-medium text-[#1C1917]"
+                    className="w-24 rounded-[6px] border border-[#E4DFD4] bg-white px-2 py-1 text-right text-xs font-tabular font-normal text-[#1C1917]"
                   />
-                  <span className="text-[11px] font-medium text-[#1C1917]">đ</span>
+                  <span className="text-[11px] font-normal text-[#1C1917]">đ</span>
                 </div>
 
                 {/* Bộ tăng giảm số lượng */}
@@ -177,7 +177,7 @@ export const AddOnServicesPanel: React.FC<AddOnServicesPanelProps> = ({
                   >
                     <Minus className="w-3 h-3" />
                   </button>
-                  <span className="px-2 text-xs font-tabular font-medium text-[#1C1917] min-w-[24px] text-center">
+                  <span className="px-2 text-xs font-tabular font-normal text-[#1C1917] min-w-[24px] text-center">
                     {item.quantity}
                   </span>
                   <button
@@ -212,10 +212,10 @@ export const AddOnServicesPanel: React.FC<AddOnServicesPanelProps> = ({
           onSubmit={handleSubmitCustom}
           className="p-3 rounded-[6px] bg-white border border-[#E4DFD4] space-y-2"
         >
-          <div className="text-xs font-semibold text-slate-900">Thêm dịch vụ gia tăng tùy chỉnh</div>
+          <div className="text-xs font-normal text-[#1C1917]">Thêm dịch vụ gia tăng tùy chỉnh</div>
           <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
             <div className="sm:col-span-6">
-              <label className="block text-[11px] font-medium text-[#1C1917] mb-0.5">
+              <label className="block text-[11px] font-normal text-[#1C1917] mb-0.5">
                 Tên dịch vụ
               </label>
               <input
@@ -228,7 +228,7 @@ export const AddOnServicesPanel: React.FC<AddOnServicesPanelProps> = ({
               />
             </div>
             <div className="sm:col-span-3">
-              <label className="block text-[11px] font-medium text-[#1C1917] mb-0.5">
+              <label className="block text-[11px] font-normal text-[#1C1917] mb-0.5">
                 Đơn giá (VNĐ)
               </label>
               <input
@@ -246,11 +246,11 @@ export const AddOnServicesPanel: React.FC<AddOnServicesPanelProps> = ({
                 aria-label="Số lượng dịch vụ tùy chỉnh"
                 value={customQty}
                 onChange={(e) => setCustomQty(Math.max(1, parseInt(e.target.value, 10) || 1))}
-                className="w-14 rounded-[6px] border border-[#E4DFD4] bg-white px-2 py-1.5 text-xs font-tabular font-medium text-center text-[#1C1917]"
+                className="w-14 rounded-[6px] border border-[#E4DFD4] bg-white px-2 py-1.5 text-xs font-tabular font-normal text-center text-[#1C1917]"
               />
               <button
                 type="submit"
-                className="flex-1 px-2.5 py-1.5 rounded-[6px] surface-brand text-xs font-semibold whitespace-nowrap cursor-pointer"
+                className="flex-1 px-2.5 py-1.5 rounded-[6px] surface-brand text-xs font-bold whitespace-nowrap cursor-pointer"
               >
                 Thêm
               </button>

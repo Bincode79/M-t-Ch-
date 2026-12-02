@@ -7,7 +7,7 @@
   --brand-accent: #E2B007;
   --brand-soft: #E7F3F7;
   --brand-border: #C5DDE6;
-  --text-muted: #6F6A62;
+  --text-muted: #1C1917;
 
   /* Brand RGB for rgba() usage in shadows/gradients */
   --brand-primary-rgb: 0, 95, 134;
@@ -85,7 +85,7 @@ h1, h2, h3, .font-heading {
 }
 
 .text-muted {
-  color: #6F6A62;
+  color: #1C1917;
 }
 
 .font-tabular {
@@ -112,6 +112,7 @@ input, select, textarea {
 }
 .brand-bg-soft {
   background-color: var(--brand-soft);
+  color: #1C1917;
 }
 .brand-accent-bg {
   background-color: var(--brand-accent);
@@ -123,7 +124,7 @@ input, select, textarea {
   border-color: var(--brand-border);
 }
 .brand-text {
-  color: var(--brand-primary);
+  color: #1C1917;
 }
 
 input:focus, select:focus, textarea:focus {
@@ -156,6 +157,32 @@ input:focus, select:focus, textarea:focus {
 .surface-brand-dark {
   background-color: var(--brand-secondary);
   color: #FFFFFF;
+}
+
+/* Contrast and hierarchy: all paper-like surfaces use one crisp black ink.
+   Solid brand surfaces reserve white text for actions and navigation. */
+.text-slate-400, .text-slate-500, .text-slate-600, .text-slate-700,
+.text-slate-800, .text-slate-900, .text-gray-500, .text-gray-600,
+.text-red-600, .text-red-700, .text-blue-700, .text-emerald-600 {
+  color: #1C1917;
+}
+
+.surface-brand *, .surface-brand-dark *, .brand-bg *, .brand-bg-dark *,
+.bg-slate-900.text-white, .bg-slate-900.text-white * {
+  color: #FFFFFF;
+}
+
+/* Routine controls and supporting copy stay regular so the named highlights carry hierarchy. */
+label, input, select, textarea, button,
+.font-medium, .font-semibold {
+  font-weight: 400;
+}
+
+h1, h2, h3, h4, .font-heading,
+.surface-brand.font-bold, .surface-brand .font-bold,
+.surface-brand-dark.font-bold, .surface-brand-dark .font-bold,
+.bg-slate-900.text-white.font-bold, .bg-slate-900.text-white .font-bold {
+  font-weight: 700;
 }
 
 /*

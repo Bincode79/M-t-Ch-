@@ -56,7 +56,7 @@ export const AgencyModal: React.FC<AgencyModalProps> = ({
         className="surface-white rounded-[6px] max-w-md w-full p-5 space-y-4 border border-[#E4DFD4] max-h-[90vh] overflow-y-auto"
       >
         <div className="flex items-center justify-between border-b border-[#E4DFD4] pb-3">
-          <h3 className="text-base font-semibold text-slate-900">Thông tin phòng vé / đại lý</h3>
+          <h3 className="text-base font-bold text-[#1C1917]">Thông tin phòng vé / đại lý</h3>
           <button
             type="button"
             onClick={onClose}
@@ -69,7 +69,7 @@ export const AgencyModal: React.FC<AgencyModalProps> = ({
 
         <div className="space-y-3">
           <div>
-            <label className="block text-xs font-medium text-[#1C1917] mb-1">
+            <label className="block text-xs font-normal text-[#1C1917] mb-1">
               Tên phòng vé / đại lý
             </label>
             <input
@@ -81,7 +81,7 @@ export const AgencyModal: React.FC<AgencyModalProps> = ({
             />
           </div>
           <div>
-            <label className="block text-xs font-medium text-[#1C1917] mb-1">
+            <label className="block text-xs font-normal text-[#1C1917] mb-1">
               Số điện thoại hỗ trợ (Hotline / Zalo)
             </label>
             <input
@@ -94,11 +94,11 @@ export const AgencyModal: React.FC<AgencyModalProps> = ({
           </div>
 
           <div className="pt-2 border-t border-[#E4DFD4] space-y-2.5">
-            <div className="text-xs font-semibold text-slate-900">
+            <div className="text-xs font-normal text-[#1C1917]">
               Tài khoản ngân hàng nhận thanh toán (dùng cho mẫu Email)
             </div>
             <div>
-              <label className="block text-xs font-medium text-[#1C1917] mb-1">
+              <label className="block text-xs font-normal text-[#1C1917] mb-1">
                 Tên ngân hàng & Chi nhánh
               </label>
               <input
@@ -111,19 +111,19 @@ export const AgencyModal: React.FC<AgencyModalProps> = ({
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <div>
-                <label className="block text-xs font-medium text-[#1C1917] mb-1">
+                <label className="block text-xs font-normal text-[#1C1917] mb-1">
                   Số tài khoản
                 </label>
                 <input
                   type="text"
                   value={bankAccountNumber}
                   onChange={(e) => setBankAccountNumber(e.target.value)}
-                  className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 bg-white font-tabular font-medium text-[#1C1917]"
+                  className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 bg-white font-tabular font-normal text-[#1C1917]"
                   placeholder="0071 0012 34567"
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-[#1C1917] mb-1">
+                <label className="block text-xs font-normal text-[#1C1917] mb-1">
                   Chủ tài khoản
                 </label>
                 <input
@@ -142,13 +142,13 @@ export const AgencyModal: React.FC<AgencyModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2 rounded-[6px] border border-[#E4DFD4] bg-white text-xs font-medium text-[#1C1917] cursor-pointer"
+            className="px-4 py-2 rounded-[6px] border border-[#E4DFD4] bg-white text-xs font-normal text-[#1C1917] cursor-pointer"
           >
             Đóng
           </button>
           <button
             type="submit"
-            className="px-4 py-2 rounded-[6px] surface-brand text-xs font-semibold cursor-pointer"
+            className="px-4 py-2 rounded-[6px] surface-brand text-xs font-bold cursor-pointer"
           >
             Lưu cấu hình
           </button>
