@@ -1,5 +1,7 @@
 import {
   parseSmartTextOffline,
+  stripNameFillers,
+  findRouteFromPlaceNames,
   toUnsignedUpperName,
 } from './smartParser';
 
@@ -121,6 +123,24 @@ check(
   parseSmartTextOffline('khách NGUYEN VAN A ns 12/05/1988 HAN-SGN 08:30-10:40', 'VNA').flightUpdates.date,
   undefined,
 );
+
+check(
+  'filler words before the name are dropped',
+  parseSmartTextOffline('Quý danh họ tên hành lý anh NGUYEN VAN TOAI SGN-HAN', 'VJ').passengers[0]?.name,
+  'NGUYEN VAN TOAI',
+);
+check('stripNameFillers keeps real names', stripNameFillers('NGUYEN THI ANH'), 'NGUYEN THI ANH');
+check('stripNameFillers drops leading MR', stripNameFillers('MR TRAN VAN BA'), 'TRAN VAN BA');
+
+const webBooking = parseSmartTextOffline(
+  'Mã đặt chỗ\tJN536J\nQuý Danh\tHọ Tên\tHành lý\nAnh\t\nNGUYEN VAN TOAI\n20Kg\nT.ba 26/01/2027\tVietjet Air\nVJ622\nTP Hồ Chí Minh (Tân Sơn Nhất)\nViet Nam\nGiờ đi: 18:30\nNhà ga: T1\tĐà Nẵng (Đà Nẵng)\nViet Nam\nGiờ đến: 19:50',
+  'VJ',
+);
+check('route from Vietnamese place names', [webBooking.flightUpdates.originCode, webBooking.flightUpdates.destCode], ['SGN', 'DAD']);
+check('place-name route is domestic', webBooking.routeType, 'domestic');
+check('checked baggage from "Hành lý 20Kg"', webBooking.flightUpdates.baggageChecked, '20KG');
+check('name from web booking table', webBooking.passengers[0]?.name, 'NGUYEN VAN TOAI');
+check('place names Hà Nội to Đà Nẵng', findRouteFromPlaceNames('bay từ Hà Nội đi Đà Nẵng'), ['HAN', 'DAD']);
 
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed > 0 ? 1 : 0);

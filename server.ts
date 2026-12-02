@@ -271,7 +271,19 @@ async function startServer() {
         data: parsed,
       });
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Lỗi kết nối Gemini API';
+      // Keep upstream details in the server log only; the client gets a Vietnamese message
+      const rawMessage = err instanceof Error ? err.message : String(err);
+      console.error('Gemini upstream error:', rawMessage);
+      const upstreamStatus =
+        Number((err as { status?: number })?.status) ||
+        Number(/"code":\s*(\d{3})/.exec(rawMessage)?.[1]) ||
+        0;
+      let message = 'Không thể kết nối dịch vụ AI lúc này. Vui lòng thử lại hoặc nhập thủ công.';
+      if (upstreamStatus === 429 || upstreamStatus === 503) {
+        message = 'Dịch vụ AI đang quá tải. Vui lòng thử lại sau ít phút hoặc nhập thủ công.';
+      } else if (upstreamStatus === 401 || upstreamStatus === 403) {
+        message = 'Khóa Gemini API không hợp lệ hoặc chưa được cấp quyền. Vui lòng kiểm tra cấu hình.';
+      }
       res.status(502).json({
         error: message,
         code: 'GEMINI_UPSTREAM_ERROR',

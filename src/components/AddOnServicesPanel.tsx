@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { AddOnServiceCategory, AddOnServiceItem } from '../types/airline';
 import { formatCurrency, parseCurrency } from '../utils/formatters';
+import { AccChevron, accHeadClick } from './Accordion';
 
 interface AddOnServicesPanelProps {
   addOns: AddOnServiceItem[];
@@ -47,6 +48,7 @@ export const AddOnServicesPanel: React.FC<AddOnServicesPanelProps> = ({
   onSyncQtyWithPassengers,
 }) => {
   const [showCustomForm, setShowCustomForm] = useState(false);
+  const [collapsed, setCollapsed] = useState(true);
   const [customName, setCustomName] = useState('');
   const [customPrice, setCustomPrice] = useState('150.000');
   const [customQty, setCustomQty] = useState(1);
@@ -70,8 +72,11 @@ export const AddOnServicesPanel: React.FC<AddOnServicesPanelProps> = ({
   };
 
   return (
-    <div className="pt-3 border-t border-[#E4DFD4] space-y-2.5">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+    <div className="acc-inline pt-3 border-t border-[#E4DFD4] space-y-2.5" data-collapsed={collapsed ? 'true' : 'false'}>
+      <div
+        className="acc-head flex flex-wrap items-center justify-between gap-2"
+        onClick={(e) => accHeadClick(e, () => setCollapsed((prev) => !prev))}
+      >
         <div className="flex items-center gap-2 min-w-0">
           <PackagePlus className="w-4 h-4 brand-text shrink-0" />
           <span className="text-xs font-bold text-[#1C1917]">
@@ -112,6 +117,7 @@ export const AddOnServicesPanel: React.FC<AddOnServicesPanelProps> = ({
             <Plus className="w-3 h-3" />
             <span>Thêm dịch vụ</span>
           </button>
+          <AccChevron open={!collapsed} />
         </div>
       </div>
 

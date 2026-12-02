@@ -68,7 +68,7 @@ export const AIRLINES: Record<AirlineCode, AirlineConfig> = {
     primaryRgb: '227, 28, 35',
     secondaryRgb: '177, 18, 24',
     accentRgb: '255, 209, 0',
-    theme: { titleFont: 'sans', band: 'outline', radius: 10, topStripe: 10, accentStripe: 4, accentRule: false },
+    theme: { titleFont: 'sans', band: 'solid', radius: 10, topStripe: 10, accentStripe: 4, accentRule: true },
   },
   QH: {
     code: 'QH',

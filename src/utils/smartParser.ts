@@ -20,6 +20,18 @@ export function toUnsignedUpperName(input: string): string {
     .toUpperCase();
 }
 
+// Drops filler words that chat messages put before a name ("quý danh", "họ tên", "hành lý", "anh", "chị"...)
+const NAME_FILLER = new Set([
+  'QUY', 'DANH', 'HO', 'TEN', 'HANH', 'LY', 'KHACH', 'HANG', 'ANH', 'CHI', 'ONG', 'BA', 'EM', 'CO', 'BAC',
+  'MR', 'MRS', 'MS', 'MISS', 'MSTR', 'NAME', 'PASSENGER', 'CUA', 'LA',
+]);
+
+export function stripNameFillers(name: string): string {
+  const words = name.split(' ').filter(Boolean);
+  while (words.length > 2 && NAME_FILLER.has(words[0])) words.shift();
+  return words.join(' ');
+}
+
 function computeFlightDuration(depTime?: string, arrTime?: string): string | undefined {
   if (!depTime || !arrTime) return undefined;
   const depMatch = depTime.match(/^([01]?\d|2[0-3]):([0-5]\d)$/);
@@ -110,6 +122,56 @@ function inferGenderFromNameOrText(nameUpper: string, rawHint?: string): 'Nam' |
   return 'Nam';
 }
 
+// City / airport names (unaccented, upper case) that map to an IATA code, so "TP Hồ Chí Minh (Tân Sơn Nhất)" resolves to SGN
+const EXTRA_PLACE_ALIASES: Record<string, string[]> = {
+  SGN: ['HO CHI MINH', 'SAI GON', 'TAN SON NHAT', 'TP HCM', 'HCM'],
+  HAN: ['HA NOI', 'NOI BAI'],
+  DAD: ['DA NANG'],
+  CXR: ['NHA TRANG', 'CAM RANH'],
+  PQC: ['PHU QUOC'],
+  HPH: ['HAI PHONG', 'CAT BI'],
+  VII: ['VINH'],
+  HUI: ['HUE', 'PHU BAI'],
+  DLI: ['DA LAT', 'LIEN KHUONG'],
+  VCA: ['CAN THO'],
+  UIH: ['QUY NHON', 'PHU CAT'],
+  THD: ['THANH HOA', 'THO XUAN'],
+  VDH: ['DONG HOI'],
+  PXU: ['PLEIKU'],
+  BMV: ['BUON MA THUOT'],
+  VCS: ['CON DAO'],
+  DIN: ['DIEN BIEN'],
+};
+
+function normalizePlaceText(input: string): string {
+  return toUnsignedUpperName(input).replace(/[^A-Z0-9]+/g, ' ');
+}
+
+/** Finds origin and destination from place names in order of appearance (used when no "XXX-YYY" code pair is present). */
+export function findRouteFromPlaceNames(raw: string): [string, string] | null {
+  const text = ` ${normalizePlaceText(raw)} `;
+  const found: Array<{ index: number; code: string }> = [];
+  for (const [code, [city]] of Object.entries(AIRPORT_DICTIONARY)) {
+    const names = new Set([normalizePlaceText(city.replace(/^TP\.?\s*/i, '')), ...(EXTRA_PLACE_ALIASES[code] || [])]);
+    names.forEach((name) => {
+      if (!name.trim()) return;
+      let from = 0;
+      for (;;) {
+        const index = text.indexOf(` ${name} `, from);
+        if (index < 0) break;
+        found.push({ index, code });
+        from = index + 1;
+      }
+    });
+  }
+  found.sort((a, b) => a.index - b.index);
+  const codes: string[] = [];
+  for (const item of found) {
+    if (codes[codes.length - 1] !== item.code) codes.push(item.code);
+  }
+  return codes.length >= 2 ? [codes[0], codes[1]] : null;
+}
+
 export function parseSmartTextOffline(
   raw: string,
   fallbackAirline: AirlineCode,
@@ -151,9 +213,10 @@ export function parseSmartTextOffline(
   // 4. Route
   let routeType: RouteType | undefined;
   const routeMatch = upper.match(/\b([A-Z]{3})\s*(?:-|→|TO|–|>)\s*([A-Z]{3})\b/);
-  if (routeMatch) {
-    const orig = routeMatch[1];
-    const dest = routeMatch[2];
+  const namedRoute = routeMatch ? null : findRouteFromPlaceNames(raw);
+  const routeCodes: [string, string] | null = routeMatch ? [routeMatch[1], routeMatch[2]] : namedRoute;
+  if (routeCodes) {
+    const [orig, dest] = routeCodes;
     flightUpdates.originCode = orig;
     flightUpdates.destCode = dest;
     filledFieldsCount += 2;
@@ -173,6 +236,15 @@ export function parseSmartTextOffline(
       !DOMESTIC_AIRPORT_CODES.has(orig) || !DOMESTIC_AIRPORT_CODES.has(dest)
         ? 'international'
         : 'domestic';
+  }
+
+  // Checked baggage: "Hành lý ... 20Kg" (largest kg figure, so a 7kg carry-on never replaces it)
+  if (/h[àa]nh\s*l[ýy]/i.test(raw)) {
+    const kgValues = Array.from(raw.matchAll(/\b(\d{1,2})\s?kg\b/gi)).map((m) => Number(m[1]));
+    if (kgValues.length > 0) {
+      flightUpdates.baggageChecked = `${Math.max(...kgValues)}KG`;
+      filledFieldsCount += 1;
+    }
   }
 
   // 5. Times & Duration
@@ -348,16 +420,21 @@ export function parseSmartTextOffline(
   let extractedName = '';
   let nameList: string[] = [];
   if (nameAfterKeyword) {
+    // A trailing 3-letter token followed by "-XXX" is the origin airport of the route, not part of the name
+    const afterName = raw.slice((nameAfterKeyword.index ?? 0) + nameAfterKeyword[0].length);
+    const nameCapture = /^\s*[-–→>]+\s*[A-Za-z]{3}\b/.test(afterName)
+      ? nameAfterKeyword[1].replace(/\s+[A-Za-z]{3}$/, '')
+      : nameAfterKeyword[1];
     // Stop before numbers or Vietnamese field keywords like CCCD, SĐT, ngày sinh, giá
-    const rawSegment = nameAfterKeyword[1].split(
+    const rawSegment = nameCapture.split(
       /(?:^|\s)(?:cccd|cmnd|sdt|sđt|điện thoại|dien thoai|zalo|hc|passport|hộ chiếu|ho chieu|ns|ngày sinh|ngay sinh|sinh|dob|giá|gia|giảm|giam|đi|di|bay|từ|tu|về|ve|vé|ngày|ngay|đến|den|\d)(?=$|[\s:/.-])/i,
     )[0];
     // "A và B", "A, B", "A & B" → several passengers
     nameList = rawSegment
       .split(/\s+(?:và|va|and)\s+|\s*[,;&+]\s*/i)
-      .map((part) => toUnsignedUpperName(part))
+      .map((part) => stripNameFillers(toUnsignedUpperName(part)))
       .filter((part) => part.split(' ').length >= 2 && part.split(' ').length <= 5);
-    extractedName = nameList[0] || toUnsignedUpperName(rawSegment);
+    extractedName = nameList[0] || stripNameFillers(toUnsignedUpperName(rawSegment));
   } else if (uppercaseNameMatch) {
     const candidate = uppercaseNameMatch[1];
     if (!/\b(PNR|VND|VNĐ|HAN|SGN|DAD|LPQ|ECO|FLEX|LITE|DELUXE)\b/.test(candidate)) {
@@ -602,7 +679,7 @@ function normalizeGeminiPayload(
 
   const passengers: SmartParsedPassenger[] = (raw.passengers || [])
     .map((p) => {
-      const cleanName = p.name?.trim() ? toUnsignedUpperName(p.name) : undefined;
+      const cleanName = p.name?.trim() ? stripNameFillers(toUnsignedUpperName(p.name)) : undefined;
       const item: SmartParsedPassenger = {
         name: cleanName,
         gender: cleanName || p.gender ? inferGenderFromNameOrText(cleanName || '', p.gender) : undefined,

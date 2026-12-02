@@ -296,3 +296,69 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="r
   content: ''; flex-shrink: 0; width: 4px; height: 16px;
   border-radius: 2px; background: var(--brand-primary);
 }
+
+/* === UNIFORM INPUT SIZING === */
+.uniform-input {
+  /* Font size đồng đều cho tất cả input/textarea/select */
+  font-size: 14px;
+  
+  /* Height và padding đồng đều */
+  height: 40px;
+  padding: 8px 12px;
+  
+  /* Bo tròn đồng đều */
+  border-radius: 6px;
+  
+  /* Border đồng đều */
+  border: 1px solid var(--brand-border);
+  
+  /* Màu text đồng đều */
+  color: var(--ink);
+  
+  /* Placeholder color */
+  &::placeholder {
+    color: var(--ink-3);
+  }
+  
+  /* Focus state */
+  &:focus {
+    outline: none;
+    border-color: var(--brand-primary);
+    box-shadow: 0 0 0 3px var(--brand-soft);
+  }
+  
+  /* Kích thước tối thiểu trên mobile */
+  @media (max-width: 639px) {
+    min-height: 44px;
+    padding: 10px 14px;
+  }
+}
+
+/* Apply uniform sizing to inputs inside AgencyModal - overrides specific classes */
+.agency-modal-input {
+  @apply uniform-input;
+  /* Keep existing typography classes but ensure font-size is 14px */
+  font-size: 14px !important;
+}
+
+/* Thin scrollbars for in-form lists (flight detail body, fare-class chips) */
+.scroll-thin { scrollbar-width: thin; scrollbar-color: #C9C3B5 transparent; }
+.scroll-thin::-webkit-scrollbar { width: 6px; height: 6px; }
+.scroll-thin::-webkit-scrollbar-thumb { background: #C9C3B5; border-radius: 6px; }
+
+/* Accordion cards in the input column: the title bar stays, the body folds away. */
+.acc-head { cursor: pointer; }
+.acc-card[data-collapsed="true"] > :not(.acc-head) { display: none; }
+.acc-card[data-collapsed="true"] > .acc-head { margin-bottom: 0; }
+
+/* Accordion title bar: title on one line, chevron pinned to the far right edge (cards). */
+.acc-card { position: relative; }
+.acc-card > .acc-head { padding-right: 36px; }
+.acc-card .acc-head .form-title { white-space: nowrap; }
+.acc-card .acc-head [data-acc-chevron] { position: absolute; top: 16px; right: 16px; }
+.acc-card > .acc-head > span:not([data-acc-chevron]) { display: none; }
+
+/* Inline accordions (quick-fill, add-ons, saved bookings): chevron sits at the end of the title bar. */
+.acc-inline > .acc-head { cursor: pointer; }
+.acc-inline[data-collapsed="true"] > :not(.acc-head) { display: none; }
+.acc-inline[data-collapsed="true"] > .acc-head { margin-bottom: 0; }

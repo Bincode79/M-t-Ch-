@@ -1,18 +1,17 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { BANK_SUGGESTIONS, buildVietQrPayload } from './utils/vietqr';
 import {
   BookmarkPlus,
   BookUser,
   Building2,
-  Check,
   Copy,
   Download,
   Eye,
   EyeOff,
   FileText,
   Link2,
-  Mail,
+  Loader2,
   Plus,
-  Printer,
   QrCode,
   ChevronUp,
   ChevronDown,
@@ -32,16 +31,16 @@ import { AirlineLogoMini, AirlineTailFin } from './components/AirlineLogos';
 import { BaggageAllowanceStrip } from './components/BaggageAllowanceStrip';
 import { PastedImageAsset, SmartQuickFillPanel } from './components/SmartQuickFillPanel';
 import { TicketPreviewCard } from './components/TicketPreviewCard';
+import { AccChevron, accHeadClick } from './components/Accordion';
 import { useFlightHistory } from './hooks/useFlightHistory';
 import { useAirlineSelection } from './hooks/useAirlineSelection';
-import { buildCustomerEmailContent } from './utils/emailFormatter';
 import { runSmartQuickFillParse } from './utils/smartParser';
 import { computeFinalPrice, resolvePayment } from './utils/payment';
-import { detectSampleData } from './utils/documents';
 import {
   AIRLINE_ORDER,
   AIRLINES,
   AIRPORT_DICTIONARY,
+  DOMESTIC_AIRPORT_CODES,
   buildAirlineVerifyUrl,
   INITIAL_FLIGHT_INFO,
   INITIAL_PASSENGERS,
@@ -105,6 +104,7 @@ function loadInitialAgency(): AgencyConfig {
       email: localStorage.getItem('agentdesk_agency_email') || '',
       website: localStorage.getItem('agentdesk_agency_website') || '',
       quoteValidityHours: Number(localStorage.getItem('agentdesk_agency_quote_hours')) || 24,
+      logo: localStorage.getItem('agentdesk_agency_logo') || '',
     };
   } catch {
     return {
@@ -219,11 +219,9 @@ export default function App() {
   const [boardingGate, setBoardingGate] = useState<string>('');
   const [boardingTime, setBoardingTime] = useState<string>('');
   const [isExporting, setIsExporting] = useState<boolean>(false);
-  const [emailCopied, setEmailCopied] = useState<boolean>(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   const toastTimerRef = useRef<number | null>(null);
-  const emailCopiedTimerRef = useRef<number | null>(null);
   const previewWrapperRef = useRef<HTMLDivElement | null>(null);
   const scaleWrapperRef = useRef<HTMLDivElement | null>(null);
   const captureRef = useRef<HTMLDivElement | null>(null);
@@ -262,7 +260,25 @@ export default function App() {
     setSectionVisibility((prev) => ({ ...prev, [key]: !prev[key] }));
   };
 
+  // Accordion cards: clicking a card's title bar folds/unfolds its body to save space.
+  const [collapsedCards, setCollapsedCards] = useState<Record<string, boolean>>({
+    savedBookings: true,
+    airline: true,
+    pnr: false,
+    booking: true,
+    boarding: true,
+    passengers: false,
+    flight: true,
+    pricing: false,
+    payment: true,
+  });
+  const toggleCard = (key: string) => setCollapsedCards((prev) => ({ ...prev, [key]: !prev[key] }));
+  // Controls inside the title bar (undo/redo, route switch, checkboxes) must not fold the card.
+  const handleAccHeadClick = (e: React.MouseEvent<HTMLElement>, key: string) =>
+    accHeadClick(e, () => toggleCard(key));
+
   const toggleAllSections = (next: boolean) => {
+    setCollapsedCards((prev) => Object.fromEntries(Object.keys(prev).map((k) => [k, !next])));
     setSectionVisibility({
       quickFill: next,
       airline: next,
@@ -372,9 +388,6 @@ export default function App() {
     return () => {
       if (toastTimerRef.current) {
         window.clearTimeout(toastTimerRef.current);
-      }
-      if (emailCopiedTimerRef.current) {
-        window.clearTimeout(emailCopiedTimerRef.current);
       }
     };
   }, []);
@@ -1181,6 +1194,8 @@ export default function App() {
       localStorage.setItem('agentdesk_agency_email', next.email || '');
       localStorage.setItem('agentdesk_agency_website', next.website || '');
       localStorage.setItem('agentdesk_agency_quote_hours', String(next.quoteValidityHours || 24));
+      if (next.logo) localStorage.setItem('agentdesk_agency_logo', next.logo);
+      else localStorage.removeItem('agentdesk_agency_logo');
     } catch {
       // Ignore storage errors
     }
@@ -1284,59 +1299,6 @@ export default function App() {
     }
   };
 
-  const handlePrintTicket = async () => {
-    if (isExporting) return;
-    if (!validateBookingData()) return;
-    setIsExporting(true);
-    showToast('Đang mở cửa sổ in phiếu vé...');
-    try {
-      const canvas = await captureTicketCanvas();
-      const printWindow = window.open('', '_blank', 'width=800,height=1000');
-      if (!printWindow) {
-        throw new Error('Trình duyệt chặn cửa sổ pop-up. Vui lòng cho phép pop-up để in.');
-      }
-      const dataUrl = canvas.toDataURL('image/png');
-      printWindow.document.write(`
-        <!DOCTYPE html>
-        <html lang="vi">
-        <head>
-          <meta charset="UTF-8" />
-          <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-          <title>AgentDesk - Phieu Ve ${flight.pnr.trim().toUpperCase() || 'VE'}</title>
-          <style>
-            @page { size: A4; margin: 10mm; }
-            body { margin: 0; font-family: 'Be Vietnam Pro', sans-serif; background: #FFFFFF; }
-            .ticket { width: 100%; max-width: 210mm; margin: 0 auto; }
-            img { width: 100%; height: auto; display: block; }
-            @media print {
-              body { background: #FFFFFF; }
-              .no-print { display: none !important; }
-            }
-          </style>
-        </head>
-        <body>
-          <div class="ticket">
-            <img src="${dataUrl}" alt="Phiếu vé máy bay" />
-          </div>
-          <script>
-            window.onload = function() {
-              window.focus();
-              window.print();
-              setTimeout(() => window.close(), 500);
-            };
-          </script>
-        </body>
-        </html>
-      `);
-      printWindow.document.close();
-      showToast('Đã gửi phiếu vé đến máy in');
-    } catch {
-      showToast('Không thể in phiếu vé, vui lòng thử lại');
-    } finally {
-      setIsExporting(false);
-    }
-  };
-
   const handleCopyImage = async () => {
     if (isExporting) return;
     if (!validateBookingData()) return;
@@ -1351,60 +1313,6 @@ export default function App() {
       showToast('Trình duyệt chưa hỗ trợ copy ảnh trực tiếp, vui lòng dùng nút Tải PNG');
     } finally {
       setIsExporting(false);
-    }
-  };
-
-  const handleCopyEmailContent = async () => {
-    const emailText = buildCustomerEmailContent({
-      mode,
-      airline,
-      routeType,
-      flight,
-      passengers,
-      pricing,
-      agency,
-      passengerPrivacy,
-      boardingPass: { seatNumber, boardingGate, boardingTime },
-    });
-
-    let copied = false;
-    try {
-      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-        await navigator.clipboard.writeText(emailText);
-        copied = true;
-      }
-    } catch {
-      copied = false;
-    }
-
-    if (!copied) {
-      try {
-        const textarea = document.createElement('textarea');
-        textarea.value = emailText;
-        textarea.style.position = 'fixed';
-        textarea.style.opacity = '0';
-        textarea.style.pointerEvents = 'none';
-        document.body.appendChild(textarea);
-        textarea.focus();
-        textarea.select();
-        copied = document.execCommand('copy');
-        document.body.removeChild(textarea);
-      } catch {
-        copied = false;
-      }
-    }
-
-    if (copied) {
-      setEmailCopied(true);
-      if (emailCopiedTimerRef.current) {
-        window.clearTimeout(emailCopiedTimerRef.current);
-      }
-      emailCopiedTimerRef.current = window.setTimeout(() => {
-        setEmailCopied(false);
-      }, 2200);
-      showToast('Đã sao chép nội dung email gồm chuyến bay, hành khách, giá vé & STK đại lý');
-    } else {
-      showToast('Không thể sao chép tự động, vui lòng kiểm tra quyền clipboard của trình duyệt');
     }
   };
 
@@ -1445,6 +1353,16 @@ export default function App() {
   const isPnr = mode === 'pnr';
   const isBoarding = mode === 'boarding';
   const isEticket = mode === 'eticket' || isBoarding;
+  // Ticket type follows the route: any known non-Vietnamese airport makes it international
+  useEffect(() => {
+    const orig = flight.originCode.trim().toUpperCase();
+    const dest = flight.destCode.trim().toUpperCase();
+    if (!AIRPORT_DICTIONARY[orig] || !AIRPORT_DICTIONARY[dest]) return;
+    setRouteType(
+      DOMESTIC_AIRPORT_CODES.has(orig) && DOMESTIC_AIRPORT_CODES.has(dest) ? 'domestic' : 'international',
+    );
+  }, [flight.originCode, flight.destCode]);
+
   const isIntl = routeType === 'international';
 
   return (
@@ -1518,7 +1436,7 @@ export default function App() {
         <button
           type="button"
           onClick={() => setMobileView('form')}
-          className={`flex-1 py-2 px-3 rounded-[6px] border text-xs font-bold text-center transition-colors cursor-pointer ${
+          className={`flex-1 min-h-[44px] py-2 px-3 rounded-[6px] border text-xs font-bold text-center transition-colors cursor-pointer ${
             mobileView === 'form' ? 'surface-brand border-transparent' : 'bg-white border-[#E4DFD4] text-slate-900'
           }`}
         >
@@ -1527,7 +1445,7 @@ export default function App() {
         <button
           type="button"
           onClick={() => setMobileView('preview')}
-          className={`flex-1 py-2 px-3 rounded-[6px] border text-xs font-bold text-center transition-colors cursor-pointer ${
+          className={`flex-1 min-h-[44px] py-2 px-3 rounded-[6px] border text-xs font-bold text-center transition-colors cursor-pointer ${
             mobileView === 'preview' ? 'surface-brand border-transparent' : 'bg-white border-[#E4DFD4] text-slate-900'
           }`}
         >
@@ -1536,10 +1454,10 @@ export default function App() {
       </div>
 
       {/* KHÔNG GIAN LÀM VIỆC CHÍNH */}
-      <main className="flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-4 sm:py-6 grid grid-cols-1 lg:grid-cols-[minmax(360px,0.7fr)_minmax(0,1.3fr)] xl:grid-cols-[minmax(420px,0.7fr)_minmax(0,1.3fr)] lg:items-start gap-5 lg:gap-6">
+      <main className="flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-4 sm:py-6 grid grid-cols-1 lg:grid-cols-[minmax(360px,0.7fr)_minmax(0,1.3fr)] xl:grid-cols-[minmax(440px,0.8fr)_minmax(0,1.2fr)] lg:items-start gap-5 lg:gap-6">
         {/* CỘT TRÁI: BIỂU MẪU NGHIỆP VỤ */}
         <section
-          className={`min-w-0 space-y-4 ${
+          className={`min-w-0 space-y-4 lg:sticky lg:top-[118px] lg:max-h-[calc(100vh-130px)] lg:overflow-y-auto lg:overflow-x-hidden lg:pr-2 scroll-thin ${
             mobileView === 'preview' ? 'hidden lg:block' : 'block'
           }`}
         >
@@ -1636,25 +1554,11 @@ export default function App() {
           {isDetailedFormOpen && (
             <div className="space-y-4">
               {/* CHỌN HÃNG HÀNG KHÔNG (KÈM LOGO MINI & MÀU THỰC TẾ) */}
-              <div className="bg-white rounded-[6px] border border-[#E4DFD4] p-4">
-                <div className="flex items-center justify-between gap-2 mb-3">
+              <div className="acc-card bg-white rounded-[6px] border border-[#E4DFD4] p-4" data-collapsed={collapsedCards.airline ? 'true' : 'false'}>
+                <div className="acc-head flex items-center justify-between gap-2 mb-3" onClick={(e) => handleAccHeadClick(e, 'airline')}>
                   <div className="flex items-center gap-2">
                     <h2 className="form-title">Hãng hàng không khai thác</h2>
-                    <button
-                      type="button"
-                      onClick={() => toggleSection('airline')}
-                      className={`p-1 rounded-md border transition-colors whitespace-nowrap cursor-pointer ${
-                        sectionVisibility.airline
-                          ? 'border-brand-border brand-bg-soft brand-text'
-                          : 'border-slate-300 bg-white text-slate-900 hover:bg-slate-100'
-                      }`}
-                    >
-                      {sectionVisibility.airline ? (
-                        <ChevronUp className="w-3 h-3" />
-                      ) : (
-                        <ChevronDown className="w-3 h-3" />
-                      )}
-                    </button>
+                    <AccChevron open={!collapsedCards.airline} />
                   </div>
                   <span className="text-xs font-mono-num font-bold text-[#1C1917]">
                     {airline.iata} · {airline.ticketPrefix}
@@ -1675,7 +1579,7 @@ export default function App() {
                           backgroundColor: isSelected ? cfg.soft : '#FFFFFF',
                           boxShadow: isSelected ? `0 0 0 1px ${cfg.primary}` : 'none',
                         }}
-                        className={`relative min-h-[96px] overflow-hidden p-2.5 rounded-[6px] text-left transition-colors duration-150 cursor-pointer ${
+                        className={`relative overflow-hidden p-2 rounded-[6px] text-left transition-colors duration-150 cursor-pointer ${
                           isSelected ? 'border-2' : 'border hover:border-[#CFC8B8]'
                         }`}
                       >
@@ -1685,21 +1589,16 @@ export default function App() {
                             style={{ backgroundColor: cfg.primary }}
                           />
                         )}
-                        <AirlineTailFin
-                          code={cfg.code}
-                          size="sm"
-                          className="absolute right-1 bottom-1 opacity-100"
-                        />
-                        <div className="relative z-10 flex items-center gap-2 mb-2">
+                                                <div className="relative z-10 flex items-center gap-2 mb-1">
                           <div
-                            className="w-11 h-11 rounded-[6px] flex items-center justify-center shrink-0"
+                            className="w-8 h-8 rounded-[6px] flex items-center justify-center shrink-0"
                             style={{
                               backgroundColor: '#FFFFFF',
                               border: `2px solid ${cfg.primary}`,
                               boxShadow: '0 2px 8px rgba(0, 0, 0, 0.06)',
                             }}
                           >
-                            <AirlineLogoMini airline={cfg.code} size={44} />
+                            <AirlineLogoMini airline={cfg.code} size={28} />
                           </div>
                           <span
                             className={`text-scale-sm font-mono-num ${isSelected ? 'font-bold' : 'font-normal'} whitespace-nowrap`}
@@ -1708,23 +1607,17 @@ export default function App() {
                             {cfg.iata} · {cfg.ticketPrefix}
                           </span>
                         </div>
-                        <div className={`relative z-10 max-w-[calc(100%-48px)] ${isSelected ? 'font-bold' : 'font-normal'} text-scale-base text-[#1C1917] leading-tight`}>
+                        <div className={`relative z-10 ${isSelected ? 'font-bold' : 'font-normal'} text-scale-base text-[#1C1917] leading-tight`}>
                           {cfg.name}
                         </div>
                       </button>
                     );
                   })}
                   <div
-                    className="relative min-h-[96px] overflow-hidden rounded-[6px] border border-[#E4DFD4] bg-[#F7F4EC] p-2.5"
+                    className="relative col-span-2 overflow-hidden rounded-[6px] border border-[#E4DFD4] bg-[#F7F4EC] px-2.5 py-2"
                     style={{ borderLeftColor: airline.primary, borderLeftWidth: '3px' }}
                   >
-                    <AirlineTailFin
-                      code={airline.code}
-                      size="sm"
-                      className="absolute right-2 bottom-1 opacity-90"
-                      style={{ width: '46px', height: '34px' }}
-                    />
-                    <div className="relative z-10 pr-10">
+                                        <div className="relative z-10">
                       <div className="text-xs font-normal uppercase tracking-[0.08em] text-[#1C1917]">
                         Thông tin hãng đang chọn
                       </div>
@@ -1744,30 +1637,16 @@ export default function App() {
 
           {/* KHỐI 3: CÔNG CỤ TẠO & QUẢN LÝ MÃ ĐẶT CHỖ (CHỈ HIỆN Ở TAB 3) */}
           {isPnr && sectionVisibility.pnr && (
-            <div className="bg-white rounded-[6px] border border-[#E4DFD4] p-4 space-y-3">
-              <div className="flex items-center justify-between gap-2">
+            <div className="acc-card bg-white rounded-[6px] border border-[#E4DFD4] p-4 space-y-3" data-collapsed={collapsedCards.pnr ? 'true' : 'false'}>
+              <div className="acc-head flex flex-wrap items-center justify-between gap-2" onClick={(e) => handleAccHeadClick(e, 'pnr')}>
                 <div className="flex items-center gap-2">
                   <h2 className="form-title">Tạo & lưu sổ mã đặt chỗ (PNR)</h2>
-                  <button
-                    type="button"
-                    onClick={() => toggleSection('pnr')}
-                    className={`p-1 rounded-md border transition-colors whitespace-nowrap cursor-pointer ${
-                      sectionVisibility.pnr
-                        ? 'border-brand-border brand-bg-soft brand-text'
-                        : 'border-slate-300 bg-white text-slate-900 hover:bg-slate-100'
-                    }`}
-                  >
-                    {sectionVisibility.pnr ? (
-                      <ChevronUp className="w-3 h-3" />
-                    ) : (
-                      <ChevronDown className="w-3 h-3" />
-                    )}
-                  </button>
+                  <AccChevron open={!collapsedCards.pnr} />
                 </div>
                 <button
                   type="button"
                   onClick={handleGeneratePNR}
-                  className="px-3 py-1.5 rounded-lg surface-brand text-xs font-bold hover:opacity-95 transition-opacity whitespace-nowrap cursor-pointer"
+                  className="btn btn-primary btn-sm"
                 >
                   + Tạo mã PNR mới
                 </button>
@@ -1806,32 +1685,36 @@ export default function App() {
                   <button
                     type="button"
                     onClick={handleSaveBookingRecord}
-                    className="w-full py-2 px-3 rounded-lg bg-slate-900 text-white text-xs font-bold hover:bg-slate-800 transition-colors whitespace-nowrap cursor-pointer"
+                    className="btn btn-primary w-full"
                   >
                     Lưu vào sổ booking
                   </button>
                 </div>
               </div>
-              <div>
-                <h3 className="text-xs font-bold text-slate-900 mb-1.5">
-                  Danh sách mã đặt chỗ đã lưu
+              <div className="acc-inline" data-collapsed={collapsedCards.savedBookings ? 'true' : 'false'}>
+                <h3
+                  className="acc-head flex items-center justify-between gap-2 text-xs font-bold text-slate-900 mb-1.5"
+                  onClick={(e) => handleAccHeadClick(e, 'savedBookings')}
+                >
+                  <span>Danh sách mã đặt chỗ đã lưu ({savedBookings.length})</span>
+                  <AccChevron open={!collapsedCards.savedBookings} />
                 </h3>
                 <div className="flex items-center gap-2 mb-1.5">
                   <button
                     type="button"
                     disabled={savedBookings.length === 0}
                     onClick={handleExportBookings}
-                    className="px-2 py-1 rounded bg-white border border-slate-300 hover:bg-slate-100 text-xs font-bold transition-colors whitespace-nowrap cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                    className="btn btn-secondary btn-sm"
                   >
-                    <Download className="w-3 h-3" />
+                    <Download className="w-3.5 h-3.5" />
                     <span>Xuất JSON</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => importFileRef.current?.click()}
-                    className="px-2 py-1 rounded bg-white border border-slate-300 hover:bg-slate-100 text-xs font-bold transition-colors whitespace-nowrap cursor-pointer"
+                    className="btn btn-secondary btn-sm"
                   >
-                    <Upload className="w-3 h-3" />
+                    <Upload className="w-3.5 h-3.5" />
                     <span>Nhập JSON</span>
                   </button>
                   <input
@@ -1902,27 +1785,13 @@ export default function App() {
 
           {/* THÔNG TIN MÃ ĐẶT CHỖ & TRẠNG THÁI (HIỆN Ở TAB 2, 3, 4) */}
           {!isQuote && sectionVisibility.booking && (
-            <div className="bg-white rounded-[6px] border border-[#E4DFD4] p-4">
-              <div className="flex items-center justify-between gap-2 mb-3">
+            <div className="acc-card bg-white rounded-[6px] border border-[#E4DFD4] p-4" data-collapsed={collapsedCards.booking ? 'true' : 'false'}>
+              <div className="acc-head flex items-center justify-between gap-2 mb-3" onClick={(e) => handleAccHeadClick(e, 'booking')}>
                 <div className="flex items-center gap-2">
                   <h2 className="form-title">
-                    Thông tin đặt chỗ & trạng thái vé
+                    Đặt chỗ & trạng thái vé
                   </h2>
-                  <button
-                    type="button"
-                    onClick={() => toggleSection('booking')}
-                    className={`p-1 rounded-md border transition-colors whitespace-nowrap cursor-pointer ${
-                      sectionVisibility.booking
-                        ? 'border-brand-border brand-bg-soft brand-text'
-                        : 'border-slate-300 bg-white text-slate-900 hover:bg-slate-100'
-                    }`}
-                  >
-                    {sectionVisibility.booking ? (
-                      <ChevronUp className="w-3 h-3" />
-                    ) : (
-                      <ChevronDown className="w-3 h-3" />
-                    )}
-                  </button>
+                  <AccChevron open={!collapsedCards.booking} />
                 </div>
                 <span className="text-xs font-semibold text-slate-500">PNR / Trạng thái</span>
               </div>
@@ -1980,27 +1849,13 @@ export default function App() {
 
           {/* THÔNG TIN THẺ LÊN MÁY BAY (BOARDING PASS) - HIỆN Ở TAB 4 & 5 */}
           {isEticket && sectionVisibility.boarding && (
-            <div className="bg-white rounded-[6px] border border-[#E4DFD4] p-4 space-y-3">
-              <div className="flex items-center justify-between gap-2">
+            <div className="acc-card bg-white rounded-[6px] border border-[#E4DFD4] p-4 space-y-3" data-collapsed={collapsedCards.boarding ? 'true' : 'false'}>
+              <div className="acc-head flex items-center justify-between gap-2" onClick={(e) => handleAccHeadClick(e, 'boarding')}>
                 <div className="flex items-center gap-2">
                   <h2 className="form-title">
-                    Thông tin thẻ lên máy bay (Boarding Pass)
+                    Thẻ lên máy bay (Boarding Pass)
                   </h2>
-                  <button
-                    type="button"
-                    onClick={() => toggleSection('boarding')}
-                    className={`p-1 rounded-md border transition-colors whitespace-nowrap cursor-pointer ${
-                      sectionVisibility.boarding
-                        ? 'border-brand-border brand-bg-soft brand-text'
-                        : 'border-slate-300 bg-white text-slate-900 hover:bg-slate-100'
-                    }`}
-                  >
-                    {sectionVisibility.boarding ? (
-                      <ChevronUp className="w-3 h-3" />
-                    ) : (
-                      <ChevronDown className="w-3 h-3" />
-                    )}
-                  </button>
+                  <AccChevron open={!collapsedCards.boarding} />
                 </div>
                 <span className="text-xs font-semibold text-slate-500">
                   {isBoarding ? 'Thẻ lên máy bay' : 'Tùy chọn thêm'}
@@ -2057,25 +1912,11 @@ export default function App() {
 
           {/* THÔNG TIN HÀNH KHÁCH (NỘI ĐỊA / QUỐC TẾ) - HIỆN Ở TAB 2, 3, 4 */}
           {!isQuote && sectionVisibility.passengers && (
-            <div className="bg-white rounded-[6px] border border-[#E4DFD4] p-4 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="acc-card bg-white rounded-[6px] border border-[#E4DFD4] p-4 space-y-3" data-collapsed={collapsedCards.passengers ? 'true' : 'false'}>
+              <div className="acc-head flex flex-wrap items-center justify-between gap-2" onClick={(e) => handleAccHeadClick(e, 'passengers')}>
                 <div className="flex items-center gap-2">
                   <h2 className="form-title">Thông tin hành khách đặt vé</h2>
-                  <button
-                    type="button"
-                    onClick={() => toggleSection('passengers')}
-                    className={`p-1 rounded-md border transition-colors whitespace-nowrap cursor-pointer ${
-                      sectionVisibility.passengers
-                        ? 'border-brand-border brand-bg-soft brand-text'
-                        : 'border-slate-300 bg-white text-slate-900 hover:bg-slate-100'
-                    }`}
-                  >
-                    {sectionVisibility.passengers ? (
-                      <ChevronUp className="w-3 h-3" />
-                    ) : (
-                      <ChevronDown className="w-3 h-3" />
-                    )}
-                  </button>
+                  <AccChevron open={!collapsedCards.passengers} />
                 </div>
                 <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-lg">
                   <button
@@ -2412,26 +2253,12 @@ export default function App() {
 
           {/* CHI TIẾT CHẶNG BAY */}
           {sectionVisibility.flight && (
-            <div className="bg-white rounded-[6px] border border-[#E4DFD4] p-4 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="acc-card bg-white rounded-[6px] border border-[#E4DFD4] p-4 space-y-3" data-collapsed={collapsedCards.flight ? 'true' : 'false'}>
+            <div className="acc-head flex flex-wrap items-center justify-between gap-2" onClick={(e) => handleAccHeadClick(e, 'flight')}>
               <div className="flex items-center gap-2 min-w-0">
                 <div className="flex items-center gap-2">
                   <h2 className="form-title">Thông tin chi tiết chặng bay</h2>
-                  <button
-                    type="button"
-                    onClick={() => toggleSection('flight')}
-                    className={`p-1 rounded-md border transition-colors whitespace-nowrap cursor-pointer ${
-                      sectionVisibility.flight
-                        ? 'border-brand-border brand-bg-soft brand-text'
-                        : 'border-slate-300 bg-white text-slate-900 hover:bg-slate-100'
-                    }`}
-                  >
-                    {sectionVisibility.flight ? (
-                      <ChevronUp className="w-3 h-3" />
-                    ) : (
-                      <ChevronDown className="w-3 h-3" />
-                    )}
-                  </button>
+                  <AccChevron open={!collapsedCards.flight} />
                 </div>
                 <span className="hidden sm:inline text-xs text-[#1C1917]">·</span>
                 <span className="hidden sm:inline text-xs text-[#1C1917]">·</span>
@@ -2468,6 +2295,7 @@ export default function App() {
               </div>
             </div>
 
+            <div className="space-y-3">
             {/* CHỌN NHANH HẠNG VÉ & HÀNH LÝ THEO TỪNG HÃNG */}
             <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -2478,7 +2306,7 @@ export default function App() {
                   {airline.iata} · {airline.ticketPrefix}
                 </span>
               </div>
-              <div className="flex flex-wrap gap-1.5">
+              <div className="flex gap-1.5 overflow-x-auto pb-1 scroll-thin">
                 {airline.fareClasses.map((fc, idx) => {
                   const active = idx === selectedFareIdx;
                   return (
@@ -2486,7 +2314,7 @@ export default function App() {
                       key={fc.label}
                       type="button"
                       onClick={() => handleApplyFarePreset(idx)}
-                      className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
+                      className={`shrink-0 px-2.5 py-1.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
                         active
                           ? 'surface-brand shadow-xs'
                           : 'bg-white border border-slate-300 text-slate-900 hover:bg-slate-100'
@@ -2809,32 +2637,19 @@ export default function App() {
                 </span>
               </div>
             </div>
+            </div>
           </div>
           )}
 
           {/* BẢNG GIÁ & MÃ GIẢM GIÁ */}
           {sectionVisibility.pricing && (
-            <div className="bg-white rounded-[6px] border border-[#E4DFD4] p-4 space-y-3">
-            <div className="flex items-center justify-between gap-2">
+            <div className="acc-card bg-white rounded-[6px] border border-[#E4DFD4] p-4 space-y-3" data-collapsed={collapsedCards.pricing ? 'true' : 'false'}>
+            <div className="acc-head flex items-center justify-between gap-2" onClick={(e) => handleAccHeadClick(e, 'pricing')}>
               <div className="flex items-center gap-2">
                 <h2 className="form-title">
-                Chiết tính giá vé & áp mã giảm giá
+                Chiết tính giá vé & mã giảm giá
               </h2>
-                <button
-                  type="button"
-                  onClick={() => toggleSection('pricing')}
-                  className={`p-1 rounded-md border transition-colors whitespace-nowrap cursor-pointer ${
-                    sectionVisibility.pricing
-                      ? 'border-brand-border brand-bg-soft brand-text'
-                      : 'border-slate-300 bg-white text-slate-900 hover:bg-slate-100'
-                  }`}
-                >
-                  {sectionVisibility.pricing ? (
-                    <ChevronUp className="w-3 h-3" />
-                  ) : (
-                    <ChevronDown className="w-3 h-3" />
-                  )}
-                </button>
+                <AccChevron open={!collapsedCards.pricing} />
               </div>
               <label className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-900 cursor-pointer">
                 <input
@@ -2912,7 +2727,7 @@ export default function App() {
                 className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 font-tabular font-medium bg-white"
                 />
               </div>
-              <div className="flex gap-1.5">
+              <div className="flex flex-wrap gap-1.5">
                 <button
                   type="button"
                   onClick={() => applyQuickPromo('UUDAI150', 'amount', '150.000')}
@@ -2998,16 +2813,10 @@ export default function App() {
 
           {/* THANH TOÁN */}
           {sectionVisibility.payment && mode !== 'quote' && mode !== 'confirm' && (
-            <div className="bg-white rounded-[6px] border border-[#E4DFD4] p-4 space-y-3">
-              <div className="flex items-center gap-2">
+            <div className="acc-card bg-white rounded-[6px] border border-[#E4DFD4] p-4 space-y-3" data-collapsed={collapsedCards.payment ? 'true' : 'false'}>
+              <div className="acc-head flex items-center gap-2" onClick={(e) => handleAccHeadClick(e, 'payment')}>
                 <h2 className="form-title">Thanh toán</h2>
-                <button
-                  type="button"
-                  onClick={() => toggleSection('payment')}
-                  className="p-1 rounded-md border transition-colors whitespace-nowrap cursor-pointer border-brand-border brand-bg-soft brand-text"
-                >
-                  <ChevronUp className="w-3 h-3" />
-                </button>
+                <AccChevron open={!collapsedCards.payment} />
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                 <div>
@@ -3051,16 +2860,79 @@ export default function App() {
                   <input
                     type="text"
                     value={payment.paidAmount}
-                    disabled={payment.status !== 'partial'}
-                    placeholder={payment.status === 'partial' ? 'VD: 2.000.000' : 'Chỉ nhập khi thanh toán một phần'}
-                    onChange={(e) =>
+                    placeholder="VD: 2.000.000"
+                    onChange={(e) => {
+                      const formatted = e.target.value.replace(/[^\d]/g, '').replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+                      // Typing an amount means a partial payment unless the agent already marked it paid.
                       setPayment((prev) => ({
                         ...prev,
-                        paidAmount: e.target.value.replace(/[^\d]/g, '').replace(/\B(?=(\d{3})+(?!\d))/g, '.'),
-                      }))
-                    }
+                        paidAmount: formatted,
+                        status: formatted && prev.status !== 'paid' ? 'partial' : prev.status,
+                      }));
+                    }}
                     className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 font-tabular bg-white disabled:bg-slate-100"
                   />
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="text-xs font-semibold" style={{ color: 'var(--ink)' }}>
+                  Thông tin tạo mã QR chuyển khoản
+                </div>
+                <div className="grid grid-cols-1 gap-2.5">
+                  <div>
+                    <label className="block text-xs font-medium text-slate-900 mb-1">Ngân hàng</label>
+                    <input
+                      type="text"
+                      list="agentdesk-bank-suggestions-inline"
+                      value={agency.bankName}
+                      onChange={(e) => handleSaveAgency({ ...agency, bankName: e.target.value })}
+                      placeholder="Ví dụ: Vietcombank"
+                      className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 bg-white"
+                    />
+                    <datalist id="agentdesk-bank-suggestions-inline">
+                      {BANK_SUGGESTIONS.map((b) => (
+                        <option key={b} value={b} />
+                      ))}
+                    </datalist>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-900 mb-1">Số tài khoản</label>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      value={agency.bankAccountNumber}
+                      onChange={(e) => handleSaveAgency({ ...agency, bankAccountNumber: e.target.value })}
+                      placeholder="Số tài khoản nhận tiền"
+                      className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 font-tabular bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-900 mb-1">Chủ tài khoản</label>
+                    <input
+                      type="text"
+                      value={agency.bankAccountHolder}
+                      onChange={(e) => handleSaveAgency({ ...agency, bankAccountHolder: e.target.value.toUpperCase() })}
+                      placeholder="TEN CHU TAI KHOAN"
+                      className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-900 mb-1">Nội dung chuyển khoản</label>
+                    <input
+                      type="text"
+                      maxLength={80}
+                      value={payment.transferNote ?? ''}
+                      onChange={(e) => setPayment((prev) => ({ ...prev, transferNote: e.target.value }))}
+                      placeholder={`Để trống: Thanh toan ve may bay ${flight.pnr.trim().toUpperCase()}`}
+                      className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 bg-white"
+                    />
+                  </div>
+                </div>
+                <div className="text-xs" style={{ color: buildVietQrPayload(agency.bankName, agency.bankAccountNumber) ? 'var(--success)' : 'var(--danger)' }}>
+                  {buildVietQrPayload(agency.bankName, agency.bankAccountNumber)
+                    ? 'Đã nhận diện ngân hàng, mã QR hiện trên phiếu. Khách tự nhập số tiền và nội dung.'
+                    : 'Chưa nhận diện được ngân hàng hoặc số tài khoản, mã QR chưa hiện trên phiếu.'}
                 </div>
               </div>
 
@@ -3107,42 +2979,19 @@ export default function App() {
             mobileView === 'form' ? 'hidden lg:block' : 'block'
           }`}
         >
-          {/* CẢNH BÁO DỮ LIỆU MẪU TRƯỚC KHI GỬI KHÁCH */}
-          {(() => {
-            const sampleIssues = detectSampleData({ mode, agency, flight, passengers });
-            if (sampleIssues.length === 0) return null;
-            return (
-              <div
-                role="alert"
-                className="rounded-[6px] p-3 flex flex-wrap items-center justify-between gap-2 text-sm"
-                style={{ backgroundColor: '#FFFBEB', border: '1px solid #FDE68A', color: '#92400E' }}
-              >
-                <span>
-                  <b>Phiếu đang dùng dữ liệu mẫu:</b> {sampleIssues.join(', ')}. Hãy thay bằng thông tin thật trước khi
-                  gửi khách.
-                </span>
-                {sampleIssues.some((i) => i.includes('phòng vé') || i.includes('ngân hàng')) && (
-                  <button type="button" className="btn btn-sm btn-secondary" onClick={() => setAgencyModalOpen(true)}>
-                    Cấu hình đại lý
-                  </button>
-                )}
-              </div>
-            );
-          })()}
-
           {/* THANH CÔNG CỤ XUẤT ẢNH & PDF */}
-          <div className="bg-white rounded-[6px] border border-[#E4DFD4] p-3 flex flex-col items-start gap-2 2xl:flex-row 2xl:items-center 2xl:justify-between">
+          <div className="bg-white rounded-[6px] border border-[#E4DFD4] px-3 py-2 flex flex-wrap items-center gap-x-3 gap-y-1.5">
             <span className="form-title whitespace-nowrap">
-              Xuất phiếu gửi khách:
+              Xuất phiếu:
             </span>
-            <div className="flex flex-wrap items-center gap-2 w-full 2xl:w-auto">
+            <div className="flex flex-wrap items-center gap-1.5">
               <button
                 type="button"
                 disabled={isExporting}
                 onClick={handleShareImage}
-              className="btn btn-primary flex-1 sm:flex-initial"
+                className="btn btn-primary"
               >
-                <Share2 className="w-4 h-4" />
+                {isExporting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Share2 className="w-4 h-4" />}
                 <span>Gửi Zalo / Chia sẻ</span>
               </button>
               <button
@@ -3151,7 +3000,7 @@ export default function App() {
                 onClick={handleCopyImage}
                 className="btn btn-secondary"
               >
-                <Copy className="w-4 h-4" />
+                {isExporting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Copy className="w-4 h-4" />}
                 <span>Copy ảnh</span>
               </button>
               <button
@@ -3160,7 +3009,7 @@ export default function App() {
                 onClick={handleDownloadPng}
                 className="btn btn-secondary"
               >
-                <Download className="w-4 h-4" />
+                {isExporting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
                 <span>Tải PNG</span>
               </button>
               <button
@@ -3169,29 +3018,8 @@ export default function App() {
                 onClick={handleDownloadPdf}
                 className="btn btn-secondary"
               >
-                <FileText className="w-4 h-4" />
+                {isExporting ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileText className="w-4 h-4" />}
                 <span>Tải PDF</span>
-              </button>
-              <button
-                type="button"
-                disabled={isExporting}
-                onClick={handlePrintTicket}
-                className="btn btn-secondary"
-              >
-                <Printer className="w-4 h-4" />
-                <span>In vé</span>
-              </button>
-              <button
-                type="button"
-                onClick={handleCopyEmailContent}
-                className="btn btn-secondary"
-              >
-                {emailCopied ? (
-                  <Check className="w-4 h-4" />
-                ) : (
-                  <Mail className="w-4 h-4" />
-                )}
-                <span>{emailCopied ? 'Đã sao chép' : 'Sao chép email'}</span>
               </button>
             </div>
           </div>
@@ -3248,6 +3076,34 @@ export default function App() {
                 toggle: () => flip('notices'),
               },
               {
+                id: 'bookingStatus',
+                label: 'Trạng thái',
+                modes: ['pnr', 'eticket', 'boarding'],
+                on: ticketVisibility.bookingStatus,
+                toggle: () => flip('bookingStatus'),
+              },
+              {
+                id: 'paymentStatus',
+                label: 'Tình trạng thanh toán',
+                modes: ['pnr', 'eticket', 'boarding'],
+                on: ticketVisibility.paymentStatus,
+                toggle: () => flip('paymentStatus'),
+              },
+              {
+                id: 'holdDeadline',
+                label: 'Hạn giữ chỗ',
+                modes: ['pnr', 'eticket', 'boarding'],
+                on: ticketVisibility.holdDeadline,
+                toggle: () => flip('holdDeadline'),
+              },
+              {
+                id: 'invoiceStamp',
+                label: 'Dấu trạng thái thanh toán',
+                modes: ['invoice'],
+                on: ticketVisibility.invoiceStamp,
+                toggle: () => flip('invoiceStamp'),
+              },
+              {
                 id: 'onlinePayment',
                 label: 'Thanh toán VNPay',
                 modes: ['invoice'],
@@ -3259,7 +3115,7 @@ export default function App() {
             if (visible.length === 0) return null;
             const hiddenCount = visible.filter((item) => !item.on).length;
             return (
-              <div className="bg-white rounded-[6px] border border-[#E4DFD4] p-3 flex flex-wrap items-center gap-2">
+              <div className="bg-white rounded-[6px] border border-[#E4DFD4] px-3 py-2 flex flex-wrap items-center gap-x-3 gap-y-1.5">
                 <span className="form-title whitespace-nowrap">Ẩn / hiện trên phiếu</span>
                 <div className="flex flex-wrap items-center gap-1.5">
                   {visible.map((item) => (

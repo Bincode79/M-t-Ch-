@@ -111,6 +111,7 @@ export interface PaymentInfo {
   status: PaymentStatus; // 'auto' follows the ticket type (PNR = unpaid, e-ticket = paid)
   method: string;
   paidAmount: string;
+  transferNote?: string; // custom bank-transfer note shown on the invoice; empty = auto ("Thanh toan ve may bay <PNR>")
   // VNPay payment link created for the amount currently due
   gatewayUrl?: string;
   gatewayAmount?: number;
@@ -151,6 +152,7 @@ export interface AgencyConfig {
   email?: string;
   website?: string;
   quoteValidityHours?: number;
+  logo?: string; // data URL of the agency's own logo, shown in the ticket header
 }
 
 export interface SavedContact {
@@ -210,6 +212,10 @@ export interface TicketVisibility {
   paxExtras: boolean; // per-passenger seat & baggage cards
   notices: boolean;
   onlinePayment: boolean;
+  bookingStatus: boolean; // "Trạng thái" badge in the booking panel
+  paymentStatus: boolean; // "Thanh toán" badge in the booking panel
+  holdDeadline: boolean; // "Hạn giữ chỗ" / departure line in the booking panel
+  invoiceStamp: boolean; // payment-status stamp (e.g. "CHƯA THANH TOÁN") on the invoice
 }
 
 export const DEFAULT_TICKET_VISIBILITY: TicketVisibility = {
@@ -219,6 +225,10 @@ export const DEFAULT_TICKET_VISIBILITY: TicketVisibility = {
   paxExtras: true,
   notices: true,
   onlinePayment: true,
+  bookingStatus: true,
+  paymentStatus: true,
+  holdDeadline: true,
+  invoiceStamp: true,
 };
 
 export interface PassengerPrivacyConfig {

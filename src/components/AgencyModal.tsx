@@ -1,12 +1,38 @@
 import React, { useEffect, useState } from 'react';
-import { X } from 'lucide-react';
+import { ImagePlus, Trash2, X } from 'lucide-react';
 import { AgencyConfig } from '../types/airline';
+import { BANK_SUGGESTIONS, buildVietQrPayload } from '../utils/vietqr';
 
 interface AgencyModalProps {
   isOpen: boolean;
   agency: AgencyConfig;
   onClose: () => void;
   onSave: (next: AgencyConfig) => void;
+}
+
+// Downscale an uploaded logo to a small PNG so it stays light in localStorage and sharp in exports
+async function fileToLogoDataUrl(file: File): Promise<string> {
+  const raw = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(new Error('read'));
+    reader.readAsDataURL(file);
+  });
+  return new Promise<string>((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      const scale = Math.min(1, 480 / img.width, 192 / img.height);
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(img.width * scale));
+      canvas.height = Math.max(1, Math.round(img.height * scale));
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return resolve(raw);
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      resolve(canvas.toDataURL('image/png'));
+    };
+    img.onerror = () => resolve('');
+    img.src = raw;
+  });
 }
 
 export const AgencyModal: React.FC<AgencyModalProps> = ({
@@ -27,6 +53,8 @@ export const AgencyModal: React.FC<AgencyModalProps> = ({
   const [email, setEmail] = useState(agency.email || '');
   const [website, setWebsite] = useState(agency.website || '');
   const [quoteHours, setQuoteHours] = useState(String(agency.quoteValidityHours || 24));
+  const [logo, setLogo] = useState(agency.logo || '');
+  const [logoError, setLogoError] = useState('');
 
   useEffect(() => {
     if (isOpen) {
@@ -42,6 +70,8 @@ export const AgencyModal: React.FC<AgencyModalProps> = ({
       setEmail(agency.email || '');
       setWebsite(agency.website || '');
       setQuoteHours(String(agency.quoteValidityHours || 24));
+      setLogo(agency.logo || '');
+      setLogoError('');
     }
   }, [isOpen, agency]);
 
@@ -61,6 +91,7 @@ export const AgencyModal: React.FC<AgencyModalProps> = ({
       license: license.trim(),
       email: email.trim(),
       website: website.trim(),
+      logo,
       quoteValidityHours: Math.min(720, Math.max(1, Math.round(Number(quoteHours)) || 24)),
     });
   };
@@ -89,6 +120,52 @@ export const AgencyModal: React.FC<AgencyModalProps> = ({
         </div>
 
         <div className="space-y-3">
+          <div>
+            <div className="block text-xs font-normal text-[#1C1917] mb-1">
+              Logo phòng vé (in ở đầu phiếu)
+            </div>
+            <div className="flex items-center gap-3">
+              <div
+                className="flex items-center justify-center rounded-[6px] border border-[#E4DFD4] bg-white"
+                style={{ width: '120px', height: '56px' }}
+              >
+                {logo ? (
+                  <img src={logo} alt="Logo phòng vé" style={{ maxWidth: '110px', maxHeight: '48px' }} />
+                ) : (
+                  <span className="text-xs text-[#6B655C]">Chưa có logo</span>
+                )}
+              </div>
+              <label className="btn btn-secondary btn-sm cursor-pointer">
+                <ImagePlus className="w-4 h-4" />
+                <span>{logo ? 'Đổi logo' : 'Tải logo'}</span>
+                <input
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                  className="hidden"
+                  onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = '';
+                    if (!file) return;
+                    const url = await fileToLogoDataUrl(file);
+                    if (url) {
+                      setLogo(url);
+                      setLogoError('');
+                    } else {
+                      setLogoError('Không đọc được ảnh này. Vui lòng chọn tệp PNG hoặc JPG.');
+                    }
+                  }}
+                />
+              </label>
+              {logo && (
+                <button type="button" onClick={() => setLogo('')} className="btn btn-secondary btn-sm">
+                  <Trash2 className="w-4 h-4" />
+                  <span>Xóa</span>
+                </button>
+              )}
+            </div>
+            {logoError && <div className="text-xs mt-1" style={{ color: 'var(--danger)' }}>{logoError}</div>}
+            <div className="text-xs text-[#6B655C] mt-1">Nên dùng ảnh nền trong suốt hoặc nền trắng, tỉ lệ ngang.</div>
+          </div>
           <div>
             <label className="block text-xs font-normal text-[#1C1917] mb-1">
               Tên phòng vé / đại lý
@@ -125,11 +202,17 @@ export const AgencyModal: React.FC<AgencyModalProps> = ({
               <input
                 type="text"
                 value={bankName}
+                list="agentdesk-bank-suggestions"
                 onChange={(e) => setBankName(e.target.value)}
                 className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 bg-white text-[#1C1917]"
                 placeholder="Vietcombank - CN TP.HCM"
               />
             </div>
+            <datalist id="agentdesk-bank-suggestions">
+              {BANK_SUGGESTIONS.map((n) => (
+                <option key={n} value={n} />
+              ))}
+            </datalist>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <div>
                 <label className="block text-xs font-normal text-[#1C1917] mb-1">
@@ -156,6 +239,12 @@ export const AgencyModal: React.FC<AgencyModalProps> = ({
                 />
               </div>
             </div>
+          </div>
+
+          <div className="text-xs" style={{ color: buildVietQrPayload(bankName, bankAccountNumber) ? 'var(--success)' : 'var(--danger)' }}>
+            {buildVietQrPayload(bankName, bankAccountNumber)
+              ? 'Đã nhận diện ngân hàng: hóa đơn sẽ in QR chuyển khoản.'
+              : 'Chưa nhận diện được ngân hàng hoặc số tài khoản: hóa đơn sẽ không có QR chuyển khoản. Chọn tên ngân hàng trong danh sách gợi ý.'}
           </div>
 
           <div className="pt-2 border-t border-[#E4DFD4] space-y-2.5">

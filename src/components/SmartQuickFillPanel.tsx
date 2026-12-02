@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { AIRLINE_ORDER, SAMPLE_GDS_TEXT } from '../data/airlines';
 import { AirlineCode, SmartQuickFillSummary } from '../types/airline';
+import { AccChevron, accHeadClick } from './Accordion';
 
 export interface PastedImageAsset {
   mimeType: string;
@@ -128,6 +129,7 @@ export const SmartQuickFillPanel: React.FC<SmartQuickFillPanelProps> = ({
 }) => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [isDragging, setIsDragging] = useState(false);
+  const [collapsed, setCollapsed] = useState(false);
 
   const handleImageFile = async (file: File, autoRun = true) => {
     if (!file.type.startsWith('image/')) return;
@@ -167,9 +169,13 @@ export const SmartQuickFillPanel: React.FC<SmartQuickFillPanelProps> = ({
         }}
         onDragLeave={() => setIsDragging(false)}
         onDrop={handleDrop}
-        className="surface-white rounded-[6px] border border-[#E4DFD4] p-3.5 space-y-2.5"
+        className="acc-inline surface-white rounded-[6px] border border-[#E4DFD4] p-3.5 space-y-2.5"
+        data-collapsed={collapsed ? 'true' : 'false'}
       >
-        <div className="flex flex-wrap items-center justify-between gap-2">
+        <div
+          className="acc-head flex flex-wrap items-center justify-between gap-2"
+          onClick={(e) => accHeadClick(e, () => setCollapsed((prev) => !prev))}
+        >
           <div className="flex items-center gap-2 min-w-0">
             <div className="w-7 h-7 rounded-[6px] surface-brand flex items-center justify-center shrink-0">
               <Sparkles className="w-4 h-4 text-white" />
@@ -191,9 +197,9 @@ export const SmartQuickFillPanel: React.FC<SmartQuickFillPanelProps> = ({
                 onRawPasteChange(ZALO_CHAT_SAMPLE);
                 onAnalyze(ZALO_CHAT_SAMPLE, null);
               }}
-              className="px-2 py-1 text-xs font-normal rounded-[6px] border border-[#E4DFD4] bg-white text-[#1C1917] flex items-center gap-1 whitespace-nowrap cursor-pointer"
+              className="btn btn-secondary btn-sm"
             >
-              <MessageSquareText className="w-3 h-3" />
+              <MessageSquareText className="w-3.5 h-3.5" />
               <span>Mẫu Zalo</span>
             </button>
             {AIRLINE_ORDER.map((code) => (
@@ -202,11 +208,12 @@ export const SmartQuickFillPanel: React.FC<SmartQuickFillPanelProps> = ({
                 type="button"
                 onClick={() => onLoadSampleGds(code)}
                 title={SAMPLE_GDS_TEXT[code]}
-                className="px-2 py-1 text-xs font-normal rounded-[6px] border border-[#E4DFD4] bg-white text-[#1C1917] whitespace-nowrap cursor-pointer"
+                className="btn btn-secondary btn-sm"
               >
                 {code}
               </button>
             ))}
+            <AccChevron open={!collapsed} />
           </div>
         </div>
 
@@ -290,7 +297,7 @@ export const SmartQuickFillPanel: React.FC<SmartQuickFillPanelProps> = ({
             type="button"
             disabled={isAnalyzing}
             onClick={() => onAnalyze()}
-              className="px-4 py-2 rounded-[6px] surface-brand text-xs font-bold shrink-0 disabled:opacity-60 flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+            className="btn btn-primary shrink-0"
           >
             {isAnalyzing ? (
               <>
@@ -322,7 +329,7 @@ export const SmartQuickFillPanel: React.FC<SmartQuickFillPanelProps> = ({
             <button
               type="button"
               onClick={onGoToPreview}
-              className="px-3 py-1.5 rounded-[6px] surface-brand text-xs font-bold flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+              className="btn btn-primary btn-sm shrink-0"
             >
               <span>Xem & Xuất phiếu ngay</span>
               <ArrowRight className="w-3.5 h-3.5" />
@@ -350,7 +357,7 @@ export const SmartQuickFillPanel: React.FC<SmartQuickFillPanelProps> = ({
         <button
           type="button"
           onClick={onToggleDetailedForm}
-          className="px-3 py-1.5 rounded-[6px] border border-[#E4DFD4] bg-white text-xs font-normal text-[#1C1917] flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+          className="btn btn-secondary btn-sm shrink-0"
         >
           {isDetailedFormOpen ? (
             <>

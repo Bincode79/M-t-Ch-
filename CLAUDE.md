@@ -9,10 +9,11 @@
 | Kiểm tra kiểu | `npm run lint` (`tsc --noEmit`, **chỉ kiểm `src/`**, không kiểm `server.ts` và `vnpay.ts`) |
 | Build | `npm run build` |
 | Test bộ bóc tách | `npx tsx src/utils/smartParser.test.ts` (không có test runner; script thoát mã 1 nếu có ca lỗi) |
+| Test mã QR chuyển khoản | `npx tsx src/utils/vietqr.test.ts` (cùng cách chạy) |
 | Chạy giao diện | `npx vite` (proxy `/api` sang cổng 3000) |
 | Chạy đủ server | `npm run dev` (Express + Vite, cần `GEMINI_API_KEY` trong `.env`) |
 
-Trước khi báo hoàn thành một thay đổi: chạy `lint`, `build` và test.
+Trước khi báo hoàn thành một thay đổi: chạy `lint`, `build` và cả hai bộ test.
 
 ## Ngôn ngữ
 
@@ -22,7 +23,9 @@ Trước khi báo hoàn thành một thay đổi: chạy `lint`, `build` và tes
 ## Giao diện
 
 - **Cỡ chữ tối thiểu 12px** (`text-xs`). Không dùng `text-[10px]` hay `text-[11px]`.
-- **Màu chữ** dùng biến trong `src/index.css`: `--ink`, `--ink-2`, `--ink-3` cho phân cấp; `--success`, `--danger`, `--warning`, `--info` cho trạng thái. Không ép màu chữ bằng CSS toàn cục.
+- **Phiếu (`#ticket-capture-area`):** chữ nội dung và nhãn dùng màu đen `#1C1917`; phân cấp bằng độ đậm (nhãn/tiêu đề đậm, nội dung nét thường), không dùng xám. Chỉ giữ màu cho tiêu đề phiếu, nhãn trạng thái, chữ trắng trên thanh màu hãng và logo.
+- **Cỡ chữ phiếu:** nhãn, nội dung, chip và ghi chú cùng một cỡ `text-scale-base` (14px); chỉ tiêu đề phiếu, số lớn nổi bật (giờ bay, mã đặt chỗ, tổng tiền) được lớn hơn.
+- **Màu chữ** (giao diện nhập liệu) dùng biến trong `src/index.css`: `--ink`, `--ink-2`, `--ink-3` cho phân cấp; `--success`, `--danger`, `--warning`, `--info` cho trạng thái. Không ép màu chữ bằng CSS toàn cục.
 - **Phông:** Be Vietnam Pro cho giao diện, Source Serif 4 cho tiêu đề phiếu. JetBrains Mono (`font-mono-num`) **chỉ dành cho mã** (PNR, số hiệu chuyến bay, số vé). Giờ, ngày, số tiền dùng `font-tabular`.
 - **Nút và ô nhập** dùng class `.btn`, `.btn-primary`, `.btn-secondary`, `.btn-sm`. Nút cao tối thiểu 36px (44px trên điện thoại), ô nhập tối thiểu 40px.
 - **Tiêu đề mục:** trong form dùng `.form-title`; trên phiếu dùng `SectionTitle` và `bandStyle(airline)`.
@@ -55,6 +58,7 @@ Cập nhật đủ các chỗ sau, nếu thiếu `tsc` sẽ báo lỗi hoặc ph
 
 - Không commit `.env`. Khóa `GEMINI_API_KEY`, `VNP_TMN_CODE`, `VNP_HASH_SECRET` chỉ ở server, **không đưa vào `src/`**.
 - Link VNPay luôn được ký ở server (`vnpay.ts`, route `/api/vnpay/create-payment-url`). Không ký ở trình duyệt.
+- QR chuyển khoản (`src/utils/vietqr.ts`) chỉ chứa ngân hàng và số tài khoản, **không nhúng số tiền hay nội dung** (khách tự nhập theo hóa đơn); khi còn dùng tài khoản mẫu, QR phải ghi rõ "QR mẫu, không dùng để chuyển khoản".
 - Thông tin ngân hàng, hotline, tên phòng vé trong code là **dữ liệu mẫu**, phải thay bằng dữ liệu thật qua "Cấu hình đại lý".
 - Không tự động đổi trạng thái "Đã thanh toán" nếu chưa có xác nhận từ cổng thanh toán.
 
