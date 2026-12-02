@@ -1271,10 +1271,10 @@ export default function App() {
       </div>
 
       {/* KHÔNG GIAN LÀM VIỆC CHÍNH */}
-      <main className="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 py-4 sm:py-6 grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        {/* CỘT TRÁI: BIỂU MẪU NGHIỆP VỤ (7 CỘT) */}
+      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-4 sm:py-6 grid grid-cols-1 lg:grid-cols-[minmax(0,1.08fr)_minmax(430px,0.92fr)] lg:items-start gap-5 lg:gap-6">
+        {/* CỘT TRÁI: BIỂU MẪU NGHIỆP VỤ */}
         <section
-          className={`lg:col-span-7 space-y-4 ${
+          className={`min-w-0 space-y-4 ${
             mobileView === 'preview' ? 'hidden lg:block' : 'block'
           }`}
         >
@@ -1337,11 +1337,10 @@ export default function App() {
                   </span>
                 </div>
 
-                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
-                  {AIRLINE_ORDER.map((code, idx) => {
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                  {AIRLINE_ORDER.map((code) => {
                     const cfg = AIRLINES[code];
                     const isSelected = airlineCode === code;
-                    const colSpan = idx === 4 ? 'col-span-2 sm:col-span-1' : '';
                     return (
                       <button
                         key={cfg.code}
@@ -1350,11 +1349,11 @@ export default function App() {
                         style={{
                           borderColor: isSelected ? cfg.primary : '#E4DFD4',
                           backgroundColor: isSelected ? cfg.soft : '#FFFFFF',
-                          boxShadow: isSelected ? `0 0 0 1px ${cfg.primary}, 0 4px 16px rgba(${cfg.primaryRgb}, 0.15)` : 'none',
+                          boxShadow: isSelected ? `0 0 0 1px ${cfg.primary}` : 'none',
                         }}
-                        className={`relative min-h-[112px] overflow-hidden p-3 rounded-[6px] text-left transition-all duration-200 cursor-pointer ${
+                        className={`relative min-h-[104px] overflow-hidden p-3 rounded-[6px] text-left transition-colors duration-150 cursor-pointer ${
                           isSelected ? 'border-2' : 'border hover:border-[#CFC8B8]'
-                        } ${colSpan}`}
+                        }`}
                       >
                         {isSelected && (
                           <span
@@ -1391,13 +1390,28 @@ export default function App() {
                       </button>
                     );
                   })}
-                </div>
-
-                <div className="mt-3 pt-2.5 border-t border-[#E4DFD4] flex flex-wrap items-center justify-between gap-2 text-xs text-slate-700">
-                  <span>Đội bay chính: {airline.fleet.join(', ')}</span>
-                  <span className="font-tabular font-bold text-slate-900">
-                    Tổng đài hãng: {airline.hotline}
-                  </span>
+                  <div
+                    className="relative min-h-[104px] overflow-hidden rounded-[6px] border border-[#E4DFD4] bg-[#F7F4EC] p-3"
+                    style={{ borderLeftColor: airline.primary, borderLeftWidth: '3px' }}
+                  >
+                    <AirlineTailFin
+                      code={airline.code}
+                      size="sm"
+                      className="absolute right-2 bottom-1 opacity-90"
+                      style={{ width: '46px', height: '34px' }}
+                    />
+                    <div className="relative z-10 pr-10">
+                      <div className="text-[10px] font-bold uppercase tracking-[0.08em]" style={{ color: airline.secondary }}>
+                        Thông tin hãng đang chọn
+                      </div>
+                      <div className="mt-1 text-xs font-semibold leading-snug text-slate-900">
+                        Đội bay chính: <span className="font-normal">{airline.fleet.slice(0, 2).join(', ')}</span>
+                      </div>
+                      <div className="mt-1.5 text-xs font-semibold text-slate-900">
+                        Tổng đài hãng: <span className="font-mono-num" style={{ color: airline.primary }}>{airline.hotline}</span>
+                      </div>
+                    </div>
+                  </div>
                 </div>
 
               </div>
@@ -2396,9 +2410,9 @@ export default function App() {
           )}
         </section>
 
-        {/* CỘT PHẢI: XEM TRƯỚC PHIẾU & XUẤT ẢNH (5 CỘT) */}
+        {/* CỘT PHẢI: XEM TRƯỚC PHIẾU & XUẤT ẢNH */}
         <section
-          className={`lg:col-span-5 space-y-3 lg:sticky lg:top-[108px] ${
+          className={`min-w-0 space-y-3 lg:sticky lg:top-[108px] lg:max-h-[calc(100vh-124px)] lg:overflow-y-auto lg:pr-1 ${
             mobileView === 'form' ? 'hidden lg:block' : 'block'
           }`}
         >
