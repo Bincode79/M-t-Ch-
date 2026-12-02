@@ -133,18 +133,9 @@ export const BaggageAllowanceStrip: React.FC<BaggageAllowanceStripProps> = ({
   const carry = parseBaggageAllowance(baggageCarry);
 
   return (
-    <div
-      className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2 mt-1.5 border-t"
-      style={{ borderColor: '#E2E8F0' }}
-    >
+    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2 mt-1.5 border-t border-[#E4DFD4]">
       {/* Checked baggage indicator */}
-      <div
-        className="flex items-center gap-2.5 p-2.5 rounded-lg border"
-        style={{
-          backgroundColor: checked.included ? airline.soft : '#FFFFFF',
-          borderColor: checked.included ? airline.border : '#E2E8F0',
-        }}
-      >
+      <div className="flex items-center gap-2.5 p-2.5 rounded-[6px] border border-[#E4DFD4] bg-white">
         <div className="flex items-center -space-x-1 shrink-0">
           {checked.included ? (
             Array.from({ length: checked.pieces }).map((_, idx) => (
@@ -158,26 +149,20 @@ export const BaggageAllowanceStrip: React.FC<BaggageAllowanceStripProps> = ({
           <div className="flex items-center gap-1.5 text-[11px] text-slate-600">
             <span className="font-semibold">Ký gửi</span>
             <span aria-hidden="true">·</span>
-            <span className={checked.included ? 'font-bold text-slate-900' : 'font-semibold text-red-700'}>
+            <span className={checked.included ? 'font-semibold text-slate-900' : 'font-semibold text-red-700'}>
               {checked.included
                 ? `${checked.pieces} kiện${checked.weightKg ? ` (${checked.weightKg}kg)` : ''}`
                 : 'Chưa bao gồm'}
             </span>
           </div>
-          <div className="text-xs font-tabular font-bold text-slate-900 truncate mt-0.5">
+          <div className="text-xs font-tabular font-medium text-slate-900 truncate mt-0.5">
             {checked.raw}
           </div>
         </div>
       </div>
 
       {/* Carry-on baggage indicator */}
-      <div
-        className="flex items-center gap-2.5 p-2.5 rounded-lg border"
-        style={{
-          backgroundColor: carry.included ? airline.soft : '#FFFFFF',
-          borderColor: carry.included ? airline.border : '#E2E8F0',
-        }}
-      >
+      <div className="flex items-center gap-2.5 p-2.5 rounded-[6px] border border-[#E4DFD4] bg-white">
         <div className="flex items-center -space-x-1 shrink-0">
           {carry.included ? (
             Array.from({ length: carry.pieces }).map((_, idx) => (
@@ -191,21 +176,21 @@ export const BaggageAllowanceStrip: React.FC<BaggageAllowanceStripProps> = ({
           <div className="flex items-center gap-1.5 text-[11px] text-slate-600">
             <span className="font-semibold">Xách tay</span>
             <span aria-hidden="true">·</span>
-            <span className="font-bold text-slate-900 truncate">
+            <span className="font-semibold text-slate-900 truncate">
               {carry.included
                 ? `${carry.pieces} kiện${carry.weightKg ? ` (${carry.weightKg}kg)` : ''}`
                 : 'Chưa bao gồm'}
             </span>
           </div>
-          <div className="text-xs font-tabular font-bold text-slate-900 truncate mt-0.5">
+          <div className="text-xs font-tabular font-medium text-slate-900 truncate mt-0.5">
             {carry.raw}
           </div>
         </div>
       </div>
 
-      <div className="sm:col-span-2 text-[11px] text-slate-600 flex items-center justify-between gap-2">
+      <div className="sm:col-span-2 text-[11px] text-[#1C1917] flex items-center justify-between gap-2">
         <span>
-          Tiêu chuẩn hành lý hạng <span className="font-bold text-slate-900">{fareLabel}</span> ·{' '}
+          Tiêu chuẩn hành lý hạng <span className="font-semibold text-slate-900">{fareLabel}</span> ·{' '}
           <span className="font-semibold" style={{ color: airline.primary }}>
             {airline.name}
           </span>
