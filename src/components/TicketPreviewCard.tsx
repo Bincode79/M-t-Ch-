@@ -321,7 +321,7 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
                 <div className="text-scale-sm leading-snug" style={{ color: '#1C1917' }}>
                   {isUrlPayload ? `Liên kết ${airline.name} · ` : ''}
                   Đầu số vé {airline.iata} ({airline.ticketPrefix}) · PNR{' '}
-                  <span className="font-mono-num font-bold" style={{ color: '#1C1917' }}>
+                  <span className="font-tabular font-bold" style={{ color: '#1C1917' }}>
                     {cleanPnr || '---'}
                   </span>
                 </div>
@@ -367,18 +367,25 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
                   {flight.pnr.toUpperCase()}
                 </span>
               </div>
-              <div className="mt-1.5 text-xs" style={{ color: '#1C1917' }}>
-                <span className="font-normal" style={{ color: '#1C1917' }}>
-                  Trạng thái:{' '}
+              <div className="mt-2 text-xs flex items-center gap-1.5" style={{ color: '#44403C' }}>
+                <span>Trạng thái:</span>
+                <span
+                  className="px-2 py-0.5 rounded-full font-semibold"
+                  style={
+                    /xuất vé|đã xác nhận|confirmed|issued/i.test(String(flight.status))
+                      ? { backgroundColor: '#ECFDF5', color: '#047857', border: '1px solid #A7F3D0' }
+                      : { backgroundColor: '#FFFBEB', color: '#92400E', border: '1px solid #FDE68A' }
+                  }
+                >
+                  {flight.status}
                 </span>
-                <span className="font-normal">{flight.status}</span>
               </div>
             </div>
             <div className="text-right text-xs" style={{ color: '#1C1917' }}>
               <div className="font-normal" style={{ color: '#1C1917' }}>
                 {isBoarding ? 'Giờ khởi hành' : 'Thời hạn giữ chỗ'}
               </div>
-              <div className="font-mono-num font-normal mt-0.5">
+              <div className="font-tabular font-normal mt-0.5">
                 {isBoarding ? `${flight.depTime} · ${flight.date}` : flight.timeLimit}
               </div>
             </div>
@@ -417,7 +424,7 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
                   Số ghế · Seat
                 </div>
                 <div
-                  className="text-scale-xl font-mono-num font-bold mt-0.5 uppercase"
+                  className="text-scale-xl font-tabular font-bold mt-0.5 uppercase"
                   style={{ color: '#1C1917' }}
                 >
                   {boardingPass?.seatNumber.trim().toUpperCase() || '---'}
@@ -428,7 +435,7 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
                   Cửa ra · Gate
                 </div>
                 <div
-                  className="text-scale-xl font-mono-num font-bold mt-0.5 uppercase"
+                  className="text-scale-xl font-tabular font-bold mt-0.5 uppercase"
                   style={{ color: '#1C1917' }}
                 >
                   {boardingPass?.boardingGate.trim().toUpperCase() || '---'}
@@ -438,7 +445,7 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
                 <div className="text-xs uppercase tracking-wider" style={{ color: '#57534E' }}>
                   Giờ lên tàu · Boarding
                 </div>
-                <div className="text-scale-xl font-mono-num font-bold mt-0.5" style={{ color: '#1C1917' }}>
+                <div className="text-scale-xl font-tabular font-bold mt-0.5" style={{ color: '#1C1917' }}>
                   {boardingPass?.boardingTime.trim() || '---'}
                 </div>
               </div>
@@ -490,7 +497,7 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
                     detailItems.push({
                       label: 'Số hộ chiếu',
                       value: passDisplay,
-                      mono: true,
+                      mono: false,
                       upper: true,
                     });
                     detailItems.push({ label: 'Hết hạn HC', value: p.passportExpiry });
@@ -645,13 +652,13 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
                   <div className="mt-2.5 flex items-center justify-between gap-2 min-w-0">
                     <div className="min-w-0 shrink-0 flex flex-col items-start">
                       <span
-                        className="text-scale-xl font-mono-num font-bold leading-none"
+                        className="text-scale-xl font-tabular font-bold leading-none"
                         style={{ color: '#1C1917' }}
                       >
                         {flight.depTime}
                       </span>
                       <span
-                        className="text-scale-sm font-mono-num font-bold leading-none mt-1.5"
+                        className="text-scale-sm font-tabular font-bold leading-none mt-1.5"
                         style={{ color: '#1C1917' }}
                       >
                         {flight.originCode.toUpperCase()}
@@ -673,13 +680,13 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
 
                     <div className="min-w-0 shrink-0 flex flex-col items-end text-right">
                       <span
-                        className="text-scale-xl font-mono-num font-bold leading-none"
+                        className="text-scale-xl font-tabular font-bold leading-none"
                         style={{ color: '#1C1917' }}
                       >
                         {flight.arrTime}
                       </span>
                       <span
-                        className="text-scale-sm font-mono-num font-bold leading-none mt-1.5"
+                        className="text-scale-sm font-tabular font-bold leading-none mt-1.5"
                         style={{ color: '#1C1917' }}
                       >
                         {flight.destCode.toUpperCase()}
@@ -743,7 +750,7 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
                         Hành lý ký gửi:
                       </div>
                       <div
-                        className="font-mono-num font-normal leading-snug break-words"
+                        className="font-tabular font-normal leading-snug break-words"
                         style={{ color: '#1C1917' }}
                       >
                         {flight.baggageChecked}
@@ -765,7 +772,7 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
                         Hành lý xách tay:
                       </div>
                       <div
-                        className="font-mono-num font-normal leading-snug break-words"
+                        className="font-tabular font-normal leading-snug break-words"
                         style={{ color: '#1C1917' }}
                       >
                         {flight.baggageCarry}
@@ -836,7 +843,7 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
             <div className="space-y-1.5 text-xs">
               <div className="flex items-baseline justify-between gap-3">
                 <span style={{ color: '#1C1917' }}>Giá vé gốc hãng (đã gồm thuế, phí):</span>
-                <span className="font-mono-num font-normal shrink-0" style={{ color: '#1C1917' }}>
+                <span className="font-tabular font-normal shrink-0" style={{ color: '#1C1917' }}>
                   {formatCurrency(basePrice)} đ
                 </span>
               </div>
@@ -844,7 +851,7 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
               {serviceFee > 0 && (
                 <div className="flex items-baseline justify-between gap-3">
                   <span style={{ color: '#1C1917' }}>Phí dịch vụ xuất vé:</span>
-                  <span className="font-mono-num font-normal shrink-0" style={{ color: '#1C1917' }}>
+                  <span className="font-tabular font-normal shrink-0" style={{ color: '#1C1917' }}>
                     + {formatCurrency(serviceFee)} đ
                   </span>
                 </div>
@@ -856,7 +863,7 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
                     <span style={{ color: '#1C1917' }}>
                       Dịch vụ gia tăng ({selectedAddOns.length}):
                     </span>
-                    <span className="font-mono-num shrink-0" style={{ color: '#1C1917' }}>
+                    <span className="font-tabular shrink-0" style={{ color: '#1C1917' }}>
                       + {formatCurrency(addOnsTotal)} đ
                     </span>
                   </div>
@@ -872,7 +879,7 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
                           • {item.name}
                           {item.quantity > 1 ? ` (×${item.quantity})` : ''}
                         </span>
-                        <span className="font-mono-num shrink-0" style={{ color: '#1C1917' }}>
+                        <span className="font-tabular shrink-0" style={{ color: '#1C1917' }}>
                           + {formatCurrency(lineTotal)} đ
                         </span>
                       </div>
@@ -887,7 +894,7 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
                     Ưu đãi áp mã giảm giá ({promoCode}):
                   </span>
                   <span
-                    className="font-mono-num font-normal shrink-0"
+                    className="font-tabular font-normal shrink-0"
                     style={{ color: '#1C1917' }}
                   >
                     - {formatCurrency(discountAmount)} đ
@@ -917,14 +924,14 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
               <div className="text-right shrink-0">
                 {discountAmount > 0 && (
                   <div
-                    className="text-xs font-mono-num line-through leading-tight"
+                    className="text-xs font-tabular line-through leading-tight"
                     style={{ color: '#1C1917', opacity: 0.7 }}
                   >
                     {formatCurrency(subtotal)} đ
                   </div>
                 )}
                 <div
-                  className="text-scale-2xl font-mono-num font-bold leading-tight mt-0.5"
+                  className="text-scale-2xl font-tabular font-bold leading-tight mt-0.5"
                   style={{ color: '#1C1917' }}
                 >
                   {formatCurrency(finalPrice)} đ
@@ -997,15 +1004,15 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
             <AirlineLogoMini airline={airline.code} size={36} />
           </span>
           <div className="min-w-0 leading-tight">
-            <div className="font-serif truncate text-scale-base" style={{ fontFamily: '"Source Serif 4", Georgia, serif', fontWeight: 600 }}>
+            <div className="font-serif text-scale-base" style={{ fontFamily: '"Source Serif 4", Georgia, serif', fontWeight: 600 }}>
               {agency.name}
             </div>
-            <div className="font-mono-num text-scale-xs" style={{ color: '#1C1917' }}>
+            <div className="font-tabular text-scale-xs" style={{ color: '#1C1917' }}>
               {airline.iata} · {airline.name}
             </div>
           </div>
         </div>
-        <span className="font-mono-num text-scale-sm shrink-0">Hotline: {agency.phone}</span>
+        <span className="font-tabular font-semibold text-scale-sm shrink-0">Hotline: {agency.phone}</span>
       </div>
     </div>
   );
