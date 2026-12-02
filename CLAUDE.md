@@ -14,6 +14,7 @@
 | Test công thức giá | `npx tsx src/utils/payment.test.ts` |
 | Test định dạng & phần trăm | `npx tsx src/utils/formatters.test.ts` |
 | Test callback VNPay | `npx tsx src/utils/vnpayReturn.test.ts` |
+| In thử mã VietQR ra terminal | `npm run demo:vietqr -- "<ngân hàng>" "<số tài khoản>"` (không tham số = tài khoản mẫu) |
 | Chạy giao diện | `npx vite` (proxy `/api` sang cổng 3000) |
 | Chạy đủ server | `npm run dev` hoặc `npm start` (cả hai dùng `tsx server.ts`, cần `GEMINI_API_KEY` trong `.env`) |
 
