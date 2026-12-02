@@ -6,6 +6,8 @@ import {
   Check,
   Copy,
   Download,
+  Eye,
+  EyeOff,
   FileText,
   Link2,
   Mail,
@@ -54,6 +56,8 @@ import {
   FlightInfo,
   Passenger,
   PassengerPrivacyConfig,
+  TicketVisibility,
+  DEFAULT_TICKET_VISIBILITY,
   PaymentInfo,
   PricingInfo,
   RouteType,
@@ -184,6 +188,7 @@ export default function App() {
   const [pricing, setPricing] = useState<PricingInfo>(INITIAL_PRICING);
   const [payment, setPayment] = useState<PaymentInfo>({ status: 'auto', method: 'VNPay', paidAmount: '' });
   const [vnpayLoading, setVnpayLoading] = useState(false);
+  const [ticketVisibility, setTicketVisibility] = useState<TicketVisibility>(DEFAULT_TICKET_VISIBILITY);
   const [rawPaste, setRawPaste] = useState<string>('');
   const [pastedImage, setPastedImage] = useState<PastedImageAsset | null>(null);
   const [isAnalyzingQuickFill, setIsAnalyzingQuickFill] = useState<boolean>(false);
@@ -3153,6 +3158,106 @@ export default function App() {
             </div>
           </div>
 
+          {/* NÚT ẨN / HIỆN THÔNG TIN TRÊN PHIẾU */}
+          {(() => {
+            type VisItem = { id: string; label: string; modes: AppMode[]; on: boolean; toggle: () => void; locked?: boolean };
+            const flip = (key: keyof TicketVisibility) =>
+              setTicketVisibility((prev) => ({ ...prev, [key]: !prev[key] }));
+            const items: VisItem[] = [
+              {
+                id: 'price',
+                label: 'Giá vé',
+                modes: ['quote', 'pnr', 'eticket', 'invoice'],
+                on: pricing.showPrice || mode === 'invoice',
+                locked: mode === 'invoice',
+                toggle: () => setPricing((prev) => ({ ...prev, showPrice: !prev.showPrice })),
+              },
+              {
+                id: 'id',
+                label: 'CCCD / Hộ chiếu',
+                modes: ['confirm', 'pnr', 'eticket'],
+                on: passengerPrivacy.showIdNumber,
+                toggle: () => setPassengerPrivacy((prev) => ({ ...prev, showIdNumber: !prev.showIdNumber })),
+              },
+              {
+                id: 'phone',
+                label: 'Điện thoại',
+                modes: ['confirm', 'pnr', 'eticket'],
+                on: passengerPrivacy.showPhone,
+                toggle: () => setPassengerPrivacy((prev) => ({ ...prev, showPhone: !prev.showPhone })),
+              },
+              { id: 'dob', label: 'Ngày sinh', modes: ['confirm', 'pnr', 'eticket'], on: ticketVisibility.dob, toggle: () => flip('dob') },
+              { id: 'qr', label: 'Mã QR', modes: ['pnr', 'eticket'], on: ticketVisibility.qr, toggle: () => flip('qr') },
+              {
+                id: 'baggage',
+                label: 'Hành lý',
+                modes: ['quote', 'confirm', 'pnr', 'eticket'],
+                on: ticketVisibility.baggage,
+                toggle: () => flip('baggage'),
+              },
+              {
+                id: 'paxExtras',
+                label: 'Ghế & hành lý từng khách',
+                modes: ['pnr', 'eticket'],
+                on: ticketVisibility.paxExtras,
+                toggle: () => flip('paxExtras'),
+              },
+              {
+                id: 'notices',
+                label: 'Lưu ý làm thủ tục',
+                modes: ['pnr', 'eticket', 'boarding'],
+                on: ticketVisibility.notices,
+                toggle: () => flip('notices'),
+              },
+              {
+                id: 'onlinePayment',
+                label: 'Thanh toán VNPay',
+                modes: ['invoice'],
+                on: ticketVisibility.onlinePayment,
+                toggle: () => flip('onlinePayment'),
+              },
+            ];
+            const visible = items.filter((item) => item.modes.includes(mode));
+            if (visible.length === 0) return null;
+            const hiddenCount = visible.filter((item) => !item.on).length;
+            return (
+              <div className="bg-white rounded-[6px] border border-[#E4DFD4] p-3 flex flex-wrap items-center gap-2">
+                <span className="form-title whitespace-nowrap">Ẩn / hiện trên phiếu</span>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {visible.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      disabled={item.locked}
+                      aria-pressed={item.on}
+                      title={item.locked ? 'Hóa đơn luôn hiển thị giá' : item.on ? 'Bấm để ẩn' : 'Bấm để hiện'}
+                      onClick={item.toggle}
+                      className={`btn btn-sm ${item.on ? 'btn-chip-on' : 'btn-secondary'}`}
+                    >
+                      {item.on ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+                      <span style={item.on ? undefined : { textDecoration: 'line-through', opacity: 0.7 }}>
+                        {item.label}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+                {hiddenCount > 0 && (
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-secondary ml-auto"
+                    onClick={() => {
+                      setTicketVisibility(DEFAULT_TICKET_VISIBILITY);
+                      setPassengerPrivacy((prev) => ({ ...prev, showIdNumber: true, showPhone: true }));
+                      setPricing((prev) => ({ ...prev, showPrice: true }));
+                    }}
+                  >
+                    Hiện tất cả
+                  </button>
+                )}
+              </div>
+            );
+          })()}
+
           {/* KHUNG CO GIÃN ĐA THIẾT BỊ */}
           <div
             ref={previewWrapperRef}
@@ -3182,6 +3287,7 @@ export default function App() {
                   agency={agency}
                   passengerPrivacy={passengerPrivacy}
                   boardingPass={{ seatNumber, boardingGate, boardingTime }}
+                  visibility={ticketVisibility}
                 />
               </div>
             </div>

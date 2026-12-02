@@ -12,6 +12,8 @@ import {
   PaymentInfo,
   PricingInfo,
   RouteType,
+  TicketVisibility,
+  DEFAULT_TICKET_VISIBILITY,
 } from '../types/airline';
 import {
   formatCurrency,
@@ -36,6 +38,7 @@ interface TicketPreviewCardProps {
   agency: AgencyConfig;
   passengerPrivacy?: PassengerPrivacyConfig;
   boardingPass?: BoardingPassInfo;
+  visibility?: TicketVisibility;
 }
 
 const DOC_TYPE_LABELS: Record<AppMode, string> = {
@@ -562,6 +565,7 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
   agency,
   passengerPrivacy = { showIdNumber: true, showPhone: true, maskSensitive: false },
   boardingPass,
+  visibility = DEFAULT_TICKET_VISIBILITY,
 }) => {
   const isQuote = mode === 'quote';
   const isBoarding = mode === 'boarding';
@@ -778,6 +782,7 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
                 </div>
               </div>
 
+{visibility.qr && (
               <div className="shrink-0 flex flex-col items-center gap-1">
                 <div
                   className="p-1.5"
@@ -793,6 +798,7 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
                   Quét để tra cứu
                 </span>
               </div>
+              )}
             </div>
           );
         })()}
@@ -1005,7 +1011,7 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
                   }
                 }
 
-                detailItems.push({ label: 'Ngày sinh', value: p.dob });
+                if (visibility.dob) detailItems.push({ label: 'Ngày sinh', value: p.dob });
 
                 if (passengerPrivacy.showPhone) {
                   const phoneDisplay = passengerPrivacy.maskSensitive
@@ -1055,7 +1061,7 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
                         </div>
                       ))}
                     </div>
-                    {(mode === 'pnr' || mode === 'eticket') && (
+                    {visibility.paxExtras && (mode === 'pnr' || mode === 'eticket') && (
                       <div
                         className="grid grid-cols-2 gap-3 pt-2.5"
                         style={{ borderTop: '1px solid #E4DFD4' }}
@@ -1251,6 +1257,7 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
                   </div>
                 </div>
 
+{visibility.baggage && (
                 <div className="pt-2 space-y-1.5" style={{ borderTop: '1px solid #E4DFD4' }}>
                   <div className="flex items-start gap-1.5">
                     <div className="flex items-center -space-x-1 pt-0.5 shrink-0">
@@ -1297,6 +1304,7 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
                     </div>
                   </div>
                 </div>
+                )}
               </div>
             </div>
 
@@ -1475,6 +1483,7 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
               </div>
             </div>
 
+            {visibility.onlinePayment && (
             <PaymentInfoBlock
               airline={airline}
               agency={agency}
@@ -1487,6 +1496,7 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
               method={payMethod}
               orderInfo={`Thanh toan ve may bay ${flight.pnr.trim().toUpperCase()}`.trim()}
             />
+            )}
 
             <div className="grid grid-cols-2 gap-6 pt-2 text-center text-scale-sm">
               <div>
@@ -1508,7 +1518,7 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
         )}
 
         {/* Check-in & Airport Procedure Notices (Flat Document Notice — Confirm / PNR / E-Ticket) */}
-        {!isQuote && !isConfirm && !isInvoice && (
+        {!isQuote && !isConfirm && !isInvoice && visibility.notices && (
           <div
             className="overflow-hidden"
             style={{

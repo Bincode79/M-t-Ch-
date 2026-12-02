@@ -194,6 +194,25 @@ export interface SmartQuickFillSummary {
   noticeText: string;
 }
 
+// Extra show/hide switches for the ticket preview (price, ID and phone live in PricingInfo / PassengerPrivacyConfig)
+export interface TicketVisibility {
+  dob: boolean;
+  qr: boolean;
+  baggage: boolean;
+  paxExtras: boolean; // per-passenger seat & baggage cards
+  notices: boolean;
+  onlinePayment: boolean;
+}
+
+export const DEFAULT_TICKET_VISIBILITY: TicketVisibility = {
+  dob: true,
+  qr: true,
+  baggage: true,
+  paxExtras: true,
+  notices: true,
+  onlinePayment: true,
+};
+
 export interface PassengerPrivacyConfig {
   showIdNumber: boolean;
   showPhone: boolean;
