@@ -216,7 +216,7 @@ export const AddressBookModal: React.FC<AddressBookModalProps> = ({
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                 <div className="sm:col-span-2">
-                  <label className="block text-[11px] font-normal text-[#1C1917] mb-1">
+                  <label className="block text-xs font-normal text-[#1C1917] mb-1">
                     Họ và tên (không dấu) *
                   </label>
                   <input
@@ -230,7 +230,7 @@ export const AddressBookModal: React.FC<AddressBookModalProps> = ({
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-normal text-[#1C1917] mb-1">
+                  <label className="block text-xs font-normal text-[#1C1917] mb-1">
                     Giới tính
                   </label>
                   <select
@@ -251,7 +251,7 @@ export const AddressBookModal: React.FC<AddressBookModalProps> = ({
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                 <div>
-                  <label className="block text-[11px] font-normal text-[#1C1917] mb-1">Số CCCD</label>
+                  <label className="block text-xs font-normal text-[#1C1917] mb-1">Số CCCD</label>
                   <input
                     type="text"
                     value={formData.idNumber}
@@ -261,7 +261,7 @@ export const AddressBookModal: React.FC<AddressBookModalProps> = ({
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-normal text-[#1C1917] mb-1">
+                  <label className="block text-xs font-normal text-[#1C1917] mb-1">
                     Số hộ chiếu (Passport)
                   </label>
                   <input
@@ -278,7 +278,7 @@ export const AddressBookModal: React.FC<AddressBookModalProps> = ({
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-normal text-[#1C1917] mb-1">
+                  <label className="block text-xs font-normal text-[#1C1917] mb-1">
                     Hết hạn hộ chiếu
                   </label>
                   <input
@@ -295,7 +295,7 @@ export const AddressBookModal: React.FC<AddressBookModalProps> = ({
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                 <div>
-                  <label className="block text-[11px] font-normal text-[#1C1917] mb-1">
+                  <label className="block text-xs font-normal text-[#1C1917] mb-1">
                     Ngày sinh
                   </label>
                   <input
@@ -307,7 +307,7 @@ export const AddressBookModal: React.FC<AddressBookModalProps> = ({
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-normal text-[#1C1917] mb-1">
+                  <label className="block text-xs font-normal text-[#1C1917] mb-1">
                     Số điện thoại
                   </label>
                   <input
@@ -319,7 +319,7 @@ export const AddressBookModal: React.FC<AddressBookModalProps> = ({
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-normal text-[#1C1917] mb-1">
+                  <label className="block text-xs font-normal text-[#1C1917] mb-1">
                     Ghi chú / Thẻ hội viên
                   </label>
                   <input

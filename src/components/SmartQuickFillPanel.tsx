@@ -178,7 +178,7 @@ export const SmartQuickFillPanel: React.FC<SmartQuickFillPanelProps> = ({
               <h2 className="text-sm font-bold text-[#1C1917] leading-tight">
                 Nhập liệu nhanh thông minh (Smart Quick-Fill)
               </h2>
-              <p className="text-[11px] text-[#1C1917]">
+              <p className="text-xs text-[#1C1917]">
                 Dán tin nhắn Zalo, mã GDS hoặc dán trực tiếp ảnh booking / CCCD / Hộ chiếu (Ctrl+V)
               </p>
             </div>
@@ -191,7 +191,7 @@ export const SmartQuickFillPanel: React.FC<SmartQuickFillPanelProps> = ({
                 onRawPasteChange(ZALO_CHAT_SAMPLE);
                 onAnalyze(ZALO_CHAT_SAMPLE, null);
               }}
-              className="px-2 py-1 text-[11px] font-normal rounded-[6px] border border-[#E4DFD4] bg-white text-[#1C1917] flex items-center gap-1 whitespace-nowrap cursor-pointer"
+              className="px-2 py-1 text-xs font-normal rounded-[6px] border border-[#E4DFD4] bg-white text-[#1C1917] flex items-center gap-1 whitespace-nowrap cursor-pointer"
             >
               <MessageSquareText className="w-3 h-3" />
               <span>Mẫu Zalo</span>
@@ -202,7 +202,7 @@ export const SmartQuickFillPanel: React.FC<SmartQuickFillPanelProps> = ({
                 type="button"
                 onClick={() => onLoadSampleGds(code)}
                 title={SAMPLE_GDS_TEXT[code]}
-                className="px-2 py-1 text-[11px] font-normal rounded-[6px] border border-[#E4DFD4] bg-white text-[#1C1917] whitespace-nowrap cursor-pointer"
+                className="px-2 py-1 text-xs font-normal rounded-[6px] border border-[#E4DFD4] bg-white text-[#1C1917] whitespace-nowrap cursor-pointer"
               >
                 {code}
               </button>
@@ -252,7 +252,7 @@ export const SmartQuickFillPanel: React.FC<SmartQuickFillPanelProps> = ({
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
-                <span className="absolute bottom-1 left-1.5 right-1.5 truncate text-[10px] font-normal bg-white border border-[#E4DFD4] text-[#1C1917] rounded-[6px] px-1.5 py-0.5">
+                <span className="absolute bottom-1 left-1.5 right-1.5 truncate text-xs font-normal bg-white border border-[#E4DFD4] text-[#1C1917] rounded-[6px] px-1.5 py-0.5">
                   {pastedImage.name}
                 </span>
               </div>
@@ -266,10 +266,10 @@ export const SmartQuickFillPanel: React.FC<SmartQuickFillPanelProps> = ({
                   <ImagePlus className="w-4 h-4 brand-text" />
                   <Upload className="w-3.5 h-3.5" />
                 </div>
-                <span className="text-[11.5px] font-normal text-[#1C1917] leading-tight">
+                <span className="text-xs font-normal text-[#1C1917] leading-tight">
                   Dán ảnh (Ctrl+V) / Tải ảnh
                 </span>
-                <span className="text-[10.5px] text-[#1C1917] leading-tight">
+                <span className="text-xs text-[#1C1917] leading-tight">
                   Booking web, CCCD, Hộ chiếu
                 </span>
               </button>
@@ -313,7 +313,7 @@ export const SmartQuickFillPanel: React.FC<SmartQuickFillPanelProps> = ({
               <CheckCircle2 className="w-4 h-4 brand-text shrink-0 mt-0.5 sm:mt-0" />
               <div className="min-w-0 text-xs text-[#1C1917]">
                 <span className="font-normal">{lastSummary.noticeText}</span>
-                <span className="ml-1.5 text-[11px] text-[#1C1917] font-tabular">
+                <span className="ml-1.5 text-xs text-[#1C1917] font-tabular">
                   ({lastSummary.filledFieldsCount} trường ·{' '}
                   {lastSummary.source === 'gemini' ? 'AI Gemini' : 'Bóc tách nhanh'})
                 </span>

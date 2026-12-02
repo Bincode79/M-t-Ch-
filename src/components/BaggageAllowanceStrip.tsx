@@ -146,7 +146,7 @@ export const BaggageAllowanceStrip: React.FC<BaggageAllowanceStripProps> = ({
           )}
         </div>
         <div className="min-w-0 leading-tight">
-          <div className="flex items-center gap-1.5 text-[11px] text-[#1C1917]">
+          <div className="flex items-center gap-1.5 text-xs text-[#1C1917]">
             <span className="font-normal">Ký gửi</span>
             <span aria-hidden="true">·</span>
             <span className="font-normal text-[#1C1917]">
@@ -173,7 +173,7 @@ export const BaggageAllowanceStrip: React.FC<BaggageAllowanceStripProps> = ({
           )}
         </div>
         <div className="min-w-0 leading-tight">
-          <div className="flex items-center gap-1.5 text-[11px] text-[#1C1917]">
+          <div className="flex items-center gap-1.5 text-xs text-[#1C1917]">
             <span className="font-normal">Xách tay</span>
             <span aria-hidden="true">·</span>
             <span className="font-normal text-[#1C1917] truncate">
@@ -188,7 +188,7 @@ export const BaggageAllowanceStrip: React.FC<BaggageAllowanceStripProps> = ({
         </div>
       </div>
 
-      <div className="sm:col-span-2 text-[11px] text-[#1C1917] flex items-center justify-between gap-2">
+      <div className="sm:col-span-2 text-xs text-[#1C1917] flex items-center justify-between gap-2">
         <span>
           Tiêu chuẩn hành lý hạng <span className="font-normal text-[#1C1917]">{fareLabel}</span> ·{' '}
           <span className="font-normal text-[#1C1917]">

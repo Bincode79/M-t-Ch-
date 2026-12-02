@@ -226,6 +226,18 @@ export default function App() {
     booking: true,
   });
 
+  const SECTION_LABELS: Record<string, string> = {
+    quickFill: 'Nhập nhanh',
+    airline: 'Hãng bay',
+    passengers: 'Hành khách',
+    boarding: 'Lên máy bay',
+    flight: 'Chuyến bay',
+    pricing: 'Giá vé',
+    addOns: 'Dịch vụ thêm',
+    pnr: 'Mã PNR',
+    booking: 'Đặt chỗ',
+  };
+
   const toggleSection = (key: string) => {
     setSectionVisibility((prev) => ({ ...prev, [key]: !prev[key] }));
   };
@@ -1388,18 +1400,18 @@ export default function App() {
             <button
               type="button"
               onClick={() => openAddressBook(null)}
-              className="px-3 py-1.5 rounded-[6px] bg-transparent hover:bg-white/10 border border-white text-white text-xs font-medium flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="btn btn-header"
             >
-              <BookUser className="w-3.5 h-3.5" />
+              <BookUser className="w-4 h-4" />
               <span className="hidden sm:inline">Sổ hành khách ({savedContacts.length})</span>
               <span className="sm:hidden">Sổ HK</span>
             </button>
             <button
               type="button"
               onClick={() => setAgencyModalOpen(true)}
-              className="px-3 py-1.5 rounded-[6px] bg-transparent hover:bg-white/10 border border-white text-white text-xs font-medium flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="btn btn-header"
             >
-              <Building2 className="w-3.5 h-3.5" />
+              <Building2 className="w-4 h-4" />
               <span className="hidden sm:inline">Cấu hình đại lý</span>
               <span className="sm:hidden">Đại lý</span>
             </button>
@@ -1416,7 +1428,7 @@ export default function App() {
                   key={tab.id}
                   type="button"
                   onClick={() => handleSwitchMode(tab.id)}
-                  className={`flex-1 min-w-max py-2.5 px-2.5 sm:px-3 text-[12px] sm:text-[12.5px] font-semibold border-b-[3px] flex items-center justify-center gap-1 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                  className={`flex-1 min-w-max py-3 px-3 sm:px-4 text-sm font-semibold border-b-[3px] flex items-center justify-center gap-1 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                     active
                       ? 'text-white border-white bg-white/10'
                       : 'text-white/80 hover:text-white border-transparent'
@@ -1432,7 +1444,7 @@ export default function App() {
       </header>
 
       {/* THANH CHUYỂN NHANH TRÊN MOBILE / TABLET */}
-      <div className="lg:hidden sticky top-[91px] z-30 bg-white border-b border-[#E4DFD4] px-3 py-2 flex gap-2">
+      <div className="lg:hidden sticky top-[114px] z-30 bg-white border-b border-[#E4DFD4] px-3 py-2 flex gap-2">
         <button
           type="button"
           onClick={() => setMobileView('form')}
@@ -1454,7 +1466,7 @@ export default function App() {
       </div>
 
       {/* KHÔNG GIAN LÀM VIỆC CHÍNH */}
-      <main className="flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-4 sm:py-6 grid grid-cols-1 lg:grid-cols-[minmax(360px,0.74fr)_minmax(0,1.26fr)] xl:grid-cols-[minmax(390px,0.72fr)_minmax(0,1.28fr)] lg:items-start gap-5 lg:gap-6">
+      <main className="flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-4 sm:py-6 grid grid-cols-1 lg:grid-cols-[minmax(380px,0.78fr)_minmax(0,1.22fr)] xl:grid-cols-[minmax(440px,0.8fr)_minmax(0,1.2fr)] lg:items-start gap-5 lg:gap-6">
         {/* CỘT TRÁI: BIỂU MẪU NGHIỆP VỤ */}
         <section
           className={`min-w-0 space-y-4 ${
@@ -1466,20 +1478,20 @@ export default function App() {
             className="flex flex-wrap items-center justify-between gap-2 mb-3 p-3 rounded-lg bg-slate-50 border border-slate-200"
           >
             <div className="flex items-center gap-2">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+              <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
                 Hiển thị mục
               </span>
               <button
                 type="button"
                 onClick={() => toggleAllSections(true)}
-                className="px-2 py-1 rounded-md border border-slate-300 bg-white text-[10px] font-bold text-slate-900 hover:bg-slate-100 transition-colors whitespace-nowrap cursor-pointer"
+                className="btn btn-secondary btn-sm"
               >
                 Mở rộng tất cả
               </button>
               <button
                 type="button"
                 onClick={() => toggleAllSections(false)}
-                className="px-2 py-1 rounded-md border border-slate-300 bg-white text-[10px] font-bold text-slate-900 hover:bg-slate-100 transition-colors whitespace-nowrap cursor-pointer"
+                className="btn btn-secondary btn-sm"
               >
                 Thu gọn tất cả
               </button>
@@ -1490,14 +1502,10 @@ export default function App() {
                   key={key}
                   type="button"
                   onClick={() => toggleSection(key)}
-                  className={`px-2 py-1 rounded-md border text-[10px] font-bold transition-colors whitespace-nowrap cursor-pointer ${
-                    visible
-                      ? 'border-brand-border brand-bg-soft brand-text'
-                      : 'border-slate-300 bg-white text-slate-900 hover:bg-slate-100'
-                  }`}
+                  className={`btn btn-sm ${visible ? 'btn-chip-on' : 'btn-secondary'}`}
                 >
                   {visible ? <ChevronUp className="w-3 h-3 mr-1" /> : <ChevronDown className="w-3 h-3 mr-1" />}
-                  {key}
+                  {SECTION_LABELS[key] ?? key}
                 </button>
               ))}
             </div>
@@ -1647,7 +1655,7 @@ export default function App() {
                       style={{ width: '46px', height: '34px' }}
                     />
                     <div className="relative z-10 pr-10">
-                      <div className="text-[10px] font-normal uppercase tracking-[0.08em] text-[#1C1917]">
+                      <div className="text-xs font-normal uppercase tracking-[0.08em] text-[#1C1917]">
                         Thông tin hãng đang chọn
                       </div>
                       <div className="mt-1 text-xs font-normal leading-snug text-[#1C1917]">
@@ -1786,7 +1794,7 @@ export default function App() {
                             <span className="font-mono-num font-bold">{b.pnr}</span> ·{' '}
                             <span className="font-bold">{b.flightNo}</span> ({b.route})
                           </div>
-                          <div className="text-[11px] text-[#1C1917] truncate">
+                          <div className="text-xs text-[#1C1917] truncate">
                             {b.pax} · Hạn: {b.timeLimit}
                           </div>
                         </div>
@@ -1900,6 +1908,83 @@ export default function App() {
             </div>
           )}
 
+          {/* THÔNG TIN THẺ LÊN MÁY BAY (BOARDING PASS) - HIỆN Ở TAB 4 & 5 */}
+          {isEticket && sectionVisibility.boarding && (
+            <div className="bg-white rounded-[6px] border border-[#E4DFD4] p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <h2 className="text-sm font-bold text-[#1C1917]">
+                    Thông tin thẻ lên máy bay (Boarding Pass)
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => toggleSection('boarding')}
+                    className={`p-1 rounded-md border transition-colors whitespace-nowrap cursor-pointer ${
+                      sectionVisibility.boarding
+                        ? 'border-brand-border brand-bg-soft brand-text'
+                        : 'border-slate-300 bg-white text-slate-900 hover:bg-slate-100'
+                    }`}
+                  >
+                    {sectionVisibility.boarding ? (
+                      <ChevronUp className="w-3 h-3" />
+                    ) : (
+                      <ChevronDown className="w-3 h-3" />
+                    )}
+                  </button>
+                </div>
+                <span className="text-xs font-semibold text-slate-500">
+                  {isBoarding ? 'Thẻ lên máy bay' : 'Tùy chọn thêm'}
+                </span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-slate-900 mb-1">
+                    Số ghế (Seat)
+                  </label>
+                  <input
+                    type="text"
+                    value={seatNumber}
+                    onChange={(e) => setSeatNumber(e.target.value.toUpperCase())}
+                    placeholder="VD: 12A"
+                    className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 font-mono-num font-medium uppercase bg-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-900 mb-1">
+                    Cửa ra tàu bay (Gate)
+                  </label>
+                  <input
+                    type="text"
+                    value={boardingGate}
+                    onChange={(e) => setBoardingGate(e.target.value.toUpperCase())}
+                    placeholder="VD: 14 hoặc A4"
+                    className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 font-mono-num font-medium uppercase bg-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-900 mb-1">
+                    Giờ lên máy bay (Boarding)
+                  </label>
+                  <input
+                    type="text"
+                    value={boardingTime}
+                    onChange={(e) => setBoardingTime(e.target.value)}
+                    placeholder="VD: 18:45"
+                    className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 font-mono-num bg-white"
+                  />
+                </div>
+              </div>
+              <div className="pt-2.5 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs text-slate-600">
+                  Chặng bay: {flight.flightNo.toUpperCase()} · {flight.originCity}-{flight.destCity}
+                </span>
+                <span className="text-xs text-slate-600 font-mono-num">
+                  PNR: {flight.pnr.toUpperCase() || '---'}
+                </span>
+              </div>
+            </div>
+          )}
+
           {/* THÔNG TIN HÀNH KHÁCH (NỘI ĐỊA / QUỐC TẾ) - HIỆN Ở TAB 2, 3, 4 */}
           {!isQuote && sectionVisibility.passengers && (
             <div className="bg-white rounded-[6px] border border-[#E4DFD4] p-4 space-y-3">
@@ -1987,7 +2072,7 @@ export default function App() {
                     }))
                   }
                   title="Che một phần số giữa khi gửi ảnh công khai/Zalo (VD: 0011****2345 / 0912***678)"
-                  className={`px-2.5 py-1 rounded-md text-[11px] font-bold border flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+                  className={`px-2.5 py-1 rounded-md text-xs font-bold border flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
                     passengerPrivacy.maskSensitive
                       ? 'brand-border brand-bg-soft brand-text'
                       : 'border-slate-300 bg-white text-[#1C1917] hover:bg-slate-100'
@@ -2043,7 +2128,7 @@ export default function App() {
 
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                       <div className="sm:col-span-2">
-                        <label className="block text-[11px] font-medium text-slate-900 mb-0.5">
+                        <label className="block text-xs font-medium text-slate-900 mb-0.5">
                           Họ và tên (không dấu)
                         </label>
                         <input
@@ -2056,7 +2141,7 @@ export default function App() {
                         />
                       </div>
                       <div>
-                        <label className="block text-[11px] font-medium text-slate-900 mb-0.5">
+                        <label className="block text-xs font-medium text-slate-900 mb-0.5">
                           Giới tính
                         </label>
                         <select
@@ -2075,7 +2160,7 @@ export default function App() {
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                       {!isIntl ? (
                         <div>
-                        <label className="block text-[11px] font-medium text-slate-900 mb-0.5">
+                        <label className="block text-xs font-medium text-slate-900 mb-0.5">
                             Số CCCD
                           </label>
                           <input
@@ -2088,7 +2173,7 @@ export default function App() {
                       ) : (
                         <>
                           <div>
-                        <label className="block text-[11px] font-medium text-slate-900 mb-0.5">
+                        <label className="block text-xs font-medium text-slate-900 mb-0.5">
                               Số hộ chiếu (Passport)
                             </label>
                             <input
@@ -2105,7 +2190,7 @@ export default function App() {
                             />
                           </div>
                           <div>
-                        <label className="block text-[11px] font-medium text-slate-900 mb-0.5">
+                        <label className="block text-xs font-medium text-slate-900 mb-0.5">
                               Ngày hết hạn hộ chiếu
                             </label>
                             <input
@@ -2120,7 +2205,7 @@ export default function App() {
                         </>
                       )}
                       <div>
-                        <label className="block text-[11px] font-medium text-slate-900 mb-0.5">
+                        <label className="block text-xs font-medium text-slate-900 mb-0.5">
                           Ngày tháng năm sinh
                         </label>
                         <input
@@ -2131,7 +2216,7 @@ export default function App() {
                         />
                       </div>
                       <div className={isIntl ? 'sm:col-span-3' : ''}>
-                        <label className="block text-[11px] font-medium text-slate-900 mb-0.5">
+                        <label className="block text-xs font-medium text-slate-900 mb-0.5">
                           Số điện thoại
                         </label>
                         <input
@@ -2145,7 +2230,7 @@ export default function App() {
 
                     {isEticket && (
                       <div>
-                        <label className="block text-[11px] font-medium text-slate-900 mb-0.5">
+                        <label className="block text-xs font-medium text-slate-900 mb-0.5">
                           Số vé điện tử (13 số IATA)
                         </label>
                         <input
@@ -2177,7 +2262,7 @@ export default function App() {
                     onClick={() => openAddressBook(null)}
                     className="px-3 py-1.5 rounded-lg border brand-border brand-bg-soft brand-text hover:opacity-90 text-xs font-bold flex items-center gap-1.5 transition-opacity whitespace-nowrap cursor-pointer"
                   >
-                    <BookUser className="w-3.5 h-3.5" />
+                    <BookUser className="w-4 h-4" />
                     <span>Nhập hành khách ({savedContacts.length})</span>
                   </button>
                 </div>
@@ -2226,7 +2311,7 @@ export default function App() {
 
               {/* Thanh Hoàn tác / Làm lại lịch sử chỉnh sửa (tối đa 5 bước) */}
               <div className="flex items-center gap-1.5 shrink-0">
-                <span className="text-[11px] font-tabular text-[#1C1917] mr-0.5">
+                <span className="text-xs font-tabular text-[#1C1917] mr-0.5">
                   Lịch sử: {flightUndoCount}/{flightMaxHistory}
                 </span>
                 <button
@@ -2255,10 +2340,10 @@ export default function App() {
             {/* CHỌN NHANH HẠNG VÉ & HÀNH LÝ THEO TỪNG HÃNG */}
             <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="text-[11px] font-bold text-slate-900">
+                <div className="text-xs font-bold text-slate-900">
                   Chọn nhanh hạng vé & tiêu chuẩn hành lý của hãng:
                 </div>
-                <span className="text-[11px] font-mono-num text-[#1C1917]">
+                <span className="text-xs font-mono-num text-[#1C1917]">
                   {airline.iata} · {airline.ticketPrefix}
                 </span>
               </div>
@@ -2270,7 +2355,7 @@ export default function App() {
                       key={fc.label}
                       type="button"
                       onClick={() => handleApplyFarePreset(idx)}
-                      className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition-colors whitespace-nowrap cursor-pointer ${
+                      className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
                         active
                           ? 'surface-brand shadow-xs'
                           : 'bg-white border border-slate-300 text-slate-900 hover:bg-slate-100'
@@ -2532,7 +2617,7 @@ export default function App() {
                         'qrCustomData',
                       )
                     }
-                    className="px-2 py-1 rounded-md border brand-border brand-bg-soft brand-text hover:opacity-90 text-[11px] font-bold flex items-center gap-1 transition-opacity whitespace-nowrap cursor-pointer"
+                    className="px-2 py-1 rounded-md border brand-border brand-bg-soft brand-text hover:opacity-90 text-xs font-bold flex items-center gap-1 transition-opacity whitespace-nowrap cursor-pointer"
                   >
                     <Link2 className="w-3 h-3" />
                     <span>Link tra cứu {airline.iata}</span>
@@ -2548,7 +2633,7 @@ export default function App() {
                         'qrCustomData',
                       )
                     }
-                    className="px-2 py-1 rounded-md border border-slate-300 bg-white hover:bg-slate-100 text-[11px] font-bold text-slate-800 transition-colors whitespace-nowrap cursor-pointer"
+                    className="px-2 py-1 rounded-md border border-slate-300 bg-white hover:bg-slate-100 text-xs font-bold text-slate-800 transition-colors whitespace-nowrap cursor-pointer"
                   >
                     Tóm tắt chuyến bay
                   </button>
@@ -2558,7 +2643,7 @@ export default function App() {
                       onClick={() =>
                         setFlight((prev) => ({ ...prev, qrCustomData: '' }), 'qrCustomData')
                       }
-                      className="px-2 py-1 rounded-md border border-slate-300 bg-white hover:bg-slate-100 text-[11px] font-bold text-[#1C1917] flex items-center gap-1 transition-colors whitespace-nowrap cursor-pointer"
+                      className="px-2 py-1 rounded-md border border-slate-300 bg-white hover:bg-slate-100 text-xs font-bold text-[#1C1917] flex items-center gap-1 transition-colors whitespace-nowrap cursor-pointer"
                     >
                       <RotateCcw className="w-3 h-3" />
                       <span>Mặc định</span>
@@ -2580,7 +2665,7 @@ export default function App() {
                 className="w-full rounded-[6px] border border-[#E4DFD4] bg-white px-3 py-2 text-xs font-mono-num text-slate-900"
               />
 
-              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#1C1917]">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#1C1917]">
                 <span className="truncate">
                   Đang mã hóa vào QR:{' '}
                   <span className="font-mono-num font-bold text-slate-900">
@@ -2783,72 +2868,72 @@ export default function App() {
 
         {/* CỘT PHẢI: XEM TRƯỚC PHIẾU & XUẤT ẢNH */}
         <section
-          className={`min-w-0 space-y-3 lg:sticky lg:top-[100px] lg:max-h-[calc(100vh-112px)] lg:overflow-y-auto lg:pr-2 ${
+          className={`min-w-0 space-y-3 lg:sticky lg:top-[118px] lg:max-h-[calc(100vh-130px)] lg:overflow-y-auto lg:pr-2 ${
             mobileView === 'form' ? 'hidden lg:block' : 'block'
           }`}
         >
           {/* THANH CÔNG CỤ XUẤT ẢNH & PDF */}
-          <div className="bg-white rounded-[6px] border border-[#E4DFD4] p-3 flex flex-col items-start gap-2 xl:flex-row xl:items-center xl:justify-between">
-            <span className="text-xs font-bold text-slate-900 whitespace-nowrap">
+          <div className="bg-white rounded-[6px] border border-[#E4DFD4] p-3 flex flex-col items-start gap-2 2xl:flex-row 2xl:items-center 2xl:justify-between">
+            <span className="text-sm font-semibold text-slate-900 whitespace-nowrap">
               Xuất phiếu gửi khách:
             </span>
-            <div className="flex flex-wrap items-center gap-1.5 w-full xl:w-auto">
+            <div className="flex flex-wrap items-center gap-2 w-full 2xl:w-auto">
               <button
                 type="button"
                 disabled={isExporting}
                 onClick={handleShareImage}
-              className="flex-1 sm:flex-initial px-3 py-2 rounded-[6px] surface-brand text-xs font-bold flex items-center justify-center gap-1.5 hover:opacity-95 disabled:opacity-60 transition-opacity whitespace-nowrap shrink-0 cursor-pointer"
+              className="btn btn-primary flex-1 sm:flex-initial"
               >
-                <Share2 className="w-3.5 h-3.5" />
+                <Share2 className="w-4 h-4" />
                 <span>Gửi Zalo / Chia sẻ</span>
               </button>
               <button
                 type="button"
                 disabled={isExporting}
                 onClick={handleCopyImage}
-                className="px-2.5 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-900 text-xs font-bold flex items-center gap-1 disabled:opacity-60 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                className="btn btn-secondary"
               >
-                <Copy className="w-3.5 h-3.5" />
+                <Copy className="w-4 h-4" />
                 <span>Copy ảnh</span>
               </button>
               <button
                 type="button"
                 disabled={isExporting}
                 onClick={handleDownloadPng}
-                className="px-2.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center gap-1 disabled:opacity-60 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                className="btn btn-secondary"
               >
-                <Download className="w-3.5 h-3.5" />
+                <Download className="w-4 h-4" />
                 <span>Tải PNG</span>
               </button>
               <button
                 type="button"
                 disabled={isExporting}
                 onClick={handleDownloadPdf}
-                className="px-2.5 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-900 text-xs font-bold flex items-center gap-1 disabled:opacity-60 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                className="btn btn-secondary"
               >
-                <FileText className="w-3.5 h-3.5" />
+                <FileText className="w-4 h-4" />
                 <span>Tải PDF</span>
               </button>
               <button
                 type="button"
                 disabled={isExporting}
                 onClick={handlePrintTicket}
-                className="px-2.5 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-900 text-xs font-bold flex items-center gap-1 disabled:opacity-60 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                className="btn btn-secondary"
               >
-                <Printer className="w-3.5 h-3.5" />
+                <Printer className="w-4 h-4" />
                 <span>In vé</span>
               </button>
               <button
                 type="button"
                 onClick={handleCopyEmailContent}
-                className="px-2.5 py-2 rounded-lg border brand-border brand-bg-soft brand-text hover:opacity-90 text-xs font-bold flex items-center gap-1.5 transition-opacity whitespace-nowrap shrink-0 cursor-pointer"
+                className="btn btn-secondary"
               >
                 {emailCopied ? (
-                  <Check className="w-3.5 h-3.5" />
+                  <Check className="w-4 h-4" />
                 ) : (
-                  <Mail className="w-3.5 h-3.5" />
+                  <Mail className="w-4 h-4" />
                 )}
-                <span>{emailCopied ? 'Đã sao chép email' : 'Sao chép nội dung email'}</span>
+                <span>{emailCopied ? 'Đã sao chép' : 'Sao chép email'}</span>
               </button>
             </div>
           </div>
@@ -2880,6 +2965,7 @@ export default function App() {
                   pricing={pricing}
                   agency={agency}
                   passengerPrivacy={passengerPrivacy}
+                  boardingPass={{ seatNumber, boardingGate, boardingTime }}
                 />
               </div>
             </div>

@@ -2,11 +2,19 @@ import React from 'react';
 import { AirlineCode } from '../types/airline';
 import vnBadge from '../assets/logos/vn-badge.png';
 import vnWordmark from '../assets/logos/vn-wordmark.png';
+import vnWordmarkTight from '../assets/logos/vn-wordmark-tight.png';
 import vnLotus from '../assets/logos/vn-lotus.png';
 import vnTail from '../assets/logos/vn-tail.png';
 import vjBadge from '../assets/logos/vj-badge.png';
 import vjWordmark from '../assets/logos/vj-wordmark.png';
+import vjWordmarkTight from '../assets/logos/vj-wordmark-tight.png';
 import vjAircraft from '../assets/logos/vj-aircraft.png';
+import bambooWordmark from '../assets/logos/bamboo-wordmark.png';
+import bambooMark from '../assets/logos/bamboo-mark.png';
+import vietravelWordmark from '../assets/logos/vietravel-wordmark.png';
+import vietravelMark from '../assets/logos/vietravel-mark.png';
+import pacificWordmark from '../assets/logos/pacific-wordmark.png';
+import pacificMark from '../assets/logos/pacific-mark.png';
 
 interface LogoProps { airline: AirlineCode; size?: number; }
 type MarkProps = { width: number; height: number };
@@ -18,6 +26,28 @@ export interface AirlineTailFinProps {
   style?: React.CSSProperties;
   size?: TailFinSize;
 }
+
+export interface AirlineLogoCompactProps {
+  airline: AirlineCode;
+  height?: number;
+  className?: string;
+}
+
+/** Official full-colour wordmarks, trimmed to their artwork bounds. */
+const WORDMARKS: Record<AirlineCode, { src: string; alt: string }> = {
+  VNA: { src: vnWordmarkTight, alt: 'Vietnam Airlines' },
+  VJ: { src: vjWordmarkTight, alt: 'Vietjet Air' },
+  QH: { src: bambooWordmark, alt: 'Bamboo Airways' },
+  VU: { src: vietravelWordmark, alt: 'Vietravel Airlines' },
+  BL: { src: pacificWordmark, alt: 'Pacific Airlines' },
+};
+
+/** Official emblem/mark crops used where only a compact square is available. */
+const MARKS: Partial<Record<AirlineCode, { src: string; alt: string }>> = {
+  QH: { src: bambooMark, alt: 'Bamboo Airways' },
+  VU: { src: vietravelMark, alt: 'Vietravel Airlines' },
+  BL: { src: pacificMark, alt: 'Pacific Airlines' },
+};
 
 const BambooMark: React.FC<MarkProps> = ({ width, height }) => (
   <svg width={width} height={height} viewBox="0 0 56 40" fill="none" aria-label="Bamboo Airways" role="img" shapeRendering="geometricPrecision">
@@ -39,12 +69,26 @@ const PacificMark: React.FC<MarkProps> = ({ width, height }) => (
   </svg>
 );
 
-const FullLogo: React.FC<{ name: string; color: string; mark: React.ReactNode }> = ({ name, color, mark }) => (
-  <div className="flex items-center gap-2.5">
-    <span className="flex shrink-0 items-center justify-center" style={{ shapeRendering: 'geometricPrecision' }}>{mark}</span>
-    <span className="font-heading text-[16px] font-semibold leading-none" style={{ color, fontFamily: 'Be Vietnam Pro, sans-serif' }}>{name}</span>
-  </div>
-);
+/**
+ * Compact wordmark lockup for tight surfaces such as the ticket route bar and
+ * footer, where the official brand mark must stay legible at a small size.
+ */
+export const AirlineLogoCompact: React.FC<AirlineLogoCompactProps> = ({
+  airline,
+  height = 22,
+  className,
+}) => {
+  const wordmark = WORDMARKS[airline];
+
+  return (
+    <img
+      src={wordmark.src}
+      alt={wordmark.alt}
+      className={`block w-auto max-w-full object-contain object-left ${className ?? ''}`}
+      style={{ height }}
+    />
+  );
+};
 
 export const AirlineLogoMini: React.FC<LogoProps> = ({ airline, size = 28 }) => {
   if (airline === 'VNA' || airline === 'VJ') {
@@ -60,32 +104,57 @@ export const AirlineLogoMini: React.FC<LogoProps> = ({ airline, size = 28 }) => 
     );
   }
 
+  const mark = MARKS[airline];
+
   return (
     <span className="flex items-center justify-center" style={{ width: size, height: size }}>
-      {airline === 'QH' && <BambooMark width={Math.round(size * 0.92)} height={Math.round(size * 0.66)} />}
-      {airline === 'VU' && <VietravelMark width={Math.round(size * 0.96)} height={Math.round(size * 0.64)} />}
-      {airline === 'BL' && <PacificMark width={Math.round(size * 0.96)} height={Math.round(size * 0.64)} />}
+      {mark ? (
+        <img
+          src={mark.src}
+          alt={mark.alt}
+          className="block max-h-full max-w-full object-contain"
+        />
+      ) : (
+        <>
+          {airline === 'QH' && <BambooMark width={Math.round(size * 0.92)} height={Math.round(size * 0.66)} />}
+          {airline === 'VU' && <VietravelMark width={Math.round(size * 0.96)} height={Math.round(size * 0.64)} />}
+          {airline === 'BL' && <PacificMark width={Math.round(size * 0.96)} height={Math.round(size * 0.64)} />}
+        </>
+      )}
     </span>
   );
 };
 
 export const AirlineLogoFull: React.FC<LogoProps> = ({ airline }) => {
+  const wordmark = WORDMARKS[airline];
+
   switch (airline) {
     case 'VNA':
-      return <img src={vnWordmark} alt="Vietnam Airlines" className="h-10 w-[200px] max-w-full object-contain object-left" />;
+      return (
+        <img
+          src={vnWordmark}
+          alt={wordmark.alt}
+          className="h-10 w-[200px] max-w-full object-contain object-left"
+        />
+      );
     case 'VJ':
       return (
-        <span className="relative block h-10 w-[150px] max-w-full overflow-hidden" aria-label="Vietjet Air">
+        <span className="relative block h-10 w-[150px] max-w-full overflow-hidden" aria-label={wordmark.alt}>
           <img
             src={vjWordmark}
-            alt="Vietjet Air"
+            alt={wordmark.alt}
             className="absolute left-0 top-1/2 w-full -translate-y-1/2 object-contain"
           />
         </span>
       );
-    case 'QH': return <FullLogo name="Bamboo Airways" color="#1F7A34" mark={<BambooMark width={42} height={30} />} />;
-    case 'VU': return <FullLogo name="Vietravel Airlines" color="#0E2A4A" mark={<VietravelMark width={42} height={28} />} />;
-    case 'BL': return <FullLogo name="Pacific Airlines" color="#0C2F6B" mark={<PacificMark width={42} height={28} />} />;
+    default:
+      return (
+        <img
+          src={wordmark.src}
+          alt={wordmark.alt}
+          className="block h-10 w-auto max-w-full object-contain object-left"
+        />
+      );
   }
 };
 
