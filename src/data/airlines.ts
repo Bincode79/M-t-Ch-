@@ -38,6 +38,7 @@ export const AIRLINES: Record<AirlineCode, AirlineConfig> = {
     primaryRgb: '0, 121, 140',
     secondaryRgb: '0, 80, 94',
     accentRgb: '226, 176, 7',
+    theme: { titleFont: 'serif', band: 'solid', radius: 6, topStripe: 7, accentStripe: 3, accentRule: true },
   },
   VJ: {
     code: 'VJ',
@@ -67,6 +68,7 @@ export const AIRLINES: Record<AirlineCode, AirlineConfig> = {
     primaryRgb: '227, 28, 35',
     secondaryRgb: '177, 18, 24',
     accentRgb: '255, 209, 0',
+    theme: { titleFont: 'sans', band: 'outline', radius: 10, topStripe: 10, accentStripe: 4, accentRule: false },
   },
   QH: {
     code: 'QH',
@@ -96,6 +98,7 @@ export const AIRLINES: Record<AirlineCode, AirlineConfig> = {
     primaryRgb: '31, 122, 52',
     secondaryRgb: '20, 86, 38',
     accentRgb: '141, 198, 63',
+    theme: { titleFont: 'sans', band: 'tint', radius: 12, topStripe: 6, accentStripe: 0, accentRule: false },
   },
   VU: {
     code: 'VU',
@@ -124,6 +127,7 @@ export const AIRLINES: Record<AirlineCode, AirlineConfig> = {
     primaryRgb: '14, 42, 74',
     secondaryRgb: '8, 26, 48',
     accentRgb: '245, 183, 0',
+    theme: { titleFont: 'serif', band: 'solid', radius: 2, topStripe: 6, accentStripe: 2, accentRule: true },
   },
   BL: {
     code: 'BL',
@@ -152,6 +156,7 @@ export const AIRLINES: Record<AirlineCode, AirlineConfig> = {
     primaryRgb: '10, 79, 166',
     secondaryRgb: '6, 48, 106',
     accentRgb: '241, 90, 34',
+    theme: { titleFont: 'sans', band: 'solid', radius: 0, topStripe: 8, accentStripe: 3, accentRule: true },
   },
 };
 

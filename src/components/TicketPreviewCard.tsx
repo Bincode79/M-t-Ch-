@@ -171,13 +171,58 @@ const TicketQrCodeSvg: React.FC<{ payload: string; px?: number }> = ({ payload, 
   );
 };
 
+// Section band look differs per airline (solid / outline / tint) — see AirlineConfig.theme.
+function bandStyle(airline: AirlineConfig): React.CSSProperties {
+  const t = airline.theme;
+  if (t.band === 'outline') {
+    return {
+      backgroundColor: '#FFFFFF',
+      color: airline.primary,
+      border: `2px solid ${airline.primary}`,
+      borderRadius: `${t.radius}px`,
+      '--band-fg': airline.primary,
+      '--band-pill-bg': airline.accent,
+      '--band-pill-fg': '#1C1917',
+      '--band-pill-bd': airline.accent,
+    } as React.CSSProperties;
+  }
+  if (t.band === 'tint') {
+    return {
+      backgroundColor: airline.soft,
+      color: airline.secondary,
+      borderLeft: `5px solid ${airline.primary}`,
+      borderRadius: `${t.radius}px`,
+      '--band-fg': airline.secondary,
+      '--band-pill-bg': '#FFFFFF',
+      '--band-pill-fg': airline.primary,
+      '--band-pill-bd': airline.border,
+    } as React.CSSProperties;
+  }
+  return {
+    backgroundColor: airline.primary,
+    color: '#FFFFFF',
+    borderBottom: t.accentRule ? `3px solid ${airline.accent}` : 'none',
+    borderRadius: `${t.radius}px`,
+    '--band-fg': '#FFFFFF',
+    '--band-pill-bg': 'rgba(255,255,255,0.18)',
+    '--band-pill-fg': '#FFFFFF',
+    '--band-pill-bd': 'rgba(255,255,255,0.45)',
+  } as React.CSSProperties;
+}
+
+function titleFontStyle(airline: AirlineConfig): React.CSSProperties {
+  return airline.theme.titleFont === 'serif'
+    ? { fontFamily: '"Source Serif 4", Georgia, serif', fontWeight: 700 }
+    : { fontFamily: '"Be Vietnam Pro", sans-serif', fontWeight: 800 };
+}
+
 const BandPill: React.FC<{ children: React.ReactNode }> = ({ children }) => (
   <span
     className="text-xs font-semibold px-2.5 py-0.5 rounded-full whitespace-nowrap"
     style={{
-      color: '#FFFFFF',
-      backgroundColor: 'rgba(255,255,255,0.18)',
-      border: '1px solid rgba(255,255,255,0.45)',
+      color: 'var(--band-pill-fg, #FFFFFF)',
+      backgroundColor: 'var(--band-pill-bg, rgba(255,255,255,0.18))',
+      border: '1px solid var(--band-pill-bd, rgba(255,255,255,0.45))',
     }}
   >
     {children}
@@ -187,7 +232,7 @@ const BandPill: React.FC<{ children: React.ReactNode }> = ({ children }) => (
 const SectionTitle: React.FC<{ color: string; children: React.ReactNode }> = ({ children }) => (
   <h3
     className="text-scale-base font-bold uppercase"
-    style={{ color: '#FFFFFF', letterSpacing: '0.06em' }}
+    style={{ color: 'var(--band-fg, #FFFFFF)', letterSpacing: '0.06em' }}
   >
     {children}
   </h3>
@@ -281,7 +326,7 @@ const PaymentInfoBlock: React.FC<PaymentBlockProps> = ({
     <div className="space-y-2">
       <div
         className="flex items-center justify-between px-3.5 py-2 rounded-md"
-        style={{ backgroundColor: airline.primary, color: '#FFFFFF', borderBottom: `3px solid ${airline.accent}` }}
+        style={bandStyle(airline)}
       >
         <SectionTitle color={airline.primary}>Thanh toán trực tuyến</SectionTitle>
         <span
@@ -421,8 +466,8 @@ const BoardingPassCard: React.FC<BoardingCardProps> = ({ airline, flight, passen
               </div>
             </div>
             <div
-              className="font-serif font-bold text-right leading-tight text-[15px] @min-[520px]:text-[20px]"
-              style={{ color: airline.primary }}
+              className="text-right leading-tight text-[15px] @min-[520px]:text-[20px]"
+              style={{ ...titleFontStyle(airline), color: airline.primary }}
             >
               {cabinShort}
             </div>
@@ -579,8 +624,10 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
 
   return (
     <div id="ticket-capture-area" ref={captureRef} className="w-full tk-bg-white tk-text-ink @container">
-      <div className="w-full" style={{ height: '7px', backgroundColor: airline.primary }} />
-      <div className="w-full" style={{ height: '3px', backgroundColor: airline.accent }} />
+      <div className="w-full" style={{ height: `${airline.theme.topStripe}px`, backgroundColor: airline.primary }} />
+      {airline.theme.accentStripe > 0 && (
+        <div className="w-full" style={{ height: `${airline.theme.accentStripe}px`, backgroundColor: airline.accent }} />
+      )}
       {/* Airline identity header: white ground preserves the full-colour logo in captures. */}
       <div
         className="px-5 pt-3.5 lg:px-7 lg:pt-5 flex items-center justify-between gap-3 lg:gap-5"
@@ -620,14 +667,12 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
         }}
       >
         <h2
-          className="font-serif"
           style={{
+            ...titleFontStyle(airline),
             fontSize: '32px',
             color: airline.secondary,
-            fontFamily: '"Source Serif 4", Georgia, serif',
-            fontWeight: 700,
             lineHeight: 1.15,
-            letterSpacing: '-0.01em',
+            letterSpacing: airline.theme.titleFont === 'serif' ? '-0.01em' : '-0.02em',
             margin: 0,
           }}
         >
@@ -799,7 +844,7 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
             <div className="space-y-2">
               <div
                 className="flex items-center justify-between px-3.5 py-2 rounded-md"
-                style={{ backgroundColor: airline.primary, color: '#FFFFFF', borderBottom: `3px solid ${airline.accent}` }}
+                style={bandStyle(airline)}
               >
                 <SectionTitle color={airline.primary}>Khách hàng</SectionTitle>
                 <BandPill>{passengers.length} hành khách</BandPill>
@@ -823,7 +868,7 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
             <div className="space-y-2">
               <div
                 className="flex items-center justify-between px-3.5 py-2 rounded-md"
-                style={{ backgroundColor: airline.primary, color: '#FFFFFF', borderBottom: `3px solid ${airline.accent}` }}
+                style={bandStyle(airline)}
               >
                 <SectionTitle color={airline.primary}>Hành trình</SectionTitle>
                 <BandPill>{flight.flightNo.toUpperCase()}</BandPill>
@@ -929,7 +974,7 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
           <div className="space-y-2">
             <div
               className="flex items-center justify-between px-3.5 py-2 rounded-md"
-              style={{ backgroundColor: airline.primary, color: '#FFFFFF', borderBottom: `3px solid ${airline.accent}` }}
+              style={bandStyle(airline)}
             >
               <SectionTitle color={airline.primary}>Thông tin hành khách</SectionTitle>
               <BandPill>{isIntl ? 'Vé quốc tế' : 'Vé nội địa'}</BandPill>
@@ -1063,7 +1108,7 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
         <div className={isBoarding || isInvoice ? 'hidden' : 'space-y-2'}>
           <div
             className="flex items-center justify-between px-3.5 py-2 rounded-md"
-            style={{ backgroundColor: airline.primary, color: '#FFFFFF', borderBottom: `3px solid ${airline.accent}` }}
+            style={bandStyle(airline)}
           >
             <SectionTitle color={airline.primary}>Thông tin chuyến bay</SectionTitle>
             <BandPill>{flight.flightNo.toUpperCase()}</BandPill>
@@ -1084,8 +1129,8 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
             >
               <div className="min-w-0 flex-1 flex items-center justify-center gap-3 lg:gap-5">
                 <span
-                  className="min-w-0 flex-1 text-right font-serif leading-tight text-[17px] @min-[640px]:text-[22px]"
-                  style={{ color: '#FFFFFF', fontWeight: 700, letterSpacing: '0.01em' }}
+                  className="min-w-0 flex-1 text-right leading-tight text-[17px] @min-[640px]:text-[22px]"
+                  style={{ ...titleFontStyle(airline), color: '#FFFFFF', letterSpacing: '0.01em' }}
                 >
                   {flight.originCity}
                 </span>
@@ -1103,8 +1148,8 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
                   <span className="block @max-[520px]:hidden" style={{ width: '36px', height: 0, borderTop: '2px dashed rgba(255,255,255,0.55)' }} />
                 </span>
                 <span
-                  className="min-w-0 flex-1 text-left font-serif leading-tight text-[17px] @min-[640px]:text-[22px]"
-                  style={{ color: '#FFFFFF', fontWeight: 700, letterSpacing: '0.01em' }}
+                  className="min-w-0 flex-1 text-left leading-tight text-[17px] @min-[640px]:text-[22px]"
+                  style={{ ...titleFontStyle(airline), color: '#FFFFFF', letterSpacing: '0.01em' }}
                 >
                   {flight.destCity}
                 </span>
@@ -1291,7 +1336,7 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
           <div className="pt-1" style={{ backgroundColor: '#FFFFFF', color: '#1C1917' }}>
             <div
               className="px-3.5 py-2 mb-2.5 rounded-md flex items-center justify-between gap-2"
-              style={{ backgroundColor: airline.primary, color: '#FFFFFF', borderBottom: `3px solid ${airline.accent}` }}
+              style={bandStyle(airline)}
             >
               <SectionTitle color={airline.primary}>Chi tiết giá vé & ưu đãi</SectionTitle>
             </div>
@@ -1474,10 +1519,7 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
           >
             <div
               className="px-3.5 py-2 flex items-center justify-between"
-              style={{
-                backgroundColor: airline.primary,
-                borderBottom: '1px solid #E4DFD4',
-              }}
+              style={{ ...bandStyle(airline), borderRadius: 0 }}
             >
               <SectionTitle color={airline.primary}>Lưu ý làm thủ tục</SectionTitle>
               <BandPill>{airline.name}</BandPill>

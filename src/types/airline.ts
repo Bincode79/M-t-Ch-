@@ -19,6 +19,15 @@ export interface FareClassPreset {
   carry: string;
 }
 
+export interface AirlineTheme {
+  titleFont: 'serif' | 'sans';
+  band: 'solid' | 'outline' | 'tint';
+  radius: number; // px, for section bands and route banner
+  topStripe: number; // px height of the main top stripe
+  accentStripe: number; // px height of the accent stripe under it (0 = none)
+  accentRule: boolean; // accent underline on solid bands
+}
+
 export interface AirlineConfig {
   code: AirlineCode;
   iata: string;
@@ -41,6 +50,8 @@ export interface AirlineConfig {
   primaryRgb: string; // e.g. "0, 95, 134"
   secondaryRgb: string;
   accentRgb: string;
+  // Per-airline ticket styling so each brand looks like its own document, not one template
+  theme: AirlineTheme;
 }
 
 export interface Passenger {
