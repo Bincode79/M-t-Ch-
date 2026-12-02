@@ -4,12 +4,16 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
-import { buildVnpayUrl, readVnpayConfig, sanitizeOrderInfo, sanitizeTxnRef } from './vnpay';
+import { buildVnpayUrl, readVnpayConfig, sanitizeOrderInfo, sanitizeTxnRef, verifyVnpayReturn } from './vnpay';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const PORT = Number(process.env.PORT) || 3000;
 const isProd = process.env.NODE_ENV === 'production';
+// Model names drift fast. 'gemini-4-hydrogen' was never in the SDK's model list (only 'gemini-4-argon'
+// exists), so the smart-parse call failed upstream and the UI silently fell back to the regex parser.
+// Override with GEMINI_MODEL to pin a specific model without touching code.
+const GEMINI_MODEL = process.env.GEMINI_MODEL?.trim() || 'gemini-2.5-flash';
 
 // Validate required configuration before starting the server so failures are
 // loud and explicit instead of silently returning a disabled Gemini client.
@@ -24,6 +28,29 @@ function validateConfig(): void {
 }
 
 validateConfig();
+
+// Base64 inflates payloads by ~4/3, so a 10 MB photo arrives as ~13.3 MB of text. The old 14 MB
+// check accepted files over the advertised limit and the message contradicted the code.
+const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+const MAX_IMAGE_BASE64_CHARS = Math.ceil((MAX_IMAGE_BYTES * 4) / 3) + 1024;
+const ALLOWED_IMAGE_MIME = new Set(['image/png', 'image/jpeg', 'image/jpg', 'image/webp']);
+
+// Lightweight in-memory rate limit: the VNPay endpoint signs links with the merchant secret, so an
+// unauthenticated caller must not be able to mint them in a loop. Per-process only, which is enough
+// for a single-instance ticket desk.
+type RateBucket = { count: number; resetAt: number };
+const rateBuckets = new Map<string, RateBucket>();
+function takeRateLimit(key: string, limit: number, windowMs: number): boolean {
+  const now = Date.now();
+  const bucket = rateBuckets.get(key);
+  if (!bucket || bucket.resetAt <= now) {
+    rateBuckets.set(key, { count: 1, resetAt: now + windowMs });
+    return true;
+  }
+  if (bucket.count >= limit) return false;
+  bucket.count += 1;
+  return true;
+}
 function getGeminiClient(): GoogleGenAI | null {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
@@ -153,6 +180,14 @@ async function startServer() {
   app.use(express.json({ limit: '16mb' }));
 
   app.post('/api/vnpay/create-payment-url', (req, res) => {
+    const clientKey = (req.ip || req.socket.remoteAddress || 'unknown').replace('::ffff:', '');
+    if (!takeRateLimit(`vnpay:${clientKey}`, 30, 60_000)) {
+      res.status(429).json({
+        error: 'Bạn tạo link thanh toán quá nhanh. Vui lòng thử lại sau ít phút.',
+        code: 'RATE_LIMITED',
+      });
+      return;
+    }
     const config = readVnpayConfig(`${req.protocol}://${req.get('host')}/`);
     if (!config) {
       res.status(503).json({
@@ -175,7 +210,45 @@ async function startServer() {
     res.json({ url, txnRef, expiresAt });
   });
 
+  // VNPay redirects the payer's browser back here with the signed result. The signature must be checked
+  // server-side because VNP_HASH_SECRET never reaches the client.
+  app.post('/api/vnpay/verify-return', (req, res) => {
+    const clientKey = (req.ip || req.socket.remoteAddress || 'unknown').replace('::ffff:', '');
+    if (!takeRateLimit(`vnpay-verify:${clientKey}`, 60, 60_000)) {
+      res.status(429).json({ error: 'Bạn thử quá nhanh. Vui lòng thử lại sau ít phút.', code: 'RATE_LIMITED' });
+      return;
+    }
+    const config = readVnpayConfig(`${req.protocol}://${req.get('host')}/`);
+    if (!config) {
+      res.status(503).json({
+        error: 'Chưa cấu hình VNPay: không thể xác thực kết quả giao dịch.',
+        code: 'VNPAY_NOT_CONFIGURED',
+      });
+      return;
+    }
+    const query = (req.body || {}) as Record<string, unknown>;
+    const result = verifyVnpayReturn(config, query);
+    if (!result.valid) {
+      // Never echo "Giao dịch thành công" from an unverified payload.
+      res.status(400).json({
+        ...result,
+        message: 'Chữ ký không hợp lệ',
+        error: 'Chữ ký VNPay không hợp lệ, không thể tin kết quả này.',
+      });
+      return;
+    }
+    res.json(result);
+  });
+
   app.post('/api/smart-parse', async (req, res) => {
+    const clientKey = (req.ip || req.socket.remoteAddress || 'unknown').replace('::ffff:', '');
+    if (!takeRateLimit(`parse:${clientKey}`, 40, 60_000)) {
+      res.status(429).json({
+        error: 'Bạn phân tích quá nhanh. Vui lòng thử lại sau ít phút.',
+        code: 'RATE_LIMITED',
+      });
+      return;
+    }
     const body = (req.body || {}) as SmartParseRequestBody;
     const rawText = typeof body.text === 'string' ? body.text.trim() : '';
     const imageMime = typeof body.image?.mimeType === 'string' ? body.image.mimeType.trim() : '';
@@ -191,14 +264,14 @@ async function startServer() {
     }
 
     if (hasImage) {
-      if (!imageMime.startsWith('image/')) {
+      if (!ALLOWED_IMAGE_MIME.has(imageMime.toLowerCase())) {
         res.status(400).json({
           error: 'Định dạng tệp không hợp lệ. Vui lòng dùng ảnh PNG, JPG hoặc WEBP.',
           code: 'INVALID_IMAGE_TYPE',
         });
         return;
       }
-      if (imageData.length > 14 * 1024 * 1024) {
+      if (imageData.length > MAX_IMAGE_BASE64_CHARS) {
         res.status(413).json({
           error: 'Ảnh quá lớn. Vui lòng chọn ảnh dưới 10MB.',
           code: 'IMAGE_TOO_LARGE',
@@ -245,14 +318,18 @@ async function startServer() {
 
       parts.push({ text: promptText });
 
+      const thinkingConfig = GEMINI_MODEL.startsWith('gemini-2.5')
+        ? { thinkingBudget: 0 }
+        : { thinkingLevel: ThinkingLevel.LOW };
+
       const response = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
+        model: GEMINI_MODEL,
         contents: { parts },
         config: {
           systemInstruction: SMART_PARSE_SYSTEM_INSTRUCTION,
           responseMimeType: 'application/json',
           responseSchema: SMART_PARSE_RESPONSE_SCHEMA,
-          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          thinkingConfig,
         },
       });
 

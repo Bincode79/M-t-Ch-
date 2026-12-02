@@ -1,4 +1,7 @@
 import React from 'react';
+import sunWordmark from '../assets/logos/sun-wordmark.svg';
+import sunMark from '../assets/logos/sun-mark.svg';
+import { AIRLINES } from '../data/airlines';
 import { AirlineCode } from '../types/airline';
 import vnBadge from '../assets/logos/vn-badge.png';
 import vnWordmark from '../assets/logos/vn-wordmark.png';
@@ -9,8 +12,6 @@ import vjBadge from '../assets/logos/vj-badge.png';
 import vjWordmark from '../assets/logos/vj-wordmark.png';
 import vjWordmarkTight from '../assets/logos/vj-wordmark-tight.png';
 import vjAircraft from '../assets/logos/vj-aircraft.png';
-import bambooWordmark from '../assets/logos/bamboo-wordmark.png';
-import bambooMark from '../assets/logos/bamboo-mark.png';
 import vietravelWordmark from '../assets/logos/vietravel-wordmark.png';
 import vietravelMark from '../assets/logos/vietravel-mark.png';
 import pacificWordmark from '../assets/logos/pacific-wordmark.png';
@@ -37,24 +38,19 @@ export interface AirlineLogoCompactProps {
 const WORDMARKS: Record<AirlineCode, { src: string; alt: string }> = {
   VNA: { src: vnWordmarkTight, alt: 'Vietnam Airlines' },
   VJ: { src: vjWordmarkTight, alt: 'Vietjet Air' },
-  QH: { src: bambooWordmark, alt: 'Bamboo Airways' },
+  QH: { src: '', alt: 'Sun PhuQuoc Airways' },
   VU: { src: vietravelWordmark, alt: 'Vietravel Airlines' },
   BL: { src: pacificWordmark, alt: 'Pacific Airlines' },
 };
 
 /** Official emblem/mark crops used where only a compact square is available. */
 const MARKS: Partial<Record<AirlineCode, { src: string; alt: string }>> = {
-  QH: { src: bambooMark, alt: 'Bamboo Airways' },
   VU: { src: vietravelMark, alt: 'Vietravel Airlines' },
   BL: { src: pacificMark, alt: 'Pacific Airlines' },
 };
 
-const BambooMark: React.FC<MarkProps> = ({ width, height }) => (
-  <svg width={width} height={height} viewBox="0 0 56 40" fill="none" aria-label="Bamboo Airways" role="img" shapeRendering="geometricPrecision">
-    <path d="M6 31C16 17 29 9 48 5C40 16 29 24 11 34C8 36 4 34 6 31Z" fill="#1F7A34" />
-    <path d="M16 34C26 22 37 16 52 13C45 23 35 31 20 38C17 39 14 37 16 34Z" fill="#8DC63F" />
-    <path d="M3 22C10 14 19 8 31 4C25 13 17 19 6 25C4 26 2 24 3 22Z" fill="#1F7A34" />
-  </svg>
+const SunPhuQuocMark: React.FC<MarkProps> = ({ width, height }) => (
+  <img src={sunMark} alt="Sun PhuQuoc Airways" width={width} height={height} style={{ width, height, objectFit: 'contain', flexShrink: 0 }} />
 );
 
 const VietravelMark: React.FC<MarkProps> = ({ width, height }) => (
@@ -80,6 +76,8 @@ export const AirlineLogoCompact: React.FC<AirlineLogoCompactProps> = ({
 }) => {
   const wordmark = WORDMARKS[airline];
 
+  if (airline === 'QH') return <span className={`inline-flex shrink-0 ${className ?? ''}`} style={{ backgroundColor: AIRLINES.QH.primary, padding: '6px 10px', borderRadius: 3 }}><img src={sunWordmark} alt={wordmark.alt} style={{ height, width: 'auto', maxWidth: '100%', objectFit: 'contain' }} /></span>;
+
   return (
     <img
       src={wordmark.src}
@@ -91,6 +89,7 @@ export const AirlineLogoCompact: React.FC<AirlineLogoCompactProps> = ({
 };
 
 export const AirlineLogoMini: React.FC<LogoProps> = ({ airline, size = 28 }) => {
+  if (airline === 'QH') return <SunPhuQuocMark width={size} height={size} />;
   if (airline === 'VNA' || airline === 'VJ') {
     return (
       <img
@@ -116,7 +115,7 @@ export const AirlineLogoMini: React.FC<LogoProps> = ({ airline, size = 28 }) => 
         />
       ) : (
         <>
-          {airline === 'QH' && <BambooMark width={Math.round(size * 0.92)} height={Math.round(size * 0.66)} />}
+          {false && airline === 'QH' && <SunPhuQuocMark width={size} height={size} />}
           {airline === 'VU' && <VietravelMark width={Math.round(size * 0.96)} height={Math.round(size * 0.64)} />}
           {airline === 'BL' && <PacificMark width={Math.round(size * 0.96)} height={Math.round(size * 0.64)} />}
         </>
@@ -127,6 +126,7 @@ export const AirlineLogoMini: React.FC<LogoProps> = ({ airline, size = 28 }) => 
 
 export const AirlineLogoFull: React.FC<LogoProps> = ({ airline }) => {
   const wordmark = WORDMARKS[airline];
+  if (airline === 'QH') return <div className="max-w-full" style={{ backgroundColor: AIRLINES.QH.primary, padding: '10px 14px', borderRadius: 3 }}><img src={sunWordmark} alt={wordmark.alt} className="block h-[56px] @min-[520px]:h-[64px] max-w-full object-contain" /></div>;
 
   switch (airline) {
     case 'VNA':
@@ -134,12 +134,12 @@ export const AirlineLogoFull: React.FC<LogoProps> = ({ airline }) => {
         <img
           src={vnWordmark}
           alt={wordmark.alt}
-          className="h-10 w-[200px] max-w-full object-contain object-left"
+          className="h-16 w-[280px] max-w-full object-contain object-left"
         />
       );
     case 'VJ':
       return (
-        <span className="relative block h-10 w-[150px] max-w-full overflow-hidden" aria-label={wordmark.alt}>
+        <span className="relative block h-16 w-[220px] max-w-full overflow-hidden" aria-label={wordmark.alt}>
           <img
             src={vjWordmark}
             alt={wordmark.alt}
@@ -152,7 +152,7 @@ export const AirlineLogoFull: React.FC<LogoProps> = ({ airline }) => {
         <img
           src={wordmark.src}
           alt={wordmark.alt}
-          className="block h-10 w-auto max-w-full object-contain object-left"
+          className="block h-16 w-auto max-w-full object-contain object-left"
         />
       );
   }
@@ -165,11 +165,11 @@ export const AirlineRouteAccent: React.FC<{ code: AirlineCode }> = ({ code }) =>
       <img
         src={vnLotus}
         alt="Vietnam Airlines golden lotus"
-        className="block h-7 w-7 object-contain"
+        className="block h-10 w-10 object-contain"
       />
     );
   }
-  return <AirlineTailFin code={code} size="md" style={{ width: '34px', height: '28px' }} />;
+  return <AirlineLogoMini airline={code} size={40} />;
 };
 
 /**
@@ -210,11 +210,9 @@ export const AirlineTailFin: React.FC<AirlineTailFinProps> = ({ code, className,
   switch (code) {
     case 'QH':
       return (
-        <svg {...common} shapeRendering="geometricPrecision">
-          <path d={fin} fill="#0B6E4F" />
-          <path d="M14 68C26 51 41 38 62 25C53 42 39 57 18 76" stroke="#8BC34A" strokeWidth="7" strokeLinecap="round" />
-          <path d="M20 76C30 62 42 52 55 45" stroke="#C6E66B" strokeWidth="3" strokeLinecap="round" />
-        </svg>
+        <span className={`inline-flex items-center justify-center ${className ?? ''}`} style={{ width: sizeVar, height: size === 'lg' ? '48px' : '28px', ...style }}>
+          <SunPhuQuocMark width={size === 'lg' ? 48 : 28} height={size === 'lg' ? 48 : 28} />
+        </span>
       );
     case 'VU':
       return (

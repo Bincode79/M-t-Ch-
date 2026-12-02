@@ -79,15 +79,15 @@
 }
 
 body {
-  font-family: 'Be Vietnam Pro', -apple-system, BlinkMacSystemFont, sans-serif;
-  background-color: #F3F0E8;
+  font-family: Arial, 'Helvetica Neue', sans-serif;
+  background-color: #F4F5F6;
   color: #1C1917;
   overflow-x: hidden;
   margin: 0;
 }
 
 h1, h2, h3, .font-heading {
-  font-family: 'Be Vietnam Pro', sans-serif;
+  font-family: Arial, 'Helvetica Neue', sans-serif;
 }
 
 .font-serif {
@@ -99,7 +99,7 @@ h1, h2, h3, .font-heading {
 }
 
 .font-tabular {
-  font-family: 'Be Vietnam Pro', -apple-system, BlinkMacSystemFont, sans-serif;
+  font-family: Arial, 'Helvetica Neue', sans-serif;
   font-variant-numeric: tabular-nums;
 }
 
@@ -199,7 +199,7 @@ button:focus-visible, [role="tab"]:focus-visible, a:focus-visible {
 #ticket-capture-area {
   background-color: #FFFFFF;
   color: #1C1917;
-  font-family: 'Be Vietnam Pro', -apple-system, BlinkMacSystemFont, sans-serif;
+  font-family: Arial, 'Helvetica Neue', sans-serif;
 }
 #ticket-capture-area * {
   box-sizing: border-box;
@@ -259,7 +259,7 @@ button:focus-visible, [role="tab"]:focus-visible, a:focus-visible {
 /* ---- Shared controls (P2) ---- */
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px;
-  min-height: 36px; padding: 0 14px; border-radius: 8px;
+  min-height: 36px; padding: 0 14px; border-radius: 4px;
   font-size: 13px; font-weight: 500; line-height: 1; white-space: nowrap;
   border: 1px solid transparent; cursor: pointer; flex-shrink: 0;
   transition: background-color var(--transition-fast), border-color var(--transition-fast), opacity var(--transition-fast);
@@ -271,10 +271,10 @@ button:focus-visible, [role="tab"]:focus-visible, a:focus-visible {
 .btn-primary * { color: #fff; }
 .btn-secondary { background: #fff; color: var(--ink); border-color: #D4CFC3; }
 .btn-secondary:hover:not(:disabled) { background: #F7F4EC; border-color: #B8B2A4; }
-.btn-chip-on { background: var(--brand-soft); color: var(--ink); border-color: var(--brand-border); font-weight: 600; }
-.btn-header { background: transparent; color: #fff; border-color: rgba(255,255,255,0.7); }
-.btn-header:hover { background: rgba(255,255,255,0.12); }
-.btn-header * { color: #fff; }
+.btn-chip-on { background: #F1F3F5; color: var(--ink); border-color: #ADB5BD; font-weight: 500; }
+.btn-header { background: #FFFFFF; color: var(--ink); border-color: #D7DBDF; }
+.btn-header:hover { background: #F1F3F5; }
+.btn-header * { color: inherit; }
 
 input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]), select {
   min-height: 40px;
@@ -289,13 +289,10 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="r
 .form-title {
   display: flex; align-items: center; gap: 8px;
   font-size: 14px; font-weight: 700; line-height: 1.3;
-  text-transform: uppercase; letter-spacing: 0.06em;
+  text-transform: none; letter-spacing: 0;
   color: var(--ink);
 }
-.form-title::before {
-  content: ''; flex-shrink: 0; width: 4px; height: 16px;
-  border-radius: 2px; background: var(--brand-primary);
-}
+.form-title::before { content: none; }
 
 /* === UNIFORM INPUT SIZING === */
 

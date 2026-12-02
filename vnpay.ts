@@ -84,3 +84,77 @@ export function buildVnpayUrl(config: VnpayConfig, input: VnpayPaymentInput, now
     expiresAt: params.vnp_ExpireDate,
   };
 }
+
+// Parameters VNPay sends back on the return URL / IPN call. Everything except the two hash fields
+// takes part in the signature, so they are hashed in sorted order exactly like the request.
+export interface VnpayReturnQuery {
+  [key: string]: unknown;
+}
+
+export interface VnpayVerifyResult {
+  valid: boolean;
+  responseCode: string;
+  txnRef: string;
+  amount: number; // VND
+  bankCode: string;
+  transactionNo: string;
+  message: string;
+}
+
+const VNPAY_RESPONSE_MESSAGES: Record<string, string> = {
+  '00': 'Giao dịch thành công',
+  '07': 'Trừ tiền thành công nhưng giao dịch bị nghi ngờ gian lận',
+  '09': 'Thẻ chưa đăng ký dịch vụ thanh toán trực tuyến',
+  '10': 'Xác thực thẻ quá số lần cho phép',
+  '11': 'Hết thời gian chờ thanh toán',
+  '12': 'Thẻ bị khóa',
+  '13': 'Sai mật khẩu xác thực',
+  '24': 'Khách hàng đã huỷ giao dịch',
+  '51': 'Tài khoản không đủ số dư',
+  '65': 'Vượt hạn mức giao dịch trong ngày',
+  '75': 'Ngân hàng thanh toán đang bảo trì',
+  '79': 'Sai mật khẩu quá số lần cho phép',
+};
+
+export function verifyVnpayReturn(config: VnpayConfig, query: VnpayReturnQuery): VnpayVerifyResult {
+  const received = typeof query.vnp_SecureHash === 'string' ? query.vnp_SecureHash.toLowerCase() : '';
+  const responseCode = typeof query.vnp_ResponseCode === 'string' ? query.vnp_ResponseCode : '';
+  const txnRef = typeof query.vnp_TxnRef === 'string' ? query.vnp_TxnRef : '';
+  const bankCode = typeof query.vnp_BankCode === 'string' ? query.vnp_BankCode : '';
+  const transactionNo = typeof query.vnp_TransactionNo === 'string' ? query.vnp_TransactionNo : '';
+  const rawAmount = Number(query.vnp_Amount);
+  const amount = Number.isFinite(rawAmount) ? Math.round(rawAmount / 100) : 0;
+  const base = {
+    valid: false,
+    responseCode,
+    txnRef,
+    amount,
+    bankCode,
+    transactionNo,
+    message: VNPAY_RESPONSE_MESSAGES[responseCode] || 'Không xác định được kết quả giao dịch',
+  };
+
+  const queryString = Object.keys(query)
+    .filter(
+      (key) =>
+        key.startsWith('vnp_') && key !== 'vnp_SecureHash' && key !== 'vnp_SecureHashType',
+    )
+    .sort()
+    .map((key) => `${encodeURIComponent(key)}=${encodeURIComponent(String(query[key] ?? '')).replace(/%20/g, '+')}`)
+    .join('&');
+
+  if (!received || !queryString) return base;
+
+  const expected = crypto
+    .createHmac('sha512', config.hashSecret)
+    .update(Buffer.from(queryString, 'utf-8'))
+    .digest('hex');
+
+  // Length check plus a fixed-iteration XOR accumulate instead of an early-exit compare.
+  let diff = expected.length === received.length ? 0 : 1;
+  for (let i = 0; i < Math.min(expected.length, received.length); i++) {
+    diff |= expected.charCodeAt(i) ^ received.charCodeAt(i);
+  }
+
+  return { ...base, valid: diff === 0 };
+}

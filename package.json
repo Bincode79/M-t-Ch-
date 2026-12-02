@@ -5,11 +5,12 @@
   "type": "module",
   "scripts": {
     "dev": "tsx server.ts",
-    "start": "node server.ts",
+    "start": "tsx server.ts",
     "build": "vite build",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
-    "lint": "tsc --noEmit"
+    "lint": "tsc --noEmit",
+    "test": "tsx src/utils/smartParser.test.ts && tsx src/utils/vietqr.test.ts && tsx src/utils/payment.test.ts && tsx src/utils/formatters.test.ts && tsx src/utils/vnpayReturn.test.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",

@@ -1,6 +1,3 @@
-import { AIRLINES, AIRPORT_DICTIONARY, DOMESTIC_AIRPORT_CODES } from '../data/airlines';
-import { AirlineCode, FlightInfo, RouteType } from '../types/airline';
-
 export function parseCurrency(str: string): number {
   if (!str) return 0;
   const digits = String(str).replace(/[^\d]/g, '');
@@ -12,15 +9,35 @@ export function formatCurrency(num: number): string {
 }
 
 export function sanitizePercentInput(val: string): string {
-  let cleaned = String(val).replace(/[^\d.]/g, '');
+  let cleaned = String(val).replace(/[^\d.,]/g, '').replace(/,/g, '.');
   const parts = cleaned.split('.');
   if (parts.length > 2) {
+    // "1.2.5" is a typo, not 125: keep the first group as the whole part.
     cleaned = `${parts[0]}.${parts.slice(1).join('')}`;
   }
   if (parseFloat(cleaned) > 100) {
     cleaned = '100';
   }
   return cleaned;
+}
+
+/**
+ * Reads a discount percentage typed by an agent. Vietnamese keyboards use ',' as the decimal
+ * separator, so "12,5" means 12.5%. The old code stripped the comma and clamped the result, turning
+ * a 12.5% discount into a 100% discount (a free ticket).
+ */
+export function parsePercentValue(val: string | number | undefined): number {
+  if (val === undefined || val === null) return 0;
+  const raw = String(val).trim();
+  // A leading minus means a negative rate; the sign must not be stripped away silently.
+  if (raw.startsWith('-')) return 0;
+  const normalized = raw
+    .replace(/[^\d.,]/g, '')
+    .replace(/,/g, '.');
+  const parts = normalized.split('.');
+  const numeric = parts.length > 1 ? `${parts[0]}.${parts.slice(1).join('')}` : parts[0];
+  const value = parseFloat(numeric) || 0;
+  return Math.min(100, Math.max(0, value));
 }
 
 export function generateRandomPNR(): string {
@@ -44,102 +61,6 @@ export function normalizeTicketNumber(current: string, prefix: string, index: nu
   const suffix =
     current && current.length >= 10 ? current.slice(-10) : String(2401928374 + index);
   return `${prefix}${suffix}`;
-}
-
-export interface ParsedGDSResult {
-  airline: AirlineCode;
-  routeType?: RouteType;
-  fareIdx: number;
-  flightUpdates: Partial<FlightInfo>;
-  basePrice?: string;
-}
-
-export function parseRawGDSText(raw: string, fallbackAirline: AirlineCode): ParsedGDSResult {
-  const upper = raw.toUpperCase();
-
-  let airline: AirlineCode = fallbackAirline;
-  if (/\bVJ\s?\d{2,4}\b/.test(upper) || upper.includes('VIETJET')) airline = 'VJ';
-  else if (/\bQH\s?\d{2,4}\b/.test(upper) || upper.includes('BAMBOO')) airline = 'QH';
-  else if (/\bVU\s?\d{2,4}\b/.test(upper) || upper.includes('VIETRAVEL')) airline = 'VU';
-  else if (/\bBL\s?\d{2,4}\b/.test(upper) || upper.includes('PACIFIC')) airline = 'BL';
-  else if (/\bVN\s?\d{2,4}\b/.test(upper) || upper.includes('VIETNAM AIRLINES')) airline = 'VNA';
-
-  const cfg = AIRLINES[airline];
-  const flightUpdates: Partial<FlightInfo> = {
-    aircraft: cfg.fleet[0],
-  };
-
-  const flightMatch = upper.match(/\b(VN|VJ|QH|VU|BL)\s?(\d{2,4})\b/);
-  if (flightMatch) {
-    flightUpdates.flightNo = `${flightMatch[1]}${flightMatch[2]}`;
-  }
-
-  const pnrMatch = upper.match(/(?:PNR|MÃ ĐẶT CHỖ|BOOKING|CODE)[:\s#-]+([A-Z0-9]{6})\b/);
-  if (pnrMatch) {
-    flightUpdates.pnr = pnrMatch[1];
-  }
-
-  let routeType: RouteType | undefined;
-  const routeMatch = upper.match(/\b([A-Z]{3})\s*(?:-|→|TO|–|>)\s*([A-Z]{3})\b/);
-  if (routeMatch) {
-    const orig = routeMatch[1];
-    const dest = routeMatch[2];
-    flightUpdates.originCode = orig;
-    flightUpdates.destCode = dest;
-
-    if (AIRPORT_DICTIONARY[orig]) {
-      flightUpdates.originCity = AIRPORT_DICTIONARY[orig][0];
-      flightUpdates.originAirport = AIRPORT_DICTIONARY[orig][1];
-    }
-    if (AIRPORT_DICTIONARY[dest]) {
-      flightUpdates.destCity = AIRPORT_DICTIONARY[dest][0];
-      flightUpdates.destAirport = AIRPORT_DICTIONARY[dest][1];
-    }
-
-    routeType =
-      !DOMESTIC_AIRPORT_CODES.has(orig) || !DOMESTIC_AIRPORT_CODES.has(dest)
-        ? 'international'
-        : 'domestic';
-  }
-
-  const times = raw.match(/\b([01]?\d|2[0-3]):[0-5]\d\b/g);
-  if (times && times.length >= 2) {
-    flightUpdates.depTime = times[0].trim();
-    flightUpdates.arrTime = times[1].trim();
-  }
-
-  const dateMatch = raw.match(/\b(\d{1,2}[/-]\d{1,2}[/-]\d{2,4})\b/);
-  if (dateMatch) {
-    flightUpdates.date = `Ngày ${dateMatch[1]}`;
-  }
-
-  let basePrice: string | undefined;
-  const priceMatch = raw.match(/(\d{1,3}(?:[.,]\d{3}){2,3})\s*(?:VNĐ|VND|Đ)?/i);
-  if (priceMatch) {
-    const val = parseCurrency(priceMatch[1]);
-    if (val >= 100000) {
-      basePrice = formatCurrency(val);
-    }
-  }
-
-  const matchedFareIdx = cfg.fareClasses.findIndex(
-    (fc) => upper.includes(fc.label.toUpperCase()) || upper.includes(fc.cabin.toUpperCase()),
-  );
-  const fareIdx = matchedFareIdx !== -1 ? matchedFareIdx : airline === 'VNA' ? 1 : 0;
-  const farePreset = cfg.fareClasses[fareIdx];
-  if (farePreset) {
-    flightUpdates.cabin = farePreset.cabin;
-    flightUpdates.baggageChecked = farePreset.checked;
-    flightUpdates.baggageCarry = farePreset.carry;
-  }
-
-  return {
-    airline,
-    routeType,
-    fareIdx,
-    flightUpdates,
-    basePrice,
-  };
 }
 
 export function maskDocumentNumber(raw: string): string {
@@ -176,5 +97,61 @@ export function maskPhoneNumber(raw: string): string {
   const maskStars = '*'.repeat(Math.max(3, compact.length - 7));
   const hasSpaces = /\s/.test(trimmed);
   return hasSpaces ? `${head} ${maskStars} ${tail}` : `${head}${maskStars}${tail}`;
+}
+
+const VN_DIGITS = ['không', 'một', 'hai', 'ba', 'bốn', 'năm', 'sáu', 'bảy', 'tám', 'chín'];
+const VN_SCALES = ['', 'nghìn', 'triệu', 'tỷ', 'nghìn tỷ'];
+
+function readThreeDigits(num: number, full: boolean): string {
+  const hundreds = Math.floor(num / 100);
+  const tens = Math.floor((num % 100) / 10);
+  const units = num % 10;
+  const parts: string[] = [];
+
+  if (hundreds > 0 || full) {
+    parts.push(`${VN_DIGITS[hundreds]} trăm`);
+  }
+  if (tens > 1) {
+    parts.push(`${VN_DIGITS[tens]} mươi`);
+    if (units === 1) parts.push('mốt');
+    else if (units === 4) parts.push('tư');
+    else if (units === 5) parts.push('lăm');
+    else if (units > 0) parts.push(VN_DIGITS[units]);
+  } else if (tens === 1) {
+    parts.push('mười');
+    if (units === 5) parts.push('lăm');
+    else if (units > 0) parts.push(VN_DIGITS[units]);
+  } else if (units > 0) {
+    if (hundreds > 0 || full) parts.push('lẻ');
+    parts.push(VN_DIGITS[units]);
+  }
+
+  return parts.join(' ');
+}
+
+/** Converts a VND amount into capitalized Vietnamese words (e.g., "Bốn triệu đồng"). */
+export function numberToVietnameseWords(amount: number): string {
+  const rounded = Math.max(0, Math.round(amount));
+  if (rounded === 0) return 'Không đồng';
+
+  const groups: number[] = [];
+  let rem = rounded;
+  while (rem > 0) {
+    groups.push(rem % 1000);
+    rem = Math.floor(rem / 1000);
+  }
+
+  const parts: string[] = [];
+  for (let i = groups.length - 1; i >= 0; i--) {
+    const val = groups[i];
+    if (val === 0) continue;
+    const isLeading = i === groups.length - 1;
+    const text = readThreeDigits(val, !isLeading);
+    const scale = VN_SCALES[i] ? ` ${VN_SCALES[i]}` : '';
+    parts.push(`${text}${scale}`);
+  }
+
+  const joined = `${parts.join(' ').trim()} đồng`;
+  return joined.charAt(0).toUpperCase() + joined.slice(1);
 }
 

@@ -8,12 +8,24 @@
 |---|---|
 | Kiểm tra kiểu | `npm run lint` (`tsc --noEmit`, **chỉ kiểm `src/`**, không kiểm `server.ts` và `vnpay.ts`) |
 | Build | `npm run build` |
-| Test bộ bóc tách | `npx tsx src/utils/smartParser.test.ts` (không có test runner; script thoát mã 1 nếu có ca lỗi) |
-| Test mã QR chuyển khoản | `npx tsx src/utils/vietqr.test.ts` (cùng cách chạy) |
+| Chạy toàn bộ test | `npm test` (5 bộ, không có test runner; thoát mã 1 nếu có ca lỗi) |
+| Test bộ bóc tách | `npx tsx src/utils/smartParser.test.ts` |
+| Test mã QR chuyển khoản | `npx tsx src/utils/vietqr.test.ts` |
+| Test công thức giá | `npx tsx src/utils/payment.test.ts` |
+| Test định dạng & phần trăm | `npx tsx src/utils/formatters.test.ts` |
+| Test callback VNPay | `npx tsx src/utils/vnpayReturn.test.ts` |
 | Chạy giao diện | `npx vite` (proxy `/api` sang cổng 3000) |
-| Chạy đủ server | `npm run dev` (Express + Vite, cần `GEMINI_API_KEY` trong `.env`) |
+| Chạy đủ server | `npm run dev` hoặc `npm start` (cả hai dùng `tsx server.ts`, cần `GEMINI_API_KEY` trong `.env`) |
 
-Trước khi báo hoàn thành một thay đổi: chạy `lint`, `build` và cả hai bộ test.
+Trước khi báo hoàn thành một thay đổi: chạy `npm run lint`, `npm run build` và `npm test`.
+
+`server.ts` và `vnpay.ts` không nằm trong `tsc --noEmit` của dự án. Khi sửa hai tệp này, kiểm riêng:
+
+```bash
+npx tsc --noEmit --ignoreConfig --target ES2022 --module ESNext \
+  --moduleResolution bundler --strict --esModuleInterop --skipLibCheck \
+  --types node server.ts vnpay.ts
+```
 
 ## Ngôn ngữ
 
@@ -53,14 +65,25 @@ Cập nhật đủ các chỗ sau, nếu thiếu `tsc` sẽ báo lỗi hoặc ph
 
 - Mọi thay đổi regex trong `src/utils/smartParser.ts` **phải kèm ca test** trong `smartParser.test.ts`.
 - Luồng chạy: gọi `/api/smart-parse` (Gemini) trước, lỗi thì dùng bộ quy tắc offline. Phải kiểm cả hai đường khi sửa.
+- Model Gemini lấy từ biến `GEMINI_MODEL` (mặc định `gemini-2.5-flash`), không viết cứng trong `server.ts`. Tên model cũ `gemini-4-hydrogen` không tồn tại trong SDK nên mọi lần gọi AI đều thất bại và lặng lẽ rơi về regex.
+- `stripNameFillers` chỉ bỏ **nhãn** ("họ tên", "quý danh", "hành lý") và **chức danh** ("anh", "MR"). Không thêm họ Việt Nam vào danh sách bỏ (Hồ, Lý, Mai, Đỗ...) vì sẽ làm mất họ thật của khách.
+- `normalizeStatus` so **nhãn chính xác** trong `STATUS_OPTIONS` trước, rồi mới dò từ khoá. "Chờ thanh toán xuất vé" không được biến thành "Đã xuất vé điện tử".
 
 ## Bảo mật và thanh toán
 
 - Không commit `.env`. Khóa `GEMINI_API_KEY`, `VNP_TMN_CODE`, `VNP_HASH_SECRET` chỉ ở server, **không đưa vào `src/`**.
 - Link VNPay luôn được ký ở server (`vnpay.ts`, route `/api/vnpay/create-payment-url`). Không ký ở trình duyệt.
+- **Callback VNPay phải xác thực chữ ký trước khi tin:** trình duyệt gửi tham số `vnp_*` về `/api/vnpay/verify-return`, server kiểm HMAC-SHA512 rồi mới trả kết quả. Không đọc `location.search` để tự quyết định đã thanh toán.
+- Mọi endpoint (`/api/smart-parse`, `/api/vnpay/*`) có giới hạn tần suất trong bộ nhớ; khi thêm endpoint mới dùng lại `takeRateLimit`.
+- `/api/smart-parse` chỉ nhận `image/png`, `image/jpeg`, `image/webp`, tối đa 10 MB (tương đương ~13.4 MB chuỗi base64).
 - QR chuyển khoản (`src/utils/vietqr.ts`) chỉ chứa ngân hàng và số tài khoản, **không nhúng số tiền hay nội dung** (khách tự nhập theo hóa đơn); khi còn dùng tài khoản mẫu, QR phải ghi rõ "QR mẫu, không dùng để chuyển khoản".
+- **Không cắt cụt payload QR.** Mã QR cấp M chứa được ~2331 byte; payload dài hơn thì rơi về ma trận dự phòng, tuyệt đối không `slice()` một URL đang ký.
 - Thông tin ngân hàng, hotline, tên phòng vé trong code là **dữ liệu mẫu**, phải thay bằng dữ liệu thật qua "Cấu hình đại lý".
-- Không tự động đổi trạng thái "Đã thanh toán" nếu chưa có xác nhận từ cổng thanh toán.
+- Không tự động đổi trạng thái "Đã thanh toán" nếu chưa có xác nhận từ cổng thanh toán. Phiếu chỉ được ghi "đã xác thực giao dịch" khi `gatewayResponseCode === '00'`.
+
+## Công thức giá
+
+Một nguồn duy nhất: `computePriceBreakdown` / `computeFinalPrice` / `resolvePayment` trong `src/utils/payment.ts`. Không viết lại phép tính `tạm tính - giảm giá` ở component nào khác. Phần trăm giảm giá đọc bằng `parsePercentValue` để hiểu dấu phẩy thập phân kiểu Việt Nam (`12,5` = 12.5%, không phải 125%).
 
 ## Git
 

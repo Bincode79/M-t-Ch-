@@ -30,4 +30,52 @@ export function buildDocNumber(mode: AppMode, pnr: string, d: Date): string {
   return `${DOC_PREFIX[mode]}-${day}-${suffix}`;
 }
 
-export const DEFAULT_BANK_ACCOUNT = '0071 0012 34567';
+/** Shared unsigned bank-transfer memo used consistently on invoices and emails. */
+export function buildTransferNote(
+  pnr: string,
+  originCode = '',
+  destCode = '',
+  flightNo = '',
+  isQuote = false,
+): string {
+  const route = `${originCode.trim().toUpperCase()}${destCode.trim().toUpperCase()}`;
+  const ref = isQuote ? flightNo.trim().toUpperCase() : pnr.trim().toUpperCase();
+  return ['TT VE', route, ref].filter(Boolean).join(' ');
+}
+
+export interface FareRuleSummary {
+  refund: string;
+  change: string;
+  nameChange: string;
+}
+
+/** Concise fare-rule expectations derived from cabin class name. */
+export function summarizeFareRules(cabin: string): FareRuleSummary {
+  const upper = (cabin || '').toUpperCase();
+  if (/BUSINESS|THƯƠNG GIA|SKYBOSS/.test(upper)) {
+    return {
+      refund: 'Hỗ trợ hoàn vé (thu phí theo quy định hạng Thương gia / SkyBoss)',
+      change: 'Đổi ngày/giờ bay linh hoạt (phí ưu đãi hoặc miễn phí + chênh lệch)',
+      nameChange: 'Hỗ trợ điều chỉnh theo chính sách hãng trước giờ bay',
+    };
+  }
+  if (/FLEX|LINH HOẠT/.test(upper)) {
+    return {
+      refund: 'Được phép hoàn vé có thu phí theo quy định hạng Linh hoạt',
+      change: 'Được đổi ngày/giờ bay (phí đổi + chênh lệch giá nếu có)',
+      nameChange: 'Kiểm tra kỹ họ tên; đổi tên có thu phí theo quy định hãng',
+    };
+  }
+  if (/DELUXE|TIÊU CHUẨN|SMART|LITE/.test(upper)) {
+    return {
+      refund: 'Hạn chế hoàn vé (hoặc bảo lưu định danh tùy chính sách từng hãng)',
+      change: 'Đổi chuyến/ngày bay mất phí đổi + chênh lệch giá vé tại thời điểm đổi',
+      nameChange: 'Hạn chế đổi tên; vui lòng đối chiếu đúng từng ký tự theo CCCD/Hộ chiếu',
+    };
+  }
+  return {
+    refund: 'Vé khuyến mãi / tiết kiệm: không hoàn hủy sau khi xuất vé',
+    change: 'Đổi ngày/chặng áp dụng phí đổi cao + chênh lệch giá (tùy hạng vé)',
+    nameChange: 'Không hỗ trợ đổi tên; kiểm tra chính xác họ tên trước khi xuất vé',
+  };
+}
