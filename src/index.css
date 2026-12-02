@@ -1,11 +1,12 @@
 @import "tailwindcss";
 
 :root {
-  --brand-primary: #006885;
-  --brand-secondary: #004459;
-  --brand-accent: #DCA226;
-  --brand-soft: #EEF7FA;
-  --brand-border: #9ED3E3;
+  --brand-primary: #005F86;
+  --brand-secondary: #003E5C;
+  --brand-accent: #E2B007;
+  --brand-soft: #E7F3F7;
+  --brand-border: #C5DDE6;
+  --text-muted: #6F6A62;
 }
 
 * {
@@ -14,19 +15,27 @@
 }
 
 body {
-  font-family: 'Be Vietnam Pro', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
-  background-color: #F1F5F9;
-  color: #0F172A;
+  font-family: 'Be Vietnam Pro', -apple-system, BlinkMacSystemFont, sans-serif;
+  background-color: #F3F0E8;
+  color: #1C1917;
   overflow-x: hidden;
   margin: 0;
 }
 
 h1, h2, h3, .font-heading {
-  font-family: 'Be Vietnam Pro', 'Inter', sans-serif;
+  font-family: 'Be Vietnam Pro', sans-serif;
+}
+
+.font-serif {
+  font-family: 'Source Serif 4', Georgia, serif;
+}
+
+.text-muted {
+  color: #6F6A62;
 }
 
 .font-tabular {
-  font-family: 'Be Vietnam Pro', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  font-family: 'Be Vietnam Pro', -apple-system, BlinkMacSystemFont, sans-serif;
   font-variant-numeric: tabular-nums;
 }
 
@@ -38,7 +47,7 @@ h1, h2, h3, .font-heading {
 /* Ensure inputs do not auto-zoom on iOS */
 input, select, textarea {
   font-size: 15px;
-  color: #0F172A;
+  color: #1C1917;
 }
 
 .brand-bg {
@@ -80,11 +89,17 @@ input:focus, select:focus, textarea:focus {
 /* Standard contrast surfaces */
 .surface-white {
   background-color: #FFFFFF;
-  color: #0F172A;
+  color: #1C1917;
+  border: 1px solid #E4DFD4;
+  border-radius: 6px;
+  box-shadow: none;
 }
 .surface-white-muted {
-  background-color: #F8FAFC;
-  color: #0F172A;
+  background-color: #F7F4EC;
+  color: #1C1917;
+  border: 1px solid #E4DFD4;
+  border-radius: 6px;
+  box-shadow: none;
 }
 .surface-brand {
   background-color: var(--brand-primary);
@@ -102,16 +117,16 @@ input:focus, select:focus, textarea:focus {
 #ticket-capture-area {
   width: 460px;
   background-color: #FFFFFF;
-  color: #0F172A;
+  color: #1C1917;
   transform-origin: top center;
-  border: 1px solid #E2E8F0;
-  border-radius: 8px;
+  border: 1px solid #E4DFD4;
+  border-radius: 6px;
   overflow: hidden;
-  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
+  box-shadow: none;
 }
 
 .tk-text-ink {
-  color: #0F172A;
+  color: #1C1917;
 }
 .tk-text-white {
   color: #FFFFFF;
@@ -120,20 +135,20 @@ input:focus, select:focus, textarea:focus {
   background-color: #FFFFFF;
 }
 .tk-bg-muted {
-  background-color: #F8FAFC;
+  background-color: #F7F4EC;
 }
 .tk-bg-glass {
-  background-color: rgba(255, 255, 255, 0.16);
+  background-color: #FFFFFF;
 }
 .tk-border-glass {
-  border: 1px solid rgba(255, 255, 255, 0.3);
+  border: 1px solid #E4DFD4;
 }
 .tk-border-light {
-  border-color: #E2E8F0;
+  border-color: #E4DFD4;
 }
 .tk-border-mid {
-  border-color: #CBD5E1;
+  border-color: #D4CFC3;
 }
 .tk-divider-line {
-  background-color: #94A3B8;
+  background-color: #C9C3B6;
 }
