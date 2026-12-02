@@ -304,7 +304,11 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
                   className="text-xs font-semibold uppercase"
                   style={{ color: '#6B655C', letterSpacing: '0.06em' }}
                 >
-                  {customData ? 'Mã QR tra cứu & xác thực vé' : 'Mã tra cứu đặt chỗ'}
+                  {customData
+                    ? 'Mã QR tra cứu & xác thực vé'
+                    : isQuote
+                      ? 'Mã tra cứu báo giá'
+                      : 'Hãng vận chuyển'}
                 </div>
                 {customData ? (
                   <div
@@ -313,20 +317,29 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
                   >
                     {customData}
                   </div>
-                ) : (
+                ) : isQuote ? (
                   <div
                     className="text-scale-xl font-mono-num font-bold leading-tight"
                     style={{ color: '#1C1917', letterSpacing: '0.04em' }}
                   >
                     {defaultPayload}
                   </div>
+                ) : (
+                  <div className="text-scale-lg font-bold leading-tight" style={{ color: '#1C1917' }}>
+                    {airline.name}
+                  </div>
                 )}
                 <div className="text-xs leading-snug" style={{ color: '#44403C' }}>
                   {isUrlPayload ? `Liên kết ${airline.name} · ` : ''}
-                  Đầu số vé {airline.iata} ({airline.ticketPrefix}) · PNR{' '}
-                  <span className="font-mono-num font-bold" style={{ color: '#1C1917' }}>
-                    {cleanPnr || '---'}
-                  </span>
+                  Mã hãng {airline.iata} · Đầu số vé {airline.ticketPrefix}
+                  {isQuote ? (
+                    <>
+                      {' '}· PNR{' '}
+                      <span className="font-mono-num font-bold" style={{ color: '#1C1917' }}>
+                        {cleanPnr || '---'}
+                      </span>
+                    </>
+                  ) : null}
                 </div>
               </div>
 
@@ -342,7 +355,7 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
                   <TicketQrCodeSvg payload={effectivePayload} />
                 </div>
                 <span className="text-xs" style={{ color: '#6B655C' }}>
-                  Quét để tra cứu
+                  {isQuote || customData ? 'Quét để tra cứu' : `Quét để tra cứu · ${defaultPayload}`}
                 </span>
               </div>
             </div>
