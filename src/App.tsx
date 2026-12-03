@@ -71,6 +71,7 @@ import {
   AIRPORT_DICTIONARY,
   DOMESTIC_AIRPORT_CODES,
   buildAirlineVerifyUrl,
+  DEFAULT_ADD_ON_SERVICES,
   INITIAL_FLIGHT_INFO,
   INITIAL_PASSENGERS,
   INITIAL_PRICING,
@@ -1012,6 +1013,17 @@ export default function App() {
           Boolean(parsedFirstPaxName) &&
           (!currentRecipient || (Boolean(prevFirstPaxName) && currentRecipient.toUpperCase() === prevFirstPaxName));
 
+        const stalePricingReset: Partial<PricingInfo> =
+          isNewBooking && result.pricingUpdates.basePrice === undefined
+            ? {
+                basePrice: '',
+                serviceFee: '0',
+                promoCode: '',
+                discountType: 'amount',
+                discountVal: '0',
+                addOns: DEFAULT_ADD_ON_SERVICES.map((item) => ({ ...item })),
+              }
+            : {};
         const nextPricing: PricingInfo = hasNewBasePrice
           ? {
               ...pricing,
@@ -1025,11 +1037,17 @@ export default function App() {
             }
           : {
               ...pricing,
+              ...stalePricingReset,
               ...result.pricingUpdates,
               ...(shouldSyncQuoteRecipient ? { quoteRecipient: parsedFirstPaxName } : {}),
               showPrice: mode === 'quote' || mode === 'invoice' || hasPricingUpdate ? true : pricing.showPrice,
             };
-        if (hasPricingUpdate || shouldSyncQuoteRecipient || ((mode === 'quote' || mode === 'invoice') && !pricing.showPrice)) {
+        if (
+          hasPricingUpdate ||
+          Object.keys(stalePricingReset).length > 0 ||
+          shouldSyncQuoteRecipient ||
+          ((mode === 'quote' || mode === 'invoice') && !pricing.showPrice)
+        ) {
           setPricing(nextPricing);
         }
         if (pnrChanged || isNewBooking) {

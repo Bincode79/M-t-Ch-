@@ -304,6 +304,37 @@ check(
   ['VN245'],
 );
 
+// 10b. Vietjet web paste: City(IATA) routes, glued block time, per-leg dates
+check(
+  'parenthesized IATA beats city name',
+  findRouteFromPlaceNames('Tokyo(HND) Hồ Chí Minh(SGN)'),
+  ['HND', 'SGN'],
+);
+const vietjetIntl = parseSmartTextOffline(
+  'Tokyo(HND) Hồ Chí Minh(SGN) T.Ba 08/12 VJ8216 giờ+50p 02:30 - 07:20\nHồ Chí Minh(SGN) Tokyo(HND) T.Năm 06/01/2027 VJ8205 giờ+40p 21:30 - 23:10',
+  'VJ',
+);
+const vietjetSegments = vietjetIntl.flightUpdates.segments || [];
+check('Vietjet intl keeps both legs', vietjetSegments.length, 2);
+check(
+  'Vietjet outbound uses HND not NRT',
+  [vietjetSegments[0]?.originCode, vietjetSegments[0]?.originAirport, vietjetSegments[0]?.flightNo],
+  ['HND', 'Sân bay Quốc tế Haneda', 'VJ821'],
+);
+check(
+  'Vietjet outbound explicit duration',
+  vietjetSegments[0]?.duration,
+  '06 giờ 50 phút',
+);
+check(
+  'Vietjet return leg',
+  [vietjetSegments[1]?.flightNo, vietjetSegments[1]?.originCode, vietjetSegments[1]?.destCode, vietjetSegments[1]?.duration],
+  ['VJ820', 'SGN', 'HND', '05 giờ 40 phút'],
+);
+check('Vietjet return date keeps its own year', vietjetSegments[1]?.date, 'Ngày 06/01/2027');
+check('Vietjet flat fields mirror outbound', [vietjetIntl.flightUpdates.flightNo, vietjetIntl.flightUpdates.originCode, vietjetIntl.flightUpdates.duration], ['VJ821', 'HND', '06 giờ 50 phút']);
+check('Vietjet intl route type', vietjetIntl.routeType, 'international');
+
 // 11. Terminal stays with the airport that actually states it
 const t3FromPlace = parseSmartTextOffline(
   'VN260 TP Hồ Chí Minh (T3) - Hà Nội 08:30-10:40 25/12/2026',

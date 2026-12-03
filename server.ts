@@ -79,9 +79,10 @@ Quy tắc trích xuất chính xác:
    - Nếu không xác định được (vd chỉ chụp CCCD/Hộ chiếu), trả về chuỗi rỗng "".
 2. Hành trình & Giờ bay (flight) & Mã đặt chỗ (pnr):
    - Mã đặt chỗ (pnr): chỉ lấy mã booking/PNR của hãng (thường 5-6 ký tự chữ/số). KHÔNG nhầm số hiệu chuyến bay (VN930, VJ132), số hóa đơn (HD-...) hoặc mã giao dịch thanh toán với PNR.
-   - Mã sân bay IATA 3 chữ cái viết hoa (HAN, SGN, DAD, CXR, PQC, LPQ, BKK, ICN, NRT, SIN...).
-   - Giờ bay theo định dạng HH:mm (24h). Tự tính duration nếu có cả depTime và arrTime (vd "01 giờ 05 phút").
-   - Ngày bay: theo chuẩn Việt Nam DD/MM/YYYY (không đảo tháng lên trước ngày). Nếu văn bản viết tắt như "25/12", bổ sung năm hợp lý (năm 2026 hoặc năm gần nhất trong tương lai) theo định dạng "25/12/2026".
+   - Mã sân bay IATA 3 chữ cái viết hoa (HAN, SGN, DAD, CXR, PQC, LPQ, BKK, ICN, NRT, HND, SIN...). Nếu địa điểm có dạng "Tokyo(HND)" hoặc "Hồ Chí Minh(SGN)", mã IATA trong ngoặc là chuẩn; không dùng tên thành phố để đoán sân bay khác (vd Tokyo đã ghi HND thì không đổi thành NRT).
+   - Số hiệu chuyến bay có thể dính thời gian bay (vd "VJ8216 giờ+50p"): tách thành flightNo "VJ821" và duration "06 giờ 50 phút".
+   - Giờ bay theo định dạng HH:mm (24h). Nếu nguồn ghi sẵn thời gian bay ("6 giờ+50p", "05 giờ 40 phút"), ưu tiên giá trị đó cho duration thay vì tính giờ đến - giờ đi vì chênh múi giờ quốc tế; chỉ tự tính khi không có duration tường minh.
+   - Ngày bay: theo chuẩn Việt Nam DD/MM/YYYY (không đảo tháng lên trước ngày). Nếu văn bản viết tắt như "25/12", bổ sung năm hợp lý (năm 2026 hoặc năm gần nhất trong tương lai) theo định dạng "25/12/2026"; ngày khuyết năm của chặng đi không được lấy năm của chặng về.
    - routeType: nếu chỉ chụp CCCD/Hộ chiếu không có hành trình bay, trả về "". Ngược lại trả về "domestic" nếu cả 2 sân bay đều tại Việt Nam (HAN, SGN, DAD, CXR, PQC, HPH, VII, HUI, DLI, VCA, UIH, THD, VDH, VCL, PXU, BMV, TBB, VCS, DIN), ngược lại là "international".
    - Luôn điền "segments": một chiều có 1 phần tử, khứ hồi có 2, nhiều chặng có đủ tất cả chặng theo thứ tự. Mỗi chặng có số hiệu, ngày, giờ đi/đến, mã sân bay, sân bay, hạng ghế và hành lý riêng. Ví dụ VN260 SGN-HAN và VN243 HAN-SGN phải là 2 phần tử. Không gộp chặng, không lấy nhà ga/giờ/ngày của chặng này gán cho chặng kia. "flight" chỉ để tương thích dữ liệu cũ và phải trùng chặng đầu.
    - Nhà ga: chỉ ghi nhà ga khi nguồn ghi rõ và gắn đúng sân bay đó (vd "TP Hồ Chí Minh (T3)" -> sân bay đi Tân Sơn Nhất • Nhà ga T3; "Hà Nội" không có nhà ga thì chỉ ghi "Sân bay Nội Bài"). TUYỆT ĐỐI không sao chép nhà ga của sân bay này sang sân bay khác.

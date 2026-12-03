@@ -84,6 +84,26 @@ export function computeFlightDuration(depTime?: string, arrTime?: string): strin
   return `${String(hrs).padStart(2, '0')} giờ ${String(mins).padStart(2, '0')} phút`;
 }
 
+/** Vietjet pastes often glue the duration hour onto the flight number: `VJ8216 giờ+50p`. */
+function normalizeFlightDurationGlue(input: string): string {
+  return input.replace(
+    /\b(VJ)(\d{3})(\d{1,2})\s*giờ\s*\+?\s*(\d{1,2})\s*(?:phút|p)\b/gi,
+    (_match, code: string, flightDigits: string, hourPart: string, minutePart: string) =>
+      `${code.toUpperCase()}${flightDigits} ${hourPart} giờ ${minutePart.padStart(2, '0')} phút`,
+  );
+}
+
+/** Explicit block time beats dep-arr subtraction, which is wrong across timezones. */
+function parseExplicitDuration(text: string): string | undefined {
+  const normalized = toUnsignedUpperName(text);
+  const match = normalized.match(/(\d{1,2})\s*GIO\s*\+?\s*(\d{1,2})\s*(?:PHUT|P)\b/);
+  if (!match) return undefined;
+  const hours = parseInt(match[1], 10);
+  const minutes = parseInt(match[2], 10);
+  if (hours < 0 || hours > 23 || minutes < 0 || minutes > 59) return undefined;
+  return `${String(hours).padStart(2, '0')} giờ ${String(minutes).padStart(2, '0')} phút`;
+}
+
 function parseVietnameseMoneyToken(token: string): number {
   const clean = token.toLowerCase().replace(/\s+/g, '');
   // 4tr250 or 4tr25 or 4.25tr or 4,5tr or "4 triệu 250"
@@ -190,14 +210,47 @@ const EXTRA_PLACE_ALIASES: Record<string, string[]> = {
   BMV: ['BUON MA THUOT'],
   VCS: ['CON DAO'],
   DIN: ['DIEN BIEN'],
+  NRT: ['NARITA', 'TOKYO NARITA'],
+  HND: ['HANEDA', 'TOKYO HANEDA'],
 };
 
 function normalizePlaceText(input: string): string {
   return toUnsignedUpperName(input).replace(/[^A-Z0-9]+/g, ' ');
 }
 
+interface ParenthesizedAirportMention {
+  index: number;
+  code: string;
+}
+
+/** `Tokyo(HND)` / `Hồ Chí Minh (SGN)`: the IATA code in parentheses beats the city name. */
+function extractParenthesizedAirportMentions(raw: string): ParenthesizedAirportMention[] {
+  const mentions: ParenthesizedAirportMention[] = [];
+  for (const match of raw.matchAll(/\(\s*([A-Za-z]{3})\s*\)/g)) {
+    const code = match[1].toUpperCase();
+    if (KNOWN_AIRPORT_CODES.has(code) && !NON_AIRPORT_TOKENS.has(code)) {
+      mentions.push({ index: match.index ?? 0, code });
+    }
+  }
+  return mentions;
+}
+
+function parenthesizedAirportRoutes(raw: string): Array<{ start: number; codes: [string, string] }> {
+  const mentions = extractParenthesizedAirportMentions(raw);
+  const routes: Array<{ start: number; codes: [string, string] }> = [];
+  for (let i = 0; i + 1 < mentions.length; i += 2) {
+    const origin = mentions[i];
+    const dest = mentions[i + 1];
+    if (origin.code !== dest.code) routes.push({ start: origin.index, codes: [origin.code, dest.code] });
+  }
+  return routes;
+}
+
 /** Finds origin and destination from place names in order of appearance (used when no "XXX-YYY" code pair is present). */
 export function findRouteFromPlaceNames(raw: string): [string, string] | null {
+  const explicitRoute = parenthesizedAirportRoutes(raw)[0];
+  if (explicitRoute) return explicitRoute.codes;
+
   const text = ` ${normalizePlaceText(raw)} `;
   const found: Array<{ index: number; code: string }> = [];
   for (const [code, [city]] of Object.entries(AIRPORT_DICTIONARY)) {
@@ -215,7 +268,11 @@ export function findRouteFromPlaceNames(raw: string): [string, string] | null {
   }
   found.sort((a, b) => a.index - b.index);
   const codes: string[] = [];
+  let lastIndex = -1;
   for (const item of found) {
+    // Tokyo can resolve to both NRT and HND; keep the first dictionary entry for that exact spot.
+    if (item.index === lastIndex) continue;
+    lastIndex = item.index;
     if (codes[codes.length - 1] !== item.code) codes.push(item.code);
   }
   return codes.length >= 2 ? [codes[0], codes[1]] : null;
@@ -241,7 +298,6 @@ const INTL_AIRPORT_HINTS: Record<string, [string, string]> = {
   PVG: ['Thượng Hải', 'Sân bay Quốc tế Phố Đông'],
   CAN: ['Quảng Châu', 'Sân bay Quốc tế Bạch Vân'],
   SZX: ['Thâm Quyến', 'Sân bay Quốc tế Bảo An'],
-  HND: ['Tokyo', 'Sân bay Haneda'],
   KIX: ['Osaka', 'Sân bay Quốc tế Kansai'],
   FUK: ['Fukuoka', 'Sân bay Fukuoka'],
   NGO: ['Nagoya', 'Sân bay Quốc tế Chubu'],
@@ -429,11 +485,12 @@ function explicitBaggage(raw: string): Partial<Pick<FlightSegment, 'baggageCheck
 
 /** Bound terminal evidence to the occurrence of this flight, never to another leg. */
 function sourceForSegment(source: string, flightNo?: string): string {
-  const matches = Array.from(source.matchAll(/\b(?:VN|VJ|QH|9G|VU|BL)\s*\d{1,4}[A-Z]?\b/gi));
-  if (matches.length < 2) return source;
+  const normalizedSource = normalizeFlightDurationGlue(source);
+  const matches = Array.from(normalizedSource.matchAll(/\b(?:VN|VJ|QH|9G|VU|BL)\s*\d{1,4}[A-Z]?\b/gi));
+  if (matches.length < 2) return normalizedSource;
   const index = matches.findIndex((m) => m[0].replace(/\s/g, '').toUpperCase() === flightNo?.replace(/\s/g, '').toUpperCase());
   if (index < 0) return ' '; // Text exists, but cannot safely assign its terminal.
-  return source.slice(matches[index].index, matches[index + 1]?.index ?? source.length);
+  return normalizedSource.slice(matches[index].index, matches[index + 1]?.index ?? normalizedSource.length);
 }
 
 function isLikelyGdsText(raw: string, upper: string): boolean {
@@ -544,6 +601,35 @@ function extractTimesFromChunk(chunk: string): { dep?: string; arr?: string } {
   return {};
 }
 
+function parseSegmentDateValue(date?: string): number | undefined {
+  const match = date?.match(/Ngày\s+(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+  if (!match) return undefined;
+  return Date.UTC(Number(match[3]), Number(match[2]) - 1, Number(match[1]));
+}
+
+function shiftSegmentDateYear(date: string, year: number): string {
+  return date.replace(/(\d{1,2}\/\d{1,2}\/)(\d{4})/, `$1${year}`);
+}
+
+/** Keep itinerary dates monotonic so a year-less outbound leg cannot land after the return leg. */
+function alignSegmentDatesChronologically(segments: FlightSegment[]): void {
+  for (let i = 0; i + 1 < segments.length; i += 1) {
+    let current = parseSegmentDateValue(segments[i].date);
+    const next = parseSegmentDateValue(segments[i + 1].date);
+    if (current === undefined || next === undefined) continue;
+    let guard = 0;
+    while (current > next && guard < 4) {
+      const yearMatch = segments[i].date?.match(/\/(\d{4})/);
+      if (!yearMatch) break;
+      segments[i].date = shiftSegmentDateYear(segments[i].date, Number(yearMatch[1]) - 1);
+      const shifted = parseSegmentDateValue(segments[i].date);
+      if (shifted === undefined) break;
+      current = shifted;
+      guard += 1;
+    }
+  }
+}
+
 /**
  * Extracts every leg of a round trip / multi-city itinerary. Returns null when
  * the text only contains one route, so the single-leg parser stays in charge.
@@ -555,6 +641,26 @@ function extractMultiSegments(
 ): FlightSegment[] | null {
   const isGds = isLikelyGdsText(raw, upper);
   const cfg = AIRLINES[airline];
+
+  // Vietjet/web itineraries put the route before the flight number:
+  // `Tokyo(HND) Hồ Chí Minh(SGN) T.Ba 08/12 VJ821 ...`. Slice at each parenthesized
+  // airport pair so the return leg keeps its own route, date and times.
+  const parenthesizedRoutes = parenthesizedAirportRoutes(raw);
+  if (parenthesizedRoutes.length >= 2) {
+    const legs = parenthesizedRoutes
+      .map((route, index) => {
+        const chunk = raw.slice(route.start, parenthesizedRoutes[index + 1]?.start ?? raw.length);
+        const { segments: _segments, ...parsed } = parseSmartTextOffline(chunk, airline).flightUpdates;
+        if (!parsed.originCode || !parsed.destCode) return null;
+        return segmentFromFlight({
+          originCity: '', destCity: '', originCode: '', destCode: '', depTime: '', arrTime: '',
+          date: '', duration: '', flightNo: '', originAirport: '', destAirport: '', aircraft: '',
+          cabin: '', baggageChecked: '', baggageCarry: '', ...parsed,
+        } as FlightInfo);
+      })
+      .filter((leg): leg is FlightSegment => Boolean(leg));
+    if (legs.length >= 2) return legs;
+  }
 
   const chunks = Array.from(raw.matchAll(/\b(?:VN|VJ|QH|9G|VU|BL)\s*\d{1,4}[A-Z]?\b/gi));
   if (chunks.length >= 2) {
@@ -635,7 +741,8 @@ function extractMultiSegments(
       arrTime: times.arr || '',
       date: date || '',
       duration:
-        times.dep && times.arr ? computeFlightDuration(times.dep, times.arr) || '' : '',
+        parseExplicitDuration(chunk) ||
+        (times.dep && times.arr ? computeFlightDuration(times.dep, times.arr) || '' : ''),
       flightNo,
       originAirport: airportWithTerminal(originCode, findAirportTerminal(chunk, originCode)),
       destAirport: airportWithTerminal(destCode, findAirportTerminal(chunk, destCode)),
@@ -650,9 +757,10 @@ function extractMultiSegments(
 }
 
 export function parseSmartTextOffline(
-  raw: string,
+  rawInput: string,
   fallbackAirline: AirlineCode,
 ): SmartParseNormalizedResult {
+  const raw = normalizeFlightDurationGlue(rawInput);
   const upper = raw.toUpperCase();
   const isGds = isLikelyGdsText(raw, upper);
   let filledFieldsCount = 0;
@@ -817,15 +925,19 @@ export function parseSmartTextOffline(
     }
   }
 
+  const explicitDuration = parseExplicitDuration(raw);
   if (depTimeFound && arrTimeFound) {
     flightUpdates.depTime = depTimeFound;
     flightUpdates.arrTime = arrTimeFound;
     filledFieldsCount += 2;
-    const dur = computeFlightDuration(depTimeFound, arrTimeFound);
+    const dur = explicitDuration || computeFlightDuration(depTimeFound, arrTimeFound);
     if (dur) {
       flightUpdates.duration = dur;
       filledFieldsCount += 1;
     }
+  } else if (explicitDuration) {
+    flightUpdates.duration = explicitDuration;
+    filledFieldsCount += 1;
   }
 
   // 6. Departure Date (supports GDS 25DEC, ignores hold/deadline & birth dates when flight date exists)
@@ -916,6 +1028,7 @@ export function parseSmartTextOffline(
   // 6b. Round trip / multi-city: build the full segment list, then mirror leg 1 into the flat fields.
   const multiSegments = extractMultiSegments(raw, upper, effectiveAirline);
   if (multiSegments) {
+    alignSegmentDatesChronologically(multiSegments);
     flightUpdates.segments = multiSegments;
     const first = multiSegments[0];
     flightUpdates.flightNo = first.flightNo;

@@ -193,6 +193,7 @@ export const AIRPORT_DICTIONARY: Record<string, [string, string]> = {
   BKK: ['Bangkok', 'Sân bay Suvarnabhumi'],
   ICN: ['Seoul', 'Sân bay Quốc tế Incheon'],
   NRT: ['Tokyo', 'Sân bay Quốc tế Narita'],
+  HND: ['Tokyo', 'Sân bay Quốc tế Haneda'],
   SIN: ['Singapore', 'Sân bay Changi'],
 };
 
