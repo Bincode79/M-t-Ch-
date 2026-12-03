@@ -23,7 +23,7 @@ import {
   parseCurrency,
 } from '../utils/formatters';
 import { parseBaggageAllowance } from '../utils/baggage';
-import { buildVietQrPayload, bankBinFromName } from '../utils/vietqr';
+import { buildVietQrPayload } from '../utils/vietqr';
 import { computePriceBreakdown, resolvePayment } from '../utils/payment';
 import { code128Width, encodeCode128B } from '../utils/code128';
 import {
@@ -293,13 +293,13 @@ const VnpayMark: React.FC<{ height?: number }> = ({ height = 18 }) =>
     </span>
   );
 
-// Same convention for VietQR / NAPAS: drop the official files into src/assets/logos/ to use them.
-const bankLogoFiles = import.meta.glob('../assets/logos/{vietqr,napas}.{svg,png}', {
+// Same convention for VietQR: drop the official file into src/assets/logos/ to use it.
+const bankLogoFiles = import.meta.glob('../assets/logos/vietqr.{svg,png}', {
   eager: true,
   import: 'default',
   query: '?url',
 }) as Record<string, string>;
-const bankLogoUrl = (name: 'vietqr' | 'napas'): string | undefined =>
+const bankLogoUrl = (name: 'vietqr'): string | undefined =>
   Object.entries(bankLogoFiles).find(([path]) => path.includes(`/${name}.`))?.[1];
 
 const VietQrMark: React.FC<{ height?: number }> = ({ height = 16 }) => {
@@ -310,39 +310,6 @@ const VietQrMark: React.FC<{ height?: number }> = ({ height = 16 }) => {
     <span aria-label="VietQR" className="font-extrabold leading-none" style={{ fontSize: `${height}px` }}>
       <span style={{ color: '#1A3C8E' }}>Viet</span>
       <span style={{ color: '#E31E24' }}>QR</span>
-    </span>
-  );
-};
-
-const NapasMark: React.FC<{ height?: number }> = ({ height = 16 }) => {
-  const url = bankLogoUrl('napas');
-  return url ? (
-    <img src={url} alt="NAPAS" style={{ height: `${height}px`, width: 'auto', display: 'block' }} />
-  ) : (
-    <span aria-label="NAPAS 247" className="font-extrabold leading-none" style={{ fontSize: `${height}px` }}>
-      <span style={{ color: '#0B5CAD' }}>napas</span>
-      <span style={{ color: '#00A650' }}> 247</span>
-    </span>
-  );
-};
-
-// Bank logos: drop src/assets/logos/banks/<BIN>.(svg|png), e.g. 970436.svg for Vietcombank.
-const bankBrandFiles = import.meta.glob('../assets/logos/banks/*.{svg,png}', {
-  eager: true,
-  import: 'default',
-  query: '?url',
-}) as Record<string, string>;
-
-const BankMark: React.FC<{ bankName: string }> = ({ bankName }) => {
-  const bin = bankBinFromName(bankName);
-  const url = bin ? Object.entries(bankBrandFiles).find(([path]) => path.includes(`/${bin}.`))?.[1] : undefined;
-  return (
-    <span
-      className="flex flex-col items-center justify-center gap-1 px-2 py-1.5 text-scale-base font-semibold leading-tight text-center"
-      style={{ border: '1px solid #E4DFD4', borderRadius: '6px', backgroundColor: '#FFFFFF', color: '#1C1917' }}
-    >
-      {url ? <img src={url} alt="" style={{ height: '30px', width: 'auto', display: 'block' }} /> : null}
-      {bankName}
     </span>
   );
 };
@@ -365,8 +332,7 @@ interface BankTransferBlockProps {
   payment?: PaymentInfo;
 }
 
-// Bank transfer details + static VietQR (bank and account only: the payer types amount and note),
-// plus the VNPAY gateway QR when a server-signed link exists for exactly the amount still due.
+// Bank transfer details + static VietQR from the receiving bank account (and VNPAY status when present).
 const BankTransferBlock: React.FC<BankTransferBlockProps> = ({
   airline,
   agency,
@@ -388,121 +354,9 @@ const BankTransferBlock: React.FC<BankTransferBlockProps> = ({
   const hasBank = Boolean(bankName && account);
   const qrPayload = hasBank ? buildVietQrPayload(bankName, account) : '';
   const isSample = account.replace(/\D/g, '') === SAMPLE_BANK_ACCOUNT_DIGITS;
-
-  const bankRow = (
-    <div className="flex flex-col @min-[520px]:flex-row items-center @min-[520px]:items-start justify-between gap-4">
-      <div className="min-w-0 w-full @min-[520px]:flex-1 space-y-3">
-        <div className="text-scale-base font-bold" style={{ color: '#1C1917' }}>
-          Chuyển khoản ngân hàng
-        </div>
-        {hasBank ? (
-          <>
-            <div className="grid grid-cols-1 @min-[520px]:grid-cols-2 gap-x-5 gap-y-2.5">
-              <BpField label="Ngân hàng" value={bankName} />
-              <div className="min-w-0">
-                <div className="text-scale-base font-semibold leading-tight" style={{ color: '#1C1917' }}>
-                  Số tài khoản
-                </div>
-                <div className="font-mono-num font-bold leading-snug text-[16px] break-words" style={{ color: '#1C1917' }}>
-                  {account}
-                </div>
-              </div>
-              {holder ? <BpField label="Chủ tài khoản" value={holder} /> : null}
-              <BpField label="Nội dung chuyển khoản" value={transferNote} />
-            </div>
-            <p className="text-scale-base leading-snug" style={{ color: '#1C1917' }}>
-              Quét mã QR bằng ứng dụng ngân hàng để điền sẵn ngân hàng và số tài khoản, sau đó nhập đúng số tiền ở
-              mục <b>Còn phải thanh toán</b> và <b>nội dung chuyển khoản</b> ghi ở trên.
-            </p>
-          </>
-        ) : (
-          <p className="text-scale-base leading-snug" style={{ color: '#1C1917' }}>
-            <b>Lưu ý:</b> Chưa cấu hình tài khoản ngân hàng nhận thanh toán. Hãy mở <b>Hồ sơ đại lý</b> để nhập
-            ngân hàng &amp; số tài khoản của đơn vị.
-          </p>
-        )}
-      </div>
-      {hasBank && (
-        <div className="shrink-0 flex flex-col items-center gap-1" style={{ width: '176px' }}>
-          {qrPayload ? (
-            <div className="p-1.5" style={{ border: '1px solid #D4CFC3', borderRadius: '8px', backgroundColor: '#FFFFFF' }}>
-              <TicketQrCodeSvg payload={qrPayload} px={140} />
-            </div>
-          ) : (
-            <div
-              className="flex items-center justify-center px-3 py-3 text-center text-scale-base leading-snug"
-              style={{ width: '152px', minHeight: '140px', border: '1px dashed #D4CFC3', borderRadius: '8px', backgroundColor: '#FAFAFA', color: '#1C1917' }}
-            >
-              Chưa nhận diện được ngân hàng. Kiểm tra tên ngân hàng trong &quot;Hồ sơ đại lý&quot;.
-            </div>
-          )}
-          <span className="text-scale-base font-semibold text-center leading-tight" style={{ color: '#1C1917' }}>
-            QR chuyển khoản
-          </span>
-          {isSample && qrPayload ? (
-            <span className="text-scale-base font-bold text-center leading-tight" style={{ color: '#B91C1C' }}>
-              QR mẫu, không dùng để chuyển khoản
-            </span>
-          ) : null}
-          <BankMark bankName={bankName} />
-          <span
-            className="flex items-center justify-center gap-2 px-2 py-1"
-            style={{ border: '1px solid #E4DFD4', borderRadius: '6px', backgroundColor: '#FFFFFF' }}
-          >
-            <VietQrMark height={18} />
-            <span style={{ width: '1px', height: '18px', backgroundColor: '#D4CFC3' }} />
-            <NapasMark height={16} />
-          </span>
-        </div>
-      )}
-    </div>
-  );
-
-  const vnpayRow = (
-    <div className="flex flex-col @min-[520px]:flex-row items-center @min-[520px]:items-start justify-between gap-4">
-      <div className="min-w-0 w-full @min-[520px]:flex-1 space-y-3">
-        <div className="flex items-center gap-2 text-scale-base font-bold" style={{ color: '#1C1917' }}>
-          Cổng thanh toán tự động <VnpayMark height={26} />
-        </div>
-        <div className="grid grid-cols-1 @min-[520px]:grid-cols-2 gap-x-5 gap-y-2.5">
-          <BpField
-            label="Trạng thái giao dịch"
-            value={gatewayVerified ? 'Đã được VNPAY xác thực' : 'Chờ thanh toán qua VNPAY'}
-            accent={gatewayVerified ? '#047857' : undefined}
-          />
-          {gatewayExpiry ? <BpField label="Link thanh toán hiệu lực đến" value={gatewayExpiry} tabular /> : null}
-          {payment?.gatewayTxnRef ? <BpField label="Mã giao dịch VNPAY" value={payment.gatewayTxnRef} mono /> : null}
-        </div>
-        <div className="flex flex-wrap items-center gap-1.5">
-          {['Thẻ ATM nội địa', 'QR ngân hàng', 'Visa / Master / JCB'].map((m) => (
-            <span
-              key={m}
-              className="text-scale-base font-semibold px-2 py-0.5 rounded-full"
-              style={{ color: '#1C1917', backgroundColor: '#FAFAFA', border: '1px solid #E4DFD4' }}
-            >
-              {m}
-            </span>
-          ))}
-        </div>
-        <p className="text-scale-base leading-snug" style={{ color: '#1C1917' }}>
-          {gatewayVerified
-            ? 'Giao dịch đã được VNPAY xác thực thành công; vé được xuất sau khi đại lý kiểm tra lại.'
-            : payment?.gatewayResponseCode
-              ? `Giao dịch chưa thành công (${payment.gatewayResponseCode}${payment.gatewayMessage ? ` - ${payment.gatewayMessage}` : ''}). Vui lòng thanh toán lại hoặc liên hệ đại lý.`
-              : 'Quét mã QR bằng ứng dụng ngân hàng hoặc camera điện thoại để mở cổng VNPAY, số tiền đã được điền sẵn. Sau khi thanh toán, đại lý kiểm tra giao dịch và xuất vé cho quý khách.'}
-        </p>
-      </div>
-      <div className="shrink-0 flex flex-col items-center gap-1" style={{ width: '220px' }}>
-        <div className="p-1" style={{ border: '1px solid #D4CFC3', borderRadius: '8px', backgroundColor: '#FFFFFF' }}>
-          <TicketQrCodeSvg payload={gatewayUrl} px={210} />
-        </div>
-        <span className="text-scale-base font-semibold text-center leading-tight" style={{ color: '#1C1917' }}>
-          Quét thanh toán
-        </span>
-        <VnpayMark height={22} />
-      </div>
-    </div>
-  );
+  const activeQrPayload = qrPayload || (hasLink ? gatewayUrl : '');
+  const usesGatewayQr = !qrPayload && hasLink;
+  const showQrColumn = (showBankTransfer && hasBank) || hasLink;
 
   return (
     <div className="space-y-2">
@@ -515,12 +369,137 @@ const BankTransferBlock: React.FC<BankTransferBlockProps> = ({
         </span>
       </div>
       <div
-        className="px-4 py-3 space-y-4"
+        className="px-4 py-3.5"
         style={{ border: '1px solid #E4DFD4', borderRadius: '8px', backgroundColor: '#FFFFFF' }}
       >
-        {hasLink && vnpayRow}
-        {hasLink && showBankTransfer && <div style={{ borderTop: '1px dashed #D4CFC3' }} />}
-        {showBankTransfer && bankRow}
+        <div className="flex flex-col @min-[520px]:flex-row items-stretch justify-between gap-4">
+          <div className="min-w-0 w-full @min-[520px]:flex-1 flex flex-col justify-between gap-3">
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center gap-2 text-scale-base font-bold" style={{ color: '#1C1917' }}>
+                <span>CỔNG THANH TOÁN TỰ ĐỘNG</span>
+                {hasLink ? <VnpayMark height={24} /> : null}
+              </div>
+
+              {showBankTransfer && !hasBank && (
+                <p className="text-scale-base leading-snug" style={{ color: '#1C1917' }}>
+                  <b>Lưu ý:</b> Chưa cấu hình tài khoản ngân hàng nhận thanh toán. Hãy mở <b>Hồ sơ đại lý</b> để nhập
+                  ngân hàng &amp; số tài khoản của đơn vị.
+                </p>
+              )}
+
+              {((showBankTransfer && hasBank) || hasLink) && (
+                <div className="grid grid-cols-1 @min-[520px]:grid-cols-2 gap-x-5 gap-y-3">
+                  {showBankTransfer && hasBank && (
+                    <>
+                      {holder ? <BpField label="Chủ tài khoản" value={holder} /> : null}
+                      <BpField label="Ngân hàng thụ hưởng" value={bankName} />
+                      <BpField label="Số tài khoản" value={account} mono />
+                      <BpField
+                        label="Số tiền"
+                        value={amountDue > 0 ? `${formatCurrency(amountDue)} VND` : '—'}
+                        tabular
+                      />
+                      <BpField label="Nội dung chuyển khoản" value={transferNote} />
+                    </>
+                  )}
+                  {hasLink && (() => {
+                    const gatewayFailed = Boolean(payment?.gatewayResponseCode) && !gatewayVerified;
+                    const gwTone = gatewayVerified
+                      ? { dot: '#059669', text: 'Đã được VNPAY xác thực' }
+                      : gatewayFailed
+                        ? { dot: '#DC2626', text: 'Thanh toán VNPAY chưa thành công' }
+                        : { dot: '#D97706', text: 'Chờ thanh toán qua VNPAY' };
+                    return (
+                      <>
+                        <div className="min-w-0">
+                          <div className="text-scale-base font-semibold leading-tight" style={{ color: '#1C1917' }}>
+                            Trạng thái giao dịch
+                          </div>
+                          <div
+                            className="inline-flex items-center gap-1.5 text-scale-base font-normal leading-snug break-words"
+                            style={{ color: '#1C1917' }}
+                          >
+                            <span
+                              aria-hidden="true"
+                              className="shrink-0 rounded-full"
+                              style={{ width: '8px', height: '8px', backgroundColor: gwTone.dot }}
+                            />
+                            <span>{gwTone.text}</span>
+                          </div>
+                        </div>
+                        {gatewayExpiry ? <BpField label="Link thanh toán hiệu lực đến" value={gatewayExpiry} tabular /> : null}
+                        {payment?.gatewayTxnRef ? <BpField label="Mã giao dịch VNPAY" value={payment.gatewayTxnRef} mono /> : null}
+                      </>
+                    );
+                  })()}
+                </div>
+              )}
+            </div>
+
+            {hasLink && (
+              <div className="space-y-2 pt-2.5" style={{ borderTop: '1px solid #E4DFD4' }}>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {['Thẻ ATM nội địa', 'QR ngân hàng', 'Visa / Master / JCB'].map((m) => (
+                    <span
+                      key={m}
+                      className="text-scale-base font-semibold px-2 py-0.5 rounded-full"
+                      style={{ color: '#1C1917', backgroundColor: '#FAFAFA', border: '1px solid #E4DFD4' }}
+                    >
+                      {m}
+                    </span>
+                  ))}
+                </div>
+                <p className="text-scale-base leading-snug" style={{ color: '#1C1917' }}>
+                  {gatewayVerified
+                    ? 'Giao dịch đã được VNPAY xác thực thành công; vé được xuất sau khi đại lý kiểm tra lại.'
+                    : payment?.gatewayResponseCode
+                      ? `Giao dịch chưa thành công (${payment.gatewayResponseCode}${payment.gatewayMessage ? ` - ${payment.gatewayMessage}` : ''}). Vui lòng thanh toán lại hoặc liên hệ đại lý.`
+                      : 'Quét mã QR bên cạnh hoặc mở link VNPAY để thanh toán; sau khi hoàn tất, đại lý kiểm tra giao dịch và xuất vé cho quý khách.'}
+                </p>
+              </div>
+            )}
+          </div>
+
+          {showQrColumn && (
+            <div
+              className={`shrink-0 w-full flex flex-col items-center justify-center gap-2 p-3 ${usesGatewayQr ? '@min-[520px]:w-[232px]' : '@min-[520px]:w-[196px]'}`}
+              style={{
+                backgroundColor: '#FAFAFA',
+                border: '1px solid #E4DFD4',
+                borderTop: `3px solid ${airline.primary}`,
+                borderRadius: '10px',
+              }}
+            >
+              <span className="text-scale-base font-bold text-center leading-tight" style={{ color: '#1C1917' }}>
+                {hasLink ? 'Quét để thanh toán' : 'QR chuyển khoản'}
+              </span>
+              {activeQrPayload ? (
+                <div
+                  className={usesGatewayQr ? 'p-1.5' : 'p-2'}
+                  style={{ border: '1px solid #D4CFC3', borderRadius: '8px', backgroundColor: '#FFFFFF' }}
+                >
+                  <TicketQrCodeSvg payload={activeQrPayload} px={usesGatewayQr ? 196 : 148} />
+                </div>
+              ) : (
+                <div
+                  className="flex items-center justify-center px-3 py-3 text-center text-scale-base leading-snug"
+                  style={{ width: '156px', minHeight: '148px', border: '1px dashed #D4CFC3', borderRadius: '8px', backgroundColor: '#FFFFFF', color: '#1C1917' }}
+                >
+                  Chưa nhận diện được ngân hàng. Kiểm tra tên ngân hàng trong &quot;Hồ sơ đại lý&quot;.
+                </div>
+              )}
+              <span className="text-scale-base font-normal text-center leading-tight" style={{ color: '#1C1917' }}>
+                Mở App Ngân hàng
+              </span>
+              {isSample && qrPayload ? (
+                <span className="text-scale-base font-bold text-center leading-tight" style={{ color: '#B91C1C' }}>
+                  QR mẫu, không dùng để chuyển khoản
+                </span>
+              ) : null}
+              {hasLink ? <VnpayMark height={20} /> : null}
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );
@@ -536,12 +515,11 @@ interface BoardingCardProps {
   visibility: TicketVisibility;
 }
 
-const BpField: React.FC<{ label: string; value: string; mono?: boolean; tabular?: boolean; accent?: string }> = ({
+const BpField: React.FC<{ label: string; value: string; mono?: boolean; tabular?: boolean }> = ({
   label,
   value,
   mono,
   tabular,
-  accent,
 }) => (
   <div className="min-w-0">
     <div className="text-scale-base font-semibold leading-tight" style={{ color: '#1C1917' }}>
@@ -549,7 +527,7 @@ const BpField: React.FC<{ label: string; value: string; mono?: boolean; tabular?
     </div>
     <div
       className={`text-scale-base font-normal leading-snug break-words ${mono ? 'font-mono-num' : tabular ? 'font-tabular' : ''}`}
-      style={{ color: accent || '#1C1917' }}
+      style={{ color: '#1C1917' }}
     >
       {value || '—'}
     </div>
@@ -769,6 +747,14 @@ const BoardingPassCard: React.FC<BoardingCardProps> = ({
 };
 
 
+function splitAirportTerminal(raw: string): { airport: string; terminal: string } {
+  const trimmed = raw.trim();
+  if (!trimmed) return { airport: '', terminal: '' };
+  const parts = trimmed.split(/\s*[•·]\s*/).filter(Boolean);
+  if (parts.length <= 1) return { airport: trimmed, terminal: '' };
+  return { airport: parts[0], terminal: parts.slice(1).join(' · ') };
+}
+
 export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
   captureRef,
   mode,
@@ -986,9 +972,8 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
             </div>
             {pricing.showPrice && finalPrice > 0 && passengers.length > 1 && (
               <div className="text-left @min-[520px]:text-right shrink-0">
-                <div className="text-scale-base font-semibold">Bình quân dự kiến / khách</div>
                 <div className="text-scale-base font-tabular font-bold">
-                  {formatCurrency(Math.round(finalPrice / passengers.length))} VND
+                  {formatCurrency(Math.round(finalPrice / passengers.length))} VND / Khách
                 </div>
               </div>
             )}
@@ -1495,7 +1480,7 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
             >
               {/* Schedule & Airports */}
               <div
-                className="w-full @min-[520px]:w-[60%] min-w-0 @min-[520px]:pr-5 @min-[520px]:border-r flex flex-col justify-between space-y-2.5 lg:space-y-3 overflow-hidden"
+                className="w-full @min-[520px]:w-[62%] min-w-0 @min-[520px]:pr-5 @min-[520px]:border-r flex flex-col justify-between space-y-2.5 lg:space-y-3 overflow-hidden"
                 style={{ borderColor: '#E4DFD4' }}
               >
                 <div className="min-w-0">
@@ -1548,30 +1533,34 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
                   </div>
                 </div>
 
-                {visibility.terminalInfo && (
-                  <div
-                    className="grid grid-cols-2 gap-3 pt-0.5 text-scale-base min-w-0"
-                    style={{ color: '#1C1917' }}
-                  >
-                    <div className="min-w-0 leading-snug break-words">{flight.originAirport}</div>
-                    <div className="min-w-0 text-right leading-snug break-words">{flight.destAirport}</div>
-                  </div>
-                )}
-
-                <div
-                  className="pt-2 text-scale-base leading-snug min-w-0 break-words"
-                  style={{ borderTop: '1px solid #E4DFD4', color: '#1C1917' }}
-                >
-              <span className="inline-flex items-center gap-2 font-semibold" style={{ color: '#1C1917' }}>
-                <AirlineLogoMini airline={airline.code} size={28} />
-                <span>Hãng khai thác: {airline.name}</span>
-              </span>
-                </div>
+                {visibility.terminalInfo && (() => {
+                  const origMeta = splitAirportTerminal(flight.originAirport);
+                  const destMeta = splitAirportTerminal(flight.destAirport);
+                  return (
+                    <div
+                      className="grid grid-cols-2 gap-3 pt-0.5 items-start min-w-0"
+                      style={{ fontSize: '12px', color: '#1C1917' }}
+                    >
+                      <div className="min-w-0 leading-snug">
+                        <div className="font-medium break-words">{origMeta.airport || '---'}</div>
+                        {origMeta.terminal ? (
+                          <div style={{ color: '#44403C' }}>{origMeta.terminal}</div>
+                        ) : null}
+                      </div>
+                      <div className="min-w-0 text-right leading-snug">
+                        <div className="font-medium break-words">{destMeta.airport || '---'}</div>
+                        {destMeta.terminal ? (
+                          <div style={{ color: '#44403C' }}>{destMeta.terminal}</div>
+                        ) : null}
+                      </div>
+                    </div>
+                  );
+                })()}
               </div>
 
               {/* Aircraft, Cabin, Baggage & optional E-ticket boarding details */}
               <div
-                className="w-full @min-[520px]:w-[40%] pt-3 @min-[520px]:pt-0 border-t @min-[520px]:border-t-0 min-w-0 flex flex-col justify-between space-y-2.5 lg:space-y-3 text-scale-base overflow-hidden"
+                className="w-full @min-[520px]:w-[38%] pt-3 @min-[520px]:pt-0 border-t @min-[520px]:border-t-0 min-w-0 flex flex-col justify-between space-y-2.5 lg:space-y-3 text-scale-base overflow-hidden"
                 style={{ color: '#1C1917', borderColor: '#E4DFD4' }}
               >
                 <div className="space-y-1.5 min-w-0">
@@ -1992,35 +1981,51 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
         style={{ backgroundColor: '#FFFFFF', borderTop: `2px solid ${airline.primary}`, color: '#1C1917' }}
       >
         <div className="min-w-0 flex items-center gap-3">
-          {showAgency && agency.logo && (
-            <img src={agency.logo} alt={`Logo ${agency.name}`} className="h-8 max-w-[100px] shrink-0 object-contain" />
-          )}
           {!isBoarding && (
             <>
               <AirlineLogoCompact
                 airline={airline.code}
-                height={30}
-                className="shrink-0 max-w-[160px] @max-[520px]:hidden"
+                height={28}
+                className="shrink-0 max-w-[150px] @max-[520px]:hidden"
               />
               <span className="hidden shrink-0 items-center justify-center @max-[520px]:flex">
-                <AirlineLogoMini airline={airline.code} size={36} />
+                <AirlineLogoMini airline={airline.code} size={32} />
               </span>
             </>
           )}
-          <div className="min-w-0 leading-tight">
-            {showAgency && (
-              <div className="text-scale-base font-semibold" style={{ color: airline.primary }}>
-                {agency.name}
-              </div>
-            )}
+          {isBoarding && !showAgency && (
             <div className="font-tabular text-scale-base" style={{ color: '#44403C' }}>
               Hãng khai thác: {airline.name} ({airline.iata})
             </div>
+          )}
+        </div>
+        <div className="min-w-0 flex items-center gap-3 @min-[520px]:justify-end">
+          {showAgency && agency.logo && (
+            <img src={agency.logo} alt={`Logo ${agency.name}`} className="h-7 max-w-[90px] shrink-0 object-contain" />
+          )}
+          <div className="min-w-0 leading-tight @min-[520px]:text-right">
+            {showAgency ? (
+              <>
+                <div className="text-scale-base font-semibold" style={{ color: airline.primary }}>
+                  {agency.name}
+                </div>
+                {agency.phone.trim() ? (
+                  <a
+                    href={`tel:${agency.phone.trim().replace(/[^+\d]/g, '')}`}
+                    className="font-tabular font-semibold text-scale-base no-underline"
+                    style={{ color: '#1C1917' }}
+                  >
+                    Hotline / Zalo: {agency.phone.trim()}
+                  </a>
+                ) : null}
+              </>
+            ) : !isBoarding ? (
+              <div className="font-tabular text-scale-base" style={{ color: '#44403C' }}>
+                {airline.name} ({airline.iata})
+              </div>
+            ) : null}
           </div>
         </div>
-        {showAgency && agency.phone.trim() ? (
-          <a href={`tel:${agency.phone.trim().replace(/[^+\d]/g, '')}`} className="font-tabular font-semibold text-scale-base shrink-0 no-underline" style={{ color: airline.primary }}>Liên hệ: {agency.phone.trim()}</a>
-        ) : null}
       </div>
       {visibility.legalFooter &&
         visibility.agencyBranding &&

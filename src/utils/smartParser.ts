@@ -3,6 +3,7 @@ import {
   AirlineCode,
   DiscountType,
   FlightInfo,
+  FlightSegment,
   RouteType,
   SmartParseNormalizedResult,
   SmartParsedPassenger,
@@ -64,7 +65,7 @@ export function stripNameFillers(name: string): string {
   return words.join(' ');
 }
 
-function computeFlightDuration(depTime?: string, arrTime?: string): string | undefined {
+export function computeFlightDuration(depTime?: string, arrTime?: string): string | undefined {
   if (!depTime || !arrTime) return undefined;
   const depMatch = depTime.match(/^([01]?\d|2[0-3]):([0-5]\d)$/);
   const arrMatch = arrTime.match(/^([01]?\d|2[0-3]):([0-5]\d)$/);
@@ -263,7 +264,7 @@ const INTL_AIRPORT_HINTS: Record<string, [string, string]> = {
   BOM: ['Mumbai', 'Sân bay Quốc tế Chhatrapati Shivaji'],
 };
 
-const KNOWN_AIRPORT_CODES = new Set([
+export const KNOWN_AIRPORT_CODES = new Set([
   ...Object.keys(AIRPORT_DICTIONARY),
   ...Object.keys(INTL_AIRPORT_HINTS),
 ]);
@@ -290,11 +291,89 @@ const GDS_MONTH_MAP: Record<string, number> = {
   JUL: 7, AUG: 8, SEP: 9, OCT: 10, NOV: 11, DEC: 12,
 };
 
-function resolveAirportMeta(code: string): [string, string] {
+export function resolveAirportMeta(code: string): [string, string] {
   return (
     AIRPORT_DICTIONARY[code] ||
     INTL_AIRPORT_HINTS[code] || [code, `Sân bay ${code}`]
   );
+}
+
+/** "Sân bay Tân Sơn Nhất • Nhà ga T3" — terminal only when the source actually states it. */
+export function airportWithTerminal(code: string, terminal?: string): string {
+  const [, airport] = resolveAirportMeta(code);
+  const clean = terminal?.trim().toUpperCase();
+  return clean ? `${airport} • Nhà ga ${clean}` : airport;
+}
+
+const TERMINAL_PLACE_ALIASES: Record<string, string[]> = {
+  ...EXTRA_PLACE_ALIASES,
+  SGN: [...(EXTRA_PLACE_ALIASES.SGN || []), 'TP HO CHI MINH', 'HO CHI MINH', 'TAN SON NHAT'],
+  HAN: [...(EXTRA_PLACE_ALIASES.HAN || []), 'HA NOI', 'NOI BAI'],
+  DAD: [...(EXTRA_PLACE_ALIASES.DAD || []), 'DA NANG'],
+};
+
+/**
+ * Finds the terminal that belongs to one airport only. The window is deliberately
+ * short so "SGN (T3) → HAN" never paints T3 onto Nội Bài.
+ */
+export function findAirportTerminal(raw: string, code: string): string | undefined {
+  if (!raw.trim()) return undefined;
+  const text = toUnsignedUpperName(raw).replace(/[^A-Z0-9]+/g, ' ');
+  const aliases = Array.from(new Set([code.toUpperCase(), ...(TERMINAL_PLACE_ALIASES[code] || [])]));
+  const pattern = new RegExp(`\\bT([1-4])\\b`);
+
+  for (const alias of aliases) {
+    if (!alias) continue;
+    const escaped = alias.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const aliasPattern = new RegExp(`\\b${escaped}\\b`, 'g');
+    let match: RegExpExecArray | null;
+    while ((match = aliasPattern.exec(text)) !== null) {
+      const after = text.slice(match.index + alias.length, match.index + alias.length + 34);
+      const afterTerminal = after.match(pattern);
+      if (afterTerminal) return `T${afterTerminal[1]}`;
+
+      const before = text.slice(Math.max(0, match.index - 14), match.index);
+      const beforeTerminal = before.match(pattern);
+      if (beforeTerminal) return `T${beforeTerminal[1]}`;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Keeps the AI's airport text only when the source supports its terminal.
+ * With a text source, a terminal the text never mentions is dropped instead of
+ * being copied to the other airport.
+ */
+export function sanitizeAirportField(
+  code: string,
+  aiValue: string | undefined,
+  sourceText: string,
+): string {
+  const base = airportWithTerminal(code);
+  const terminal = findAirportTerminal(sourceText, code);
+  if (terminal) return airportWithTerminal(code, terminal);
+  if (!sourceText.trim()) return aiValue?.trim() || base;
+  return base;
+}
+
+/** "Có" / "Đã bao gồm" is not a baggage allowance: use the airline's standard preset. */
+export function normalizeBaggageText(
+  value: string | undefined,
+  airline: AirlineCode,
+): string | undefined {
+  const trimmed = value?.trim();
+  if (!trimmed) return undefined;
+  if (
+    /^(?:có|co|yes|y|true|included|bao gồm|bao gom|đã bao gồm|da bao gom|miễn phí|mien phi|tiêu chuẩn|tieu chuan)$/i.test(
+      trimmed,
+    )
+  ) {
+    const cfg = AIRLINES[airline];
+    const defaultIdx = airline === 'VNA' ? 1 : 0;
+    return cfg.fareClasses[defaultIdx]?.checked || undefined;
+  }
+  return trimmed;
 }
 
 function isLikelyGdsText(raw: string, upper: string): boolean {
@@ -304,6 +383,195 @@ function isLikelyGdsText(raw: string, upper: string): boolean {
     /\b[A-Z]{6}\s+(?:HK|SS|RR|TK)\d?\b/.test(upper) ||
     /(?:^|\n|\s)\d+\.(?:\d+)?\s*[A-Z]{2,}\/[A-Z]{2,}/.test(raw)
   );
+}
+
+function resolveFlightYear(day: number, month: number): number {
+  const now = new Date();
+  let year = now.getFullYear();
+  const candidate = new Date(year, month - 1, day);
+  const sevenDaysAgo = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 7);
+  if (!Number.isNaN(candidate.getTime()) && candidate < sevenDaysAgo) {
+    year += 1;
+  }
+  return year;
+}
+
+function normalizeFlightDateToken(token: string): string {
+  const clean = token.replace(/-/g, '/');
+  const parts = clean.split('/');
+  if (parts.length === 3) {
+    return `Ngày ${parts[0].padStart(2, '0')}/${parts[1].padStart(2, '0')}/${parts[2]}`;
+  }
+  const day = parseInt(parts[0], 10);
+  const month = parseInt(parts[1], 10);
+  if (!day || !month) return token;
+  return `Ngày ${String(day).padStart(2, '0')}/${String(month).padStart(2, '0')}/${resolveFlightYear(day, month)}`;
+}
+
+/** Date of one leg (a round trip has a different date per leg, so never reuse the first). */
+function extractDateFromChunk(chunk: string, isGds: boolean): string | undefined {
+  const labeled = chunk.match(
+    /(?:ngày\s*bay|ngay\s*bay|ngày\s*khởi\s*hành|ngay\s*khoi\s*hanh|khởi\s*hành\s*ngày|khoi\s*hanh\s*ngay|bay\s*ngày|bay\s*ngay|date|departure)[:\s]*(\d{1,2}[/-]\d{1,2}(?:[/-]\d{4})?)\b/i,
+  );
+  if (labeled) return normalizeFlightDateToken(labeled[1]);
+
+  const full = chunk.match(/\b(\d{1,2}[/-]\d{1,2}[/-]\d{4})\b/);
+  if (full) {
+    const idx = full.index ?? 0;
+    const prefix = chunk.slice(Math.max(0, idx - 28), idx).toLowerCase();
+    if (!/(?:ns|sinh|dob|hsd|hết hạn|het han|giữ chỗ|giu cho|hạn|han)[:\s#\-\d]*$/.test(prefix)) {
+      return normalizeFlightDateToken(full[1]);
+    }
+  }
+
+  const gds = chunk.match(/\b(\d{1,2})(JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)(\d{2,4})?\b/i);
+  if (gds && isGds) {
+    const day = String(parseInt(gds[1], 10)).padStart(2, '0');
+    const month = String(GDS_MONTH_MAP[gds[2].toUpperCase()]).padStart(2, '0');
+    const year = gds[3]
+      ? gds[3].length === 2
+        ? `20${gds[3]}`
+        : gds[3]
+      : String(resolveFlightYear(parseInt(gds[1], 10), GDS_MONTH_MAP[gds[2].toUpperCase()]));
+    return `Ngày ${day}/${month}/${year}`;
+  }
+
+  const short = chunk.match(/\b(\d{1,2})[/-](\d{1,2})\b(?![/-]\d)/);
+  if (short) {
+    const idx = short.index ?? 0;
+    const prefix = chunk.slice(Math.max(0, idx - 30), idx).toLowerCase();
+    if (!/(?:giữ\s*chỗ|giu\s*cho|hạn|han|time\s*limit|xuất\s*vé|thanh\s*toán)[:\s\d]*$/.test(prefix)) {
+      return normalizeFlightDateToken(`${short[1]}/${short[2]}`);
+    }
+  }
+  return undefined;
+}
+
+function extractTimesFromChunk(chunk: string): { dep?: string; arr?: string } {
+  const pairedColon = chunk.match(
+    /\b([01]?\d|2[0-3]):([0-5]\d)\s*(?:-|–|→|->|đến|den)\s*([01]?\d|2[0-3]):([0-5]\d)\b/i,
+  );
+  if (pairedColon) {
+    return {
+      dep: `${pairedColon[1].padStart(2, '0')}:${pairedColon[2]}`,
+      arr: `${pairedColon[3].padStart(2, '0')}:${pairedColon[4]}`,
+    };
+  }
+  const pairedH = chunk.match(
+    /\b([01]?\d|2[0-3])h([0-5]\d)\s*(?:-|–|→|->|đến|den)\s*([01]?\d|2[0-3])h([0-5]\d)\b/i,
+  );
+  if (pairedH) {
+    return {
+      dep: `${pairedH[1].padStart(2, '0')}:${pairedH[2]}`,
+      arr: `${pairedH[3].padStart(2, '0')}:${pairedH[4]}`,
+    };
+  }
+  const compact = chunk.match(/\b([01]\d|2[0-3])([0-5]\d)\s*[-–]\s*([01]\d|2[0-3])([0-5]\d)\b/);
+  if (compact) {
+    return { dep: `${compact[1]}:${compact[2]}`, arr: `${compact[3]}:${compact[4]}` };
+  }
+  const colonTimes = Array.from(chunk.matchAll(/\b([01]?\d|2[0-3]):([0-5]\d)\b/g)).filter((m) => {
+    const idx = m.index ?? 0;
+    const before = chunk.slice(Math.max(0, idx - 26), idx).toLowerCase();
+    return !/(?:giữ\s*chỗ|giu\s*cho|hạn|han|time\s*limit|xuất\s*vé)[:\s]*$/.test(before);
+  });
+  if (colonTimes.length >= 2) {
+    return {
+      dep: `${colonTimes[0][1].padStart(2, '0')}:${colonTimes[0][2]}`,
+      arr: `${colonTimes[1][1].padStart(2, '0')}:${colonTimes[1][2]}`,
+    };
+  }
+  return {};
+}
+
+/**
+ * Extracts every leg of a round trip / multi-city itinerary. Returns null when
+ * the text only contains one route, so the single-leg parser stays in charge.
+ */
+function extractMultiSegments(
+  raw: string,
+  upper: string,
+  airline: AirlineCode,
+): FlightSegment[] | null {
+  const isGds = isLikelyGdsText(raw, upper);
+  const cfg = AIRLINES[airline];
+
+  const routeMatches = Array.from(
+    upper.matchAll(/\b([A-Z]{3})\s*(?:-|→|–|>|TO)\s*([A-Z]{3})\b/g),
+  )
+    .map((m) => ({
+      index: m.index ?? 0,
+      codes: [m[1], m[2]] as [string, string],
+    }))
+    .filter(
+      (item) =>
+        item.codes[0] !== item.codes[1] &&
+        !NON_AIRPORT_TOKENS.has(item.codes[0]) &&
+        !NON_AIRPORT_TOKENS.has(item.codes[1]) &&
+        KNOWN_AIRPORT_CODES.has(item.codes[0]) &&
+        KNOWN_AIRPORT_CODES.has(item.codes[1]),
+    );
+
+  if (routeMatches.length < 2) return null;
+
+  const flightMatches = Array.from(
+    upper.matchAll(/\b(VN|VJ|QH|9G|VU|BL)\s*(\d{1,4})[A-Z]?\b/g),
+  ).map((m) => ({
+    index: m.index ?? 0,
+    flightNo: `${m[1]}${m[2]}`,
+  }));
+  const usedFlights = new Set<number>();
+
+  const segments: FlightSegment[] = [];
+  for (let i = 0; i < routeMatches.length; i += 1) {
+    const route = routeMatches[i];
+    const [originCode, destCode] = route.codes;
+
+    // Nearest unused flight number, allowing it to stand before or after the route.
+    let flightIndex = -1;
+    let bestDistance = Number.POSITIVE_INFINITY;
+    flightMatches.forEach((flight, idx) => {
+      if (usedFlights.has(idx)) return;
+      const distance = Math.abs(flight.index - route.index);
+      if (distance <= 140 && distance < bestDistance) {
+        bestDistance = distance;
+        flightIndex = idx;
+      }
+    });
+    if (flightIndex < 0) continue;
+    usedFlights.add(flightIndex);
+    const flightNo = flightMatches[flightIndex].flightNo;
+    const flightPos = flightMatches[flightIndex].index;
+
+    const nextRouteIndex = i + 1 < routeMatches.length ? routeMatches[i + 1].index : raw.length;
+    const detailStart = Math.max(0, Math.min(route.index, flightPos) - 8);
+    const chunk = raw.slice(detailStart, nextRouteIndex);
+    const times = extractTimesFromChunk(chunk);
+    const date = extractDateFromChunk(chunk, isGds);
+    const [originCity] = resolveAirportMeta(originCode);
+    const [destCity] = resolveAirportMeta(destCode);
+
+    segments.push({
+      originCity,
+      destCity,
+      originCode,
+      destCode,
+      depTime: times.dep || '',
+      arrTime: times.arr || '',
+      date: date || '',
+      duration:
+        times.dep && times.arr ? computeFlightDuration(times.dep, times.arr) || '' : '',
+      flightNo,
+      originAirport: airportWithTerminal(originCode, findAirportTerminal(raw, originCode)),
+      destAirport: airportWithTerminal(destCode, findAirportTerminal(raw, destCode)),
+      aircraft: cfg.fleet[0] || '',
+      cabin: '',
+      baggageChecked: '',
+      baggageCarry: '',
+    });
+  }
+
+  return segments.length >= 2 ? segments : null;
 }
 
 export function parseSmartTextOffline(
@@ -406,12 +674,12 @@ export function parseSmartTextOffline(
     const [orig, dest] = routeCodes;
     flightUpdates.originCode = orig;
     flightUpdates.destCode = dest;
-    const [origCity, origAirport] = resolveAirportMeta(orig);
-    const [destCity, destAirport] = resolveAirportMeta(dest);
+    const [origCity] = resolveAirportMeta(orig);
+    const [destCity] = resolveAirportMeta(dest);
     flightUpdates.originCity = origCity;
-    flightUpdates.originAirport = origAirport;
+    flightUpdates.originAirport = airportWithTerminal(orig, findAirportTerminal(raw, orig));
     flightUpdates.destCity = destCity;
-    flightUpdates.destAirport = destAirport;
+    flightUpdates.destAirport = airportWithTerminal(dest, findAirportTerminal(raw, dest));
     filledFieldsCount += 6;
 
     routeType =
@@ -577,6 +845,40 @@ export function parseSmartTextOffline(
     }
   }
 
+  // 6b. Round trip / multi-city: build the full segment list, then mirror leg 1 into the flat fields.
+  const multiSegments = extractMultiSegments(raw, upper, effectiveAirline);
+  if (multiSegments) {
+    flightUpdates.segments = multiSegments;
+    const first = multiSegments[0];
+    flightUpdates.flightNo = first.flightNo;
+    flightUpdates.originCode = first.originCode;
+    flightUpdates.destCode = first.destCode;
+    flightUpdates.originCity = first.originCity;
+    flightUpdates.destCity = first.destCity;
+    flightUpdates.originAirport = first.originAirport;
+    flightUpdates.destAirport = first.destAirport;
+    flightUpdates.depTime = first.depTime;
+    flightUpdates.arrTime = first.arrTime;
+    flightUpdates.duration = first.duration;
+    if (first.date) flightUpdates.date = first.date;
+    filledFieldsCount += multiSegments.length * 3;
+
+    if (
+      multiSegments.some(
+        (segment) =>
+          !DOMESTIC_AIRPORT_CODES.has(segment.originCode) ||
+          !DOMESTIC_AIRPORT_CODES.has(segment.destCode),
+      )
+    ) {
+      routeType = 'international';
+    } else if (!routeType) {
+      routeType = 'domestic';
+    }
+  } else {
+    // Clear legs from a previous round trip when the new text is a single route.
+    flightUpdates.segments = [];
+  }
+
   // 7. Fare class & baggage
   const matchedFareIdx = cfg.fareClasses.findIndex(
     (fc) => upper.includes(fc.label.toUpperCase()) || upper.includes(fc.cabin.toUpperCase()),
@@ -588,6 +890,16 @@ export function parseSmartTextOffline(
     flightUpdates.baggageChecked = preset.checked;
     flightUpdates.baggageCarry = preset.carry;
     filledFieldsCount += 3;
+  }
+
+  // Generic "đã bao gồm hành lý ký gửi" is not an allowance: use the airline standard.
+  if (!flightUpdates.baggageChecked && /h[àa]nh\s*l[ýy]\s*k[ýy]\s*g[ửu]i/i.test(raw)) {
+    const defaultIdx = effectiveAirline === 'VNA' ? 1 : 0;
+    const preset = cfg.fareClasses[defaultIdx];
+    if (preset) {
+      flightUpdates.baggageChecked = preset.checked;
+      filledFieldsCount += 1;
+    }
   }
 
   // 8. Pricing (handles Vietnamese slang: 4tr250, "4 triệu 250", 1.850k, giảm 250k, giảm 10%)
@@ -929,6 +1241,20 @@ interface GeminiRawResponse {
     baggageChecked?: string;
     baggageCarry?: string;
   };
+  segments?: Array<{
+    originCity?: string;
+    destCity?: string;
+    originCode?: string;
+    destCode?: string;
+    depTime?: string;
+    arrTime?: string;
+    date?: string;
+    duration?: string;
+    flightNo?: string;
+    originAirport?: string;
+    destAirport?: string;
+    aircraft?: string;
+  }>;
   passengers?: Array<{
     name?: string;
     gender?: string;
@@ -948,17 +1274,69 @@ interface GeminiRawResponse {
   };
 }
 
+function isoDateToSlash(raw?: string): string | undefined {
+  const trimmed = raw?.trim();
+  if (!trimmed) return undefined;
+  const isoMatch = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  return isoMatch ? `${isoMatch[3]}/${isoMatch[2]}/${isoMatch[1]}` : trimmed;
+}
+
 function normalizeGeminiPayload(
   raw: GeminiRawResponse,
   fallbackAirline: AirlineCode,
+  sourceText = '',
 ): SmartParseNormalizedResult {
   let filledFieldsCount = 0;
   const airline = normalizeAirlineCode(raw.airline);
   const effectiveAirline = airline || fallbackAirline;
   const cfg = AIRLINES[effectiveAirline];
 
+  const f = raw.flight || {};
+  const rawSegments = Array.isArray(raw.segments) ? raw.segments : [];
+  const geminiSegments: FlightSegment[] = rawSegments
+    .map((segment) => {
+      const originCode = segment.originCode?.trim().toUpperCase();
+      const destCode = segment.destCode?.trim().toUpperCase();
+      if (!originCode || !destCode) return null;
+      const depTime = segment.depTime?.trim() || '';
+      const arrTime = segment.arrTime?.trim() || '';
+      const normalizedDate = segment.date?.trim()
+        ? isoDateToSlash(segment.date) || segment.date.trim()
+        : '';
+      return {
+        originCity: segment.originCity?.trim() || resolveAirportMeta(originCode)[0],
+        destCity: segment.destCity?.trim() || resolveAirportMeta(destCode)[0],
+        originCode,
+        destCode,
+        depTime,
+        arrTime,
+        date: normalizedDate
+          ? /^\d{1,2}[/-]\d{1,2}/.test(normalizedDate)
+            ? `Ngày ${normalizedDate}`
+            : normalizedDate
+          : '',
+        duration: segment.duration?.trim() || computeFlightDuration(depTime, arrTime) || '',
+        flightNo: segment.flightNo?.trim().toUpperCase().replace(/\s+/g, '') || '',
+        originAirport: sanitizeAirportField(originCode, segment.originAirport, sourceText),
+        destAirport: sanitizeAirportField(destCode, segment.destAirport, sourceText),
+        aircraft: segment.aircraft?.trim() || cfg.fleet[0] || '',
+        cabin: '',
+        baggageChecked: '',
+        baggageCarry: '',
+      } satisfies FlightSegment;
+    })
+    .filter((segment): segment is FlightSegment => Boolean(segment));
+  const hasAnyFlightSignal = Boolean(
+    raw.pnr?.trim() ||
+      f.originCode?.trim() ||
+      f.destCode?.trim() ||
+      f.flightNo?.trim() ||
+      f.depTime?.trim() ||
+      f.date?.trim(),
+  );
+
   const flightUpdates: Partial<FlightInfo> = {};
-  if (airline) {
+  if (airline && hasAnyFlightSignal) {
     flightUpdates.aircraft = cfg.fleet[0];
     filledFieldsCount += 1;
   }
@@ -977,7 +1355,6 @@ function normalizeGeminiPayload(
     filledFieldsCount += 1;
   }
 
-  const f = raw.flight || {};
   const origCode = f.originCode?.trim().toUpperCase();
   const destCode = f.destCode?.trim().toUpperCase();
 
@@ -992,30 +1369,24 @@ function normalizeGeminiPayload(
   if (f.originCity?.trim()) {
     flightUpdates.originCity = f.originCity.trim();
     filledFieldsCount += 1;
-  } else if (origCode && AIRPORT_DICTIONARY[origCode]) {
-    flightUpdates.originCity = AIRPORT_DICTIONARY[origCode][0];
+  } else if (origCode) {
+    flightUpdates.originCity = resolveAirportMeta(origCode)[0];
     filledFieldsCount += 1;
   }
   if (f.destCity?.trim()) {
     flightUpdates.destCity = f.destCity.trim();
     filledFieldsCount += 1;
-  } else if (destCode && AIRPORT_DICTIONARY[destCode]) {
-    flightUpdates.destCity = AIRPORT_DICTIONARY[destCode][0];
+  } else if (destCode) {
+    flightUpdates.destCity = resolveAirportMeta(destCode)[0];
     filledFieldsCount += 1;
   }
 
-  if (f.originAirport?.trim()) {
-    flightUpdates.originAirport = f.originAirport.trim();
-    filledFieldsCount += 1;
-  } else if (origCode && AIRPORT_DICTIONARY[origCode]) {
-    flightUpdates.originAirport = AIRPORT_DICTIONARY[origCode][1];
+  if (f.originAirport?.trim() || origCode) {
+    flightUpdates.originAirport = sanitizeAirportField(origCode || '', f.originAirport, sourceText);
     filledFieldsCount += 1;
   }
-  if (f.destAirport?.trim()) {
-    flightUpdates.destAirport = f.destAirport.trim();
-    filledFieldsCount += 1;
-  } else if (destCode && AIRPORT_DICTIONARY[destCode]) {
-    flightUpdates.destAirport = AIRPORT_DICTIONARY[destCode][1];
+  if (f.destAirport?.trim() || destCode) {
+    flightUpdates.destAirport = sanitizeAirportField(destCode || '', f.destAirport, sourceText);
     filledFieldsCount += 1;
   }
 
@@ -1028,8 +1399,8 @@ function normalizeGeminiPayload(
     filledFieldsCount += 1;
   }
   if (f.date?.trim()) {
-    const cleanDate = f.date.trim();
-    flightUpdates.date = /^\d{1,2}[/-]\d{1,2}/.test(cleanDate) ? `Ngày ${cleanDate}` : cleanDate;
+    const normalized = isoDateToSlash(f.date) || f.date.trim();
+    flightUpdates.date = /^\d{1,2}[/-]\d{1,2}/.test(normalized) ? `Ngày ${normalized}` : normalized;
     filledFieldsCount += 1;
   }
   if (f.duration?.trim()) {
@@ -1061,8 +1432,10 @@ function normalizeGeminiPayload(
     if (idx !== -1) {
       fareIdx = idx;
       flightUpdates.cabin = cfg.fareClasses[idx].cabin;
-      flightUpdates.baggageChecked = f.baggageChecked?.trim() || cfg.fareClasses[idx].checked;
-      flightUpdates.baggageCarry = f.baggageCarry?.trim() || cfg.fareClasses[idx].carry;
+      flightUpdates.baggageChecked =
+        normalizeBaggageText(f.baggageChecked, effectiveAirline) || cfg.fareClasses[idx].checked;
+      flightUpdates.baggageCarry =
+        normalizeBaggageText(f.baggageCarry, effectiveAirline) || cfg.fareClasses[idx].carry;
       filledFieldsCount += 3;
     }
   }
@@ -1071,12 +1444,33 @@ function normalizeGeminiPayload(
     filledFieldsCount += 1;
   }
   if (f.baggageChecked?.trim() && !flightUpdates.baggageChecked) {
-    flightUpdates.baggageChecked = f.baggageChecked.trim();
+    flightUpdates.baggageChecked = normalizeBaggageText(f.baggageChecked, effectiveAirline);
     filledFieldsCount += 1;
   }
   if (f.baggageCarry?.trim() && !flightUpdates.baggageCarry) {
-    flightUpdates.baggageCarry = f.baggageCarry.trim();
+    flightUpdates.baggageCarry = normalizeBaggageText(f.baggageCarry, effectiveAirline);
     filledFieldsCount += 1;
+  }
+
+  // Round trip / multi-city: AI returns every leg in `segments`; mirror leg 1 into the flat fields.
+  if (geminiSegments.length >= 2) {
+    flightUpdates.segments = geminiSegments;
+    const first = geminiSegments[0];
+    flightUpdates.flightNo = first.flightNo || flightUpdates.flightNo;
+    flightUpdates.originCode = first.originCode;
+    flightUpdates.destCode = first.destCode;
+    flightUpdates.originCity = first.originCity;
+    flightUpdates.destCity = first.destCity;
+    flightUpdates.originAirport = first.originAirport;
+    flightUpdates.destAirport = first.destAirport;
+    flightUpdates.depTime = first.depTime;
+    flightUpdates.arrTime = first.arrTime;
+    flightUpdates.duration = first.duration;
+    if (first.date) flightUpdates.date = first.date;
+    filledFieldsCount += geminiSegments.length * 3;
+  } else {
+    // Clear legs from a previous round trip when the new source is a single route.
+    if (hasAnyFlightSignal) flightUpdates.segments = [];
   }
 
   let routeType: RouteType | undefined;
@@ -1097,8 +1491,8 @@ function normalizeGeminiPayload(
         gender: cleanName || p.gender ? inferGenderFromNameOrText(cleanName || '', p.gender) : undefined,
         idNumber: p.idNumber?.trim() || undefined,
         passportNumber: p.passportNumber?.trim() ? p.passportNumber.trim().toUpperCase() : undefined,
-        passportExpiry: p.passportExpiry?.trim() || undefined,
-        dob: p.dob?.trim() || undefined,
+        passportExpiry: isoDateToSlash(p.passportExpiry),
+        dob: isoDateToSlash(p.dob),
         phone: p.phone?.trim() || undefined,
         ticketNumber: p.ticketNumber?.trim() || undefined,
       };
@@ -1205,7 +1599,7 @@ export async function runSmartQuickFillParse(
     if (response.ok) {
       const payload = (await response.json()) as { data?: GeminiRawResponse };
       if (payload?.data) {
-        return normalizeGeminiPayload(payload.data, input.fallbackAirline);
+        return normalizeGeminiPayload(payload.data, input.fallbackAirline, trimmedText);
       }
       aiFailureReason = 'Dịch vụ AI không trả về dữ liệu hợp lệ.';
     } else {

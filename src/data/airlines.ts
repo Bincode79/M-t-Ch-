@@ -3,6 +3,7 @@ import {
   AirlineCode,
   AirlineConfig,
   FlightInfo,
+  FlightSegment,
   Passenger,
   PricingInfo,
 } from '../types/airline';
@@ -23,7 +24,7 @@ export const AIRLINES: Record<AirlineCode, AirlineConfig> = {
     airlineNote:
       '• Vietnam Airlines: Quầy thủ tục đóng trước 40 phút (nội địa) / 50–60 phút (quốc tế). Hỗ trợ check-in online trước 24 giờ qua vietnamairlines.com.',
     fareClasses: [
-      { label: 'Super Lite', cabin: 'Economy Super Lite (P)', checked: '0 KIỆN (MUA THÊM)', carry: '1 KIỆN / 10KG' },
+      { label: 'Super Lite', cabin: 'Economy Super Lite (P)', checked: '0KG (KHÔNG BAO GỒM)', carry: '1 KIỆN / 10KG' },
       { label: 'Economy Lite', cabin: 'Economy Lite (NOXAS)', checked: '1 KIỆN / 23KG', carry: '1 KIỆN / 10KG' },
       { label: 'Economy Flex', cabin: 'Economy Flex (M/Y)', checked: '1 KIỆN / 23KG', carry: '1 KIỆN / 12KG' },
       { label: 'Business', cabin: 'Thương gia (Business)', checked: '1 KIỆN / 32KG', carry: '2 KIỆN / 18KG' },
@@ -200,10 +201,29 @@ export const DOMESTIC_AIRPORT_CODES = new Set([
   'UIH', 'THD', 'VDH', 'VCL', 'PXU', 'BMV', 'TBB', 'VCS', 'DIN',
 ]);
 
+const INITIAL_SEGMENT: FlightSegment = {
+  originCity: 'Luang Prabang',
+  destCity: 'Hà Nội',
+  originCode: 'LPQ',
+  destCode: 'HAN',
+  depTime: '19:25',
+  arrTime: '20:30',
+  date: 'Thứ 6, 25 tháng 12 2026',
+  duration: '01 giờ 05 phút',
+  flightNo: 'VN930',
+  originAirport: 'Sân bay Quốc tế Luang Prabang',
+  destAirport: 'Sân bay Nội Bài • Nhà ga T2',
+  aircraft: 'Airbus A321',
+  cabin: 'Economy Lite (NOXAS)',
+  baggageChecked: '1 KIỆN / 23KG',
+  baggageCarry: '1 KIỆN / 10KG',
+};
+
 export const INITIAL_FLIGHT_INFO: FlightInfo = {
   pnr: 'D3C6W6',
   status: 'Giữ chỗ',
   timeLimit: 'Trước 18:00 ngày 24/12/2026',
+  segments: [INITIAL_SEGMENT],
   originCity: 'Luang Prabang',
   destCity: 'Hà Nội',
   originCode: 'LPQ',

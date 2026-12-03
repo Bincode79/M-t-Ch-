@@ -303,6 +303,64 @@ async function runAsyncChecks() {
       threwOnImgOnly = true;
     }
     check('image-only without QR throws on 502', threwOnImgOnly, true);
+
+    globalThis.fetch = (async () =>
+      new Response(
+        JSON.stringify({
+          source: 'gemini',
+          data: {
+            documentKind: 'booking',
+            airline: '9G',
+            pnr: 'AB12CD',
+            flight: {
+              flightNo: '9G123',
+              originCode: 'SGN',
+              destCode: 'TPE',
+              date: '2026-12-25',
+              depTime: '09:15',
+              arrTime: '13:45',
+            },
+            pricing: {
+              discountType: 'percent',
+              discountVal: 12.5,
+              basePrice: 5500000,
+            },
+            passengers: [{ name: 'NGUYEN VAN A', gender: 'Nam' }],
+          },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )) as typeof fetch;
+
+    const geminiFlight = await runSmartQuickFillParse({
+      text: '',
+      image: { mimeType: 'image/png', data: 'AAAA' },
+      fallbackAirline: 'VNA',
+    });
+    check('Gemini 9G normalizes to QH', geminiFlight.airline, 'QH');
+    check('Gemini TPE resolves city', geminiFlight.flightUpdates.destCity, 'Đài Bắc');
+    check('Gemini ISO date converts to Ngày DD/MM/YYYY', geminiFlight.flightUpdates.date, 'Ngày 25/12/2026');
+    check('Gemini decimal discount preserves 12.5', geminiFlight.pricingUpdates.discountVal, '12.5');
+
+    globalThis.fetch = (async () =>
+      new Response(
+        JSON.stringify({
+          source: 'gemini',
+          data: {
+            documentKind: 'cccd',
+            airline: 'VNA',
+            passengers: [{ name: 'LE THI B', gender: 'Nữ', idNumber: '079199001122', dob: '1999-04-02' }],
+          },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )) as typeof fetch;
+
+    const geminiCccd = await runSmartQuickFillParse({
+      text: '',
+      image: { mimeType: 'image/png', data: 'AAAA' },
+      fallbackAirline: 'VNA',
+    });
+    check('Gemini CCCD only leaves flightUpdates empty', Object.keys(geminiCccd.flightUpdates).length, 0);
+    check('Gemini CCCD converts ISO dob', geminiCccd.passengers[0]?.dob, '02/04/1999');
   } finally {
     globalThis.fetch = originalFetch;
   }

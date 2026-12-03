@@ -73,10 +73,31 @@ export interface Passenger {
   baggageReturn?: string;
 }
 
+export interface FlightSegment {
+  originCity: string;
+  destCity: string;
+  originCode: string;
+  destCode: string;
+  depTime: string;
+  arrTime: string;
+  date: string;
+  duration: string;
+  flightNo: string;
+  originAirport: string;
+  destAirport: string;
+  aircraft: string;
+  cabin: string;
+  baggageChecked: string;
+  baggageCarry: string;
+}
+
 export interface FlightInfo {
   pnr: string;
   status: string;
   timeLimit: string;
+  /** Danh sách các chặng bay (1 chiều = 1 phần tử, khứ hồi = 2 phần tử, v.v.) */
+  segments: FlightSegment[];
+  /** Trên phiếu hiển thị chặng chính (đầu tiên) để tương thích ngược */
   originCity: string;
   destCity: string;
   originCode: string;

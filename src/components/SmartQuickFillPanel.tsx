@@ -48,7 +48,7 @@ interface SmartQuickFillPanelProps {
   };
 }
 
-const ZALO_CHAT_SAMPLE =
+export const ZALO_CHAT_SAMPLE =
   'Đặt 2 vé VN930 ngày 25/12 LPQ-HAN 19:25-20:30, khách DO THI HOE 12/05/1988 CCCD 001188012345 SĐT 0912345678, giá 4tr250 giảm 250k';
 
 const SUPPORTED_SERVER_IMAGE_MIMES = new Set(['image/png', 'image/jpeg', 'image/webp']);
@@ -92,13 +92,17 @@ async function fileToCompressedImageAsset(file: File): Promise<PastedImageAsset>
 
   const normalizedMime = file.type.toLowerCase() === 'image/jpg' ? 'image/jpeg' : file.type.toLowerCase();
 
-  // Downscale oversized screenshots (>1600px) and normalize non-PNG/JPG/WEBP images to JPEG
+  // Downscale only oversized images using a pixel budget so tall mobile booking screenshots keep legible width
   return new Promise<PastedImageAsset>((resolve, reject) => {
     const img = new Image();
     img.onload = async () => {
       const qrText = await detectQrPayloadFromImage(img);
-      const maxDim = 1600;
-      const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+      const maxLongEdge = 3200;
+      const maxPixels = 3_200_000;
+      const pixelCount = Math.max(1, img.width * img.height);
+      const edgeScale = maxLongEdge / Math.max(img.width, img.height);
+      const areaScale = Math.sqrt(maxPixels / pixelCount);
+      const scale = Math.min(1, edgeScale, areaScale);
       const serverSafeMime = SUPPORTED_SERVER_IMAGE_MIMES.has(normalizedMime);
 
       if (scale === 1 && serverSafeMime && rawDataUrl.length < 4 * 1024 * 1024) {

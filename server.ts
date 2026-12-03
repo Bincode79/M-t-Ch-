@@ -73,27 +73,33 @@ Quy tắc trích xuất chính xác:
 1. Hãng hàng không (airline):
    - VN / Vietnam Airlines / đầu số 738 -> "VNA"
    - VJ / Vietjet / Vietjet Air / đầu số 978 -> "VJ"
-   - QH / Bamboo / Bamboo Airways / đầu số 926 -> "QH"
+   - QH / 9G / Sun PhuQuoc / Sun PhuQuoc Airways / Bamboo / Bamboo Airways / đầu số 926 -> "QH"
    - VU / Vietravel / Vietravel Airlines / đầu số 954 -> "VU"
    - BL / Pacific / Pacific Airlines / Jetstar / đầu số 550 -> "BL"
    - Nếu không xác định được (vd chỉ chụp CCCD/Hộ chiếu), trả về chuỗi rỗng "".
-2. Hành trình & Giờ bay (flight):
+2. Hành trình & Giờ bay (flight) & Mã đặt chỗ (pnr):
+   - Mã đặt chỗ (pnr): chỉ lấy mã booking/PNR của hãng (thường 5-6 ký tự chữ/số). KHÔNG nhầm số hiệu chuyến bay (VN930, VJ132), số hóa đơn (HD-...) hoặc mã giao dịch thanh toán với PNR.
    - Mã sân bay IATA 3 chữ cái viết hoa (HAN, SGN, DAD, CXR, PQC, LPQ, BKK, ICN, NRT, SIN...).
    - Giờ bay theo định dạng HH:mm (24h). Tự tính duration nếu có cả depTime và arrTime (vd "01 giờ 05 phút").
-   - Ngày bay: Nếu văn bản viết tắt như "25/12", bổ sung năm hợp lý (năm 2026 hoặc năm gần nhất trong tương lai) theo định dạng tự nhiên như "25/12/2026" hoặc giữ nguyên ngày đầy đủ từ ảnh.
-   - routeType: "domestic" nếu cả 2 sân bay đều tại Việt Nam (HAN, SGN, DAD, CXR, PQC, HPH, VII, HUI, DLI, VCA, UIH, THD, VDH, VCL, PXU, BMV, TBB, VCS, DIN), ngược lại là "international".
+   - Ngày bay: theo chuẩn Việt Nam DD/MM/YYYY (không đảo tháng lên trước ngày). Nếu văn bản viết tắt như "25/12", bổ sung năm hợp lý (năm 2026 hoặc năm gần nhất trong tương lai) theo định dạng "25/12/2026".
+   - routeType: nếu chỉ chụp CCCD/Hộ chiếu không có hành trình bay, trả về "". Ngược lại trả về "domestic" nếu cả 2 sân bay đều tại Việt Nam (HAN, SGN, DAD, CXR, PQC, HPH, VII, HUI, DLI, VCA, UIH, THD, VDH, VCL, PXU, BMV, TBB, VCS, DIN), ngược lại là "international".
+   - Khứ hồi / nhiều chặng: điền "segments" theo đúng thứ tự xuất hiện (chặng đi trước, chặng về sau). Mỗi chặng có số hiệu, ngày, giờ đi/đến, mã sân bay và sân bay riêng. Không gộp 2 chặng thành 1, không lấy giờ/ngày của chặng này gán cho chặng kia.
+   - Nhà ga: chỉ ghi nhà ga khi nguồn ghi rõ và gắn đúng sân bay đó (vd "TP Hồ Chí Minh (T3)" -> sân bay đi Tân Sơn Nhất • Nhà ga T3; "Hà Nội" không có nhà ga thì chỉ ghi "Sân bay Nội Bài"). TUYỆT ĐỐI không sao chép nhà ga của sân bay này sang sân bay khác.
+   - Hành lý: nếu nguồn chỉ ghi chung "đã bao gồm hành lý ký gửi" thì để trống trường baggageChecked (hệ thống tự map theo chuẩn hãng); không trả về chữ "Có".
 3. Hành khách (passengers):
+   - Trích xuất ĐẦY ĐỦ tất cả hành khách nhìn thấy trong văn bản hoặc ảnh theo đúng thứ tự, không gộp tên khách này với số vé/CCCD của khách khác.
    - Họ và tên (name): Bắt buộc chuyển sang CHỮ IN HOA KHÔNG DẤU theo chuẩn vé máy bay quốc tế (vd: "Đỗ Thị Hoè" -> "DO THI HOE", "Nguyễn Văn An" -> "NGUYEN VAN AN").
    - Giới tính (gender): "Nam" hoặc "Nữ" (suy luận từ MR/MS/MRS/Nam/Nữ hoặc ảnh CCCD/Hộ chiếu).
    - dob & passportExpiry: chuẩn DD/MM/YYYY.
    - idNumber: số CCCD/CMND (9-12 chữ số).
    - passportNumber: số hộ chiếu viết hoa.
    - phone: số điện thoại khách (nếu có).
-   - ticketNumber: số vé điện tử 13 chữ số (nếu có).
+   - ticketNumber: số vé điện tử 13 chữ số tương ứng đúng với từng khách (nếu có).
    - requestedPassengerCount: nếu văn bản nói "đặt 2 vé", "3 khách", "2 người lớn"..., điền tổng số khách tương ứng vào trường này; nếu không rõ, đặt bằng số lượng hành khách tìm được (hoặc 0 nếu không có thông tin khách).
 4. Giá vé (pricing):
    - Quy đổi tiếng lóng tiền Việt sang số nguyên VNĐ: "4tr250" / "4.25tr" -> 4250000; "250k" -> 250000; "1.500.000" -> 1500000.
-   - Nếu có "giảm 250k" -> discountType: "amount", discountVal: 250000. Nếu "giảm 10%" -> discountType: "percent", discountVal: 10.
+   - basePrice là TỔNG tiền vé (đã gồm thuế, phí sân bay) cho toàn bộ hành khách trên booking; không cộng trùng serviceFee vào basePrice. Nếu ảnh chỉ ghi đơn giá/khách kèm số lượng khách, nhân thành tổng giá vé.
+   - Nếu có "giảm 250k" -> discountType: "amount", discountVal: 250000. Nếu "giảm 10%" hoặc "giảm 12,5%" -> discountType: "percent", discountVal: 10 (hoặc 12.5).
    - Nếu có phí xuất vé / phí dịch vụ -> serviceFee.
    - Chỉ điền các trường thực sự xuất hiện hoặc suy ra chắc chắn từ đầu vào; chuỗi không có thông tin để "". Số không có thông tin để 0.`;
 
@@ -137,6 +143,28 @@ const SMART_PARSE_RESPONSE_SCHEMA = {
         baggageCarry: { type: Type.STRING },
       },
     },
+    segments: {
+      type: Type.ARRAY,
+      description:
+        'Every leg in order (outbound first, then return). Use at least 2 items for a round trip or multi-city itinerary.',
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          originCity: { type: Type.STRING },
+          destCity: { type: Type.STRING },
+          originCode: { type: Type.STRING },
+          destCode: { type: Type.STRING },
+          depTime: { type: Type.STRING },
+          arrTime: { type: Type.STRING },
+          date: { type: Type.STRING },
+          duration: { type: Type.STRING },
+          flightNo: { type: Type.STRING },
+          originAirport: { type: Type.STRING },
+          destAirport: { type: Type.STRING },
+          aircraft: { type: Type.STRING },
+        },
+      },
+    },
     passengers: {
       type: Type.ARRAY,
       items: {
@@ -160,7 +188,7 @@ const SMART_PARSE_RESPONSE_SCHEMA = {
         serviceFee: { type: Type.INTEGER },
         promoCode: { type: Type.STRING },
         discountType: { type: Type.STRING },
-        discountVal: { type: Type.INTEGER },
+        discountVal: { type: Type.NUMBER },
       },
     },
   },

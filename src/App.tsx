@@ -29,12 +29,24 @@ import { AddressBookModal } from './components/AddressBookModal';
 import { AgencyModal } from './components/AgencyModal';
 import { AirlineLogoMini, AirlineTailFin } from './components/AirlineLogos';
 import { BaggageAllowanceStrip } from './components/BaggageAllowanceStrip';
-import { PastedImageAsset, SmartQuickFillPanel } from './components/SmartQuickFillPanel';
+import { PastedImageAsset, SmartQuickFillPanel, ZALO_CHAT_SAMPLE } from './components/SmartQuickFillPanel';
 import { TicketPreviewCard } from './components/TicketPreviewCard';
 import { AccChevron, accHeadClick } from './components/Accordion';
 import { useFlightHistory } from './hooks/useFlightHistory';
 import { buildCustomerEmailContent } from './utils/emailFormatter';
-import { runSmartQuickFillParse } from './utils/smartParser';
+import {
+  computeFlightDuration,
+  KNOWN_AIRPORT_CODES,
+  resolveAirportMeta,
+  runSmartQuickFillParse,
+} from './utils/smartParser';
+import {
+  addReturnSegment,
+  effectiveSegments,
+  removeSegmentAt,
+  segmentLabel,
+  updateSegmentAt,
+} from './utils/segments';
 import { computeFinalPrice, computePriceBreakdown, resolvePayment } from './utils/payment';
 import {
   clearVnpayReturnParams,
@@ -72,6 +84,7 @@ import {
   AppMode,
   DiscountType,
   FlightInfo,
+  FlightSegment,
   Passenger,
   PassengerPrivacyConfig,
   TicketVisibility,
@@ -158,6 +171,38 @@ function loadInitialSavedBookings(): SavedBooking[] {
   }
 }
 
+function applyPnrWithVerifySync(prev: FlightInfo, code: AirlineCode, nextPnr: string): FlightInfo {
+  const verifyPrefix = AIRLINES[code].verifyUrl;
+  const shouldSyncQr = Boolean(prev.qrCustomData) && prev.qrCustomData.startsWith(verifyPrefix);
+  return {
+    ...prev,
+    pnr: nextPnr,
+    ...(shouldSyncQr ? { qrCustomData: buildAirlineVerifyUrl(code, nextPnr) } : {}),
+  };
+}
+
+function airportFieldsForCode(rawCode: string, leg: 'origin' | 'dest'): Partial<FlightSegment> {
+  const code = rawCode.toUpperCase();
+  if (!KNOWN_AIRPORT_CODES.has(code)) {
+    return leg === 'origin' ? { originCode: code } : { destCode: code };
+  }
+  const [city, airport] = resolveAirportMeta(code);
+  return leg === 'origin'
+    ? { originCode: code, originCity: city, originAirport: airport }
+    : { destCode: code, destCity: city, destAirport: airport };
+}
+
+function flightTimePatch(
+  segment: FlightSegment,
+  field: 'depTime' | 'arrTime',
+  value: string,
+): Partial<FlightSegment> {
+  const depTime = field === 'depTime' ? value : segment.depTime;
+  const arrTime = field === 'arrTime' ? value : segment.arrTime;
+  const duration = computeFlightDuration(depTime.trim(), arrTime.trim());
+  return duration ? { [field]: value, duration } : { [field]: value };
+}
+
 export default function App() {
   const [mode, setMode] = useState<AppMode>('quote');
   const lastModeByGroupRef = useRef<Record<TabGroupId, AppMode>>({
@@ -181,6 +226,34 @@ export default function App() {
   const [airlineCode, setAirlineCode] = useState<AirlineCode>('VNA');
   const [selectedFareIdx, setSelectedFareIdx] = useState<number>(1);
   const airline = AIRLINES[airlineCode];
+  const [activeSegmentIdx, setActiveSegmentIdx] = useState<number>(0);
+  const segments = effectiveSegments(flight);
+  const activeSegment = segments[Math.min(activeSegmentIdx, segments.length - 1)];
+
+  // Keep the leg selector valid after removing a leg.
+  useEffect(() => {
+    if (activeSegmentIdx > segments.length - 1) {
+      setActiveSegmentIdx(Math.max(0, segments.length - 1));
+    }
+  }, [activeSegmentIdx, segments.length]);
+
+  const updateActiveSegment = useCallback(
+    (patch: Partial<FlightSegment>, coalesceKey?: string) => {
+      setFlight((prev) => updateSegmentAt(prev, activeSegmentIdx, patch), coalesceKey);
+    },
+    [activeSegmentIdx, setFlight],
+  );
+
+  const handleAddSegment = useCallback(() => {
+    setFlight((prev) => addReturnSegment(prev), 'segments');
+    setActiveSegmentIdx(segments.length);
+  }, [segments.length, setFlight]);
+
+  const handleRemoveActiveSegment = useCallback(() => {
+    if (segments.length <= 1) return;
+    setFlight((prev) => removeSegmentAt(prev, activeSegmentIdx), 'segments');
+    setActiveSegmentIdx((prev) => Math.max(0, Math.min(prev, segments.length - 2)));
+  }, [activeSegmentIdx, segments.length, setFlight]);
 
   const handleSelectAirline = useCallback(
     (code: AirlineCode, applyDefaults: boolean) => {
@@ -210,7 +283,7 @@ export default function App() {
         const preset = cfg.fareClasses[defaultFareIdx];
         setSelectedFareIdx(defaultFareIdx);
 
-        const numMatch = prev.flightNo.trim().toUpperCase().match(/^(?:VN|VJ|QH|VU|BL)(\d+)$/);
+        const numMatch = prev.flightNo.trim().toUpperCase().match(/^(?:VN|VJ|QH|9G|VU|BL)(\d+)$/);
         return {
           ...prev,
           flightNo: numMatch ? `${cfg.iata}${numMatch[1]}` : cfg.defaultFlight,
@@ -422,6 +495,20 @@ export default function App() {
       booking: next,
       payment: next,
     });
+  };
+
+  // The button must follow what is really on screen: the detailed form is open only
+  // when its master switch is on AND at least one section is visible.
+  const isDetailedFormVisible =
+    isDetailedFormOpen && Object.values(sectionVisibility).some(Boolean);
+
+  const handleToggleDetailedForm = () => {
+    if (isDetailedFormVisible) {
+      setIsDetailedFormOpen(false);
+      return;
+    }
+    setIsDetailedFormOpen(true);
+    setSectionVisibility((prev) => Object.fromEntries(Object.keys(prev).map((key) => [key, true])));
   };
 
   const showToast = useCallback((msg: string) => {
@@ -676,7 +763,10 @@ export default function App() {
         const effectiveFlightUpdates: Partial<FlightInfo> = { ...result.flightUpdates };
         if (result.fareIdx !== undefined) {
           setSelectedFareIdx(result.fareIdx);
-        } else if (airlineChanged && !effectiveFlightUpdates.cabin) {
+        } else if (effectiveFlightUpdates.cabin || effectiveFlightUpdates.baggageChecked) {
+          // Text named a cabin/baggage that does not match a preset: keep the preset buttons inactive.
+          setSelectedFareIdx(-1);
+        } else if (airlineChanged) {
           const defaultFareIdx = nextAirlineCode === 'VNA' ? 1 : 0;
           const preset = cfg.fareClasses[defaultFareIdx];
           if (preset) {
@@ -689,8 +779,10 @@ export default function App() {
           }
         }
 
+        const incomingPnrRaw = effectiveFlightUpdates.pnr?.trim().toUpperCase();
+        const prevPnrRaw = flight.pnr.trim().toUpperCase();
         if (
-          airlineChanged &&
+          (airlineChanged || (incomingPnrRaw !== undefined && incomingPnrRaw !== prevPnrRaw)) &&
           flight.qrCustomData &&
           flight.qrCustomData.startsWith(AIRLINES[airlineCode].verifyUrl)
         ) {
@@ -702,11 +794,41 @@ export default function App() {
           setRouteType(result.routeType);
         }
 
-        // Prevent stale hold deadline from leaking onto a brand-new PNR
+        // Prevent stale flight & deadline fields from leaking onto a new booking
         const incomingPnr = effectiveFlightUpdates.pnr?.trim().toUpperCase();
         const previousPnr = flight.pnr.trim().toUpperCase();
-        if (incomingPnr && incomingPnr !== previousPnr && effectiveFlightUpdates.timeLimit === undefined) {
-          effectiveFlightUpdates.timeLimit = '';
+        const pnrChanged = Boolean(incomingPnr && incomingPnr !== previousPnr);
+        const routeChanged = Boolean(
+          (effectiveFlightUpdates.originCode &&
+            effectiveFlightUpdates.originCode.toUpperCase() !== flight.originCode.toUpperCase()) ||
+            (effectiveFlightUpdates.destCode &&
+              effectiveFlightUpdates.destCode.toUpperCase() !== flight.destCode.toUpperCase()),
+        );
+        const flightNoChanged = Boolean(
+          effectiveFlightUpdates.flightNo &&
+            effectiveFlightUpdates.flightNo.toUpperCase() !== flight.flightNo.toUpperCase(),
+        );
+        const isNewBooking = pnrChanged || routeChanged || flightNoChanged;
+        if (isNewBooking) {
+          if (effectiveFlightUpdates.timeLimit === undefined) {
+            effectiveFlightUpdates.timeLimit = '';
+          }
+          if (
+            effectiveFlightUpdates.depTime !== undefined &&
+            effectiveFlightUpdates.arrTime === undefined
+          ) {
+            effectiveFlightUpdates.arrTime = '';
+            if (effectiveFlightUpdates.duration === undefined) {
+              effectiveFlightUpdates.duration = '';
+            }
+          }
+          if (
+            !incomingPnr &&
+            previousPnr === INITIAL_FLIGHT_INFO.pnr &&
+            effectiveFlightUpdates.pnr === undefined
+          ) {
+            effectiveFlightUpdates.pnr = '';
+          }
         }
 
         const mergedFlight: FlightInfo = {
@@ -733,21 +855,38 @@ export default function App() {
 
         if (isIdentityDocOnly) {
           const parsedPax = result.passengers[0];
-          nextPassengers = nextPassengers.map((p, idx) =>
-            idx === 0
-              ? {
-                  ...p,
-                  name: parsedPax.name || p.name,
-                  gender: parsedPax.gender || p.gender,
-                  idNumber: parsedPax.idNumber || p.idNumber,
-                  passportNumber: parsedPax.passportNumber || p.passportNumber,
-                  passportExpiry: parsedPax.passportExpiry || p.passportExpiry,
-                  dob: parsedPax.dob || p.dob,
-                  phone: parsedPax.phone || p.phone,
-                  ticketNumber: parsedPax.ticketNumber || p.ticketNumber,
-                }
-              : p,
-          );
+          const parsedName = parsedPax.name?.trim().toUpperCase() || '';
+          const firstName = nextPassengers[0]?.name.trim().toUpperCase() || '';
+          const isSameFirst =
+            Boolean(nextPassengers[0]) && (!parsedName || parsedName === firstName);
+          const updatedFirst: Passenger = {
+            id: nextPassengers[0]?.id || `pax-${Date.now()}-0`,
+            name: parsedName || nextPassengers[0]?.name || 'HANH KHACH 1',
+            gender: parsedPax.gender || (isSameFirst ? nextPassengers[0]?.gender : undefined) || 'Nam',
+            idNumber: parsedPax.idNumber ?? (isSameFirst ? nextPassengers[0]?.idNumber : '') ?? '',
+            passportNumber:
+              parsedPax.passportNumber ?? (isSameFirst ? nextPassengers[0]?.passportNumber : '') ?? '',
+            passportExpiry:
+              parsedPax.passportExpiry ?? (isSameFirst ? nextPassengers[0]?.passportExpiry : '') ?? '',
+            dob: parsedPax.dob ?? (isSameFirst ? nextPassengers[0]?.dob : '') ?? '',
+            phone: parsedPax.phone ?? (isSameFirst ? nextPassengers[0]?.phone : '') ?? '',
+            ticketNumber:
+              parsedPax.ticketNumber ||
+              normalizeTicketNumber(
+                isSameFirst ? nextPassengers[0]?.ticketNumber || '' : '',
+                cfg.ticketPrefix,
+                0,
+              ),
+          };
+          const wasInitialSampleList =
+            nextPassengers.length === INITIAL_PASSENGERS.length &&
+            nextPassengers.every(
+              (p, i) => p.name.trim().toUpperCase() === INITIAL_PASSENGERS[i].name.trim().toUpperCase(),
+            );
+          nextPassengers =
+            !isSameFirst && wasInitialSampleList
+              ? [updatedFirst]
+              : [updatedFirst, ...nextPassengers.slice(1)];
         } else if (result.passengers.length > 0 || result.requestedPassengerCount > 0) {
           const targetCount = Math.max(
             result.passengers.length,
@@ -806,6 +945,14 @@ export default function App() {
         // Apply pricing updates (reset old booking's fee/promo/discount when a new basePrice arrives)
         const hasPricingUpdate = Object.keys(result.pricingUpdates).length > 0;
         const hasNewBasePrice = result.pricingUpdates.basePrice !== undefined;
+        const parsedFirstPaxName = result.passengers[0]?.name?.trim();
+        const currentRecipient = pricing.quoteRecipient?.trim() || '';
+        const prevFirstPaxName = passengers[0]?.name?.trim().toUpperCase() || '';
+        const shouldSyncQuoteRecipient =
+          mode === 'quote' &&
+          Boolean(parsedFirstPaxName) &&
+          (!currentRecipient || (Boolean(prevFirstPaxName) && currentRecipient.toUpperCase() === prevFirstPaxName));
+
         const nextPricing: PricingInfo = hasNewBasePrice
           ? {
               ...pricing,
@@ -814,25 +961,36 @@ export default function App() {
               promoCode: result.pricingUpdates.promoCode ?? '',
               discountType: result.pricingUpdates.discountType ?? 'amount',
               discountVal: result.pricingUpdates.discountVal ?? '0',
+              ...(shouldSyncQuoteRecipient ? { quoteRecipient: parsedFirstPaxName } : {}),
               showPrice: true,
             }
           : {
               ...pricing,
               ...result.pricingUpdates,
-              showPrice: hasPricingUpdate ? true : pricing.showPrice,
+              ...(shouldSyncQuoteRecipient ? { quoteRecipient: parsedFirstPaxName } : {}),
+              showPrice: mode === 'quote' || mode === 'invoice' || hasPricingUpdate ? true : pricing.showPrice,
             };
-        if (hasPricingUpdate) {
+        if (hasPricingUpdate || shouldSyncQuoteRecipient || ((mode === 'quote' || mode === 'invoice') && !pricing.showPrice)) {
           setPricing(nextPricing);
         }
-
-        // If passenger/PNR info was extracted while in quote mode, switch to confirm so passenger block shows cleanly
-        const hasBookingOrPaxInfo =
-          Boolean(result.flightUpdates.pnr) || result.passengers.length > 0 || result.requestedPassengerCount > 0;
-        if (mode === 'quote' && hasBookingOrPaxInfo) {
-          handleSwitchMode('confirm', nextAirlineCode);
-          if (!hasPricingUpdate) {
-            setPricing((prev) => ({ ...prev, showPrice: false }));
-          }
+        if (pnrChanged || isNewBooking) {
+          setPayment((prev) => {
+            if (!pnrChanged && !prev.gatewayTxnRef && !prev.gatewayUrl) {
+              return prev;
+            }
+            return {
+              ...prev,
+              status: 'auto',
+              paidAmount: '',
+              gatewayUrl: undefined,
+              gatewayAmount: undefined,
+              gatewayTxnRef: undefined,
+              gatewayExpires: undefined,
+              gatewayResponseCode: undefined,
+              gatewayMessage: undefined,
+              gatewayTransactionNo: undefined,
+            };
+          });
         }
 
         // Compute summary for the 2-second check bar & badge
@@ -880,7 +1038,7 @@ export default function App() {
         setIsAnalyzingQuickFill(false);
       }
     },
-    [airlineCode, flight, handleSwitchMode, mode, passengers, pastedImage, pricing, rawPaste, setFlight, showToast],
+    [airlineCode, flight, mode, passengers, pastedImage, pricing, rawPaste, setFlight, showToast],
   );
 
   const handleImageAssetSelected = useCallback(
@@ -888,7 +1046,14 @@ export default function App() {
       setPastedImage(asset);
       setParseError(null);
       if (asset && autoRun) {
-        void runSmartQuickFill(rawPaste, asset);
+        const trimmed = rawPaste.trim();
+        const isSampleText =
+          trimmed === ZALO_CHAT_SAMPLE || Object.values(SAMPLE_GDS_TEXT).includes(trimmed);
+        const effectiveText = isSampleText ? '' : rawPaste;
+        if (isSampleText) {
+          setRawPaste('');
+        }
+        void runSmartQuickFill(effectiveText, asset);
       }
     },
     [rawPaste, runSmartQuickFill],
@@ -1066,6 +1231,7 @@ export default function App() {
       pnr: booking.pnr,
       timeLimit: booking.timeLimit,
       flightNo: booking.flightNo || prev.flightNo,
+      segments: [],
       ...(orig && dest
         ? {
             originCode: orig,
@@ -1612,7 +1778,7 @@ export default function App() {
   useEffect(() => {
     const orig = flight.originCode.trim().toUpperCase();
     const dest = flight.destCode.trim().toUpperCase();
-    if (!AIRPORT_DICTIONARY[orig] || !AIRPORT_DICTIONARY[dest]) return;
+    if (!KNOWN_AIRPORT_CODES.has(orig) || !KNOWN_AIRPORT_CODES.has(dest)) return;
     const autoValue: RouteType =
       DOMESTIC_AIRPORT_CODES.has(orig) && DOMESTIC_AIRPORT_CODES.has(dest)
         ? 'domestic'
@@ -1835,8 +2001,8 @@ export default function App() {
                 parseStatus={parseStatus}
                 parseError={parseError}
                 lastSummary={lastQuickFillSummary}
-                isDetailedFormOpen={isDetailedFormOpen}
-                onToggleDetailedForm={() => setIsDetailedFormOpen((prev) => !prev)}
+                isDetailedFormOpen={isDetailedFormVisible}
+                onToggleDetailedForm={handleToggleDetailedForm}
                 onGoToPreview={handleGoToPreview}
                 compactSummary={{
                   airlineName: airline.name,
@@ -1953,54 +2119,7 @@ export default function App() {
                   + Tạo mã PNR mới
                 </button>
               </div>
-              {isQuote && (
-              <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end">
-                <div>
-                  <label className="block text-xs font-medium text-slate-900 mb-1">
-                    Kính gửi khách hàng / Công ty (trên báo giá)
-                  </label>
-                  <input
-                    type="text"
-                    value={pricing.quoteRecipient ?? ''}
-                    onChange={(e) =>
-                      setPricing((prev) => ({ ...prev, quoteRecipient: e.target.value }))
-                    }
-                    placeholder="VD: Anh Minh / Công ty TNHH ABC"
-                    className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 bg-white"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-slate-900 mb-1">
-                    Số lượng hành khách báo giá
-                  </label>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const last = passengers[passengers.length - 1];
-                        if (last) handleRemovePassenger(last.id);
-                      }}
-                      disabled={passengers.length <= 1}
-                      className="btn btn-secondary btn-sm"
-                    >
-                      -
-                    </button>
-                    <span className="font-tabular text-sm font-semibold px-2">
-                      {passengers.length} hành khách
-                    </span>
-                    <button
-                      type="button"
-                      onClick={handleAddPassenger}
-                      className="btn btn-secondary btn-sm"
-                    >
-                      +
-                    </button>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            <div className="grid grid-cols-1 @min-[440px]:grid-cols-3 gap-2.5">
+              <div className="grid grid-cols-1 @min-[440px]:grid-cols-3 gap-2.5">
                 <div>
                   <label className="block text-xs font-medium text-slate-900 mb-1">
                     Mã đặt chỗ (PNR)
@@ -2009,10 +2128,7 @@ export default function App() {
                     type="text"
                     value={flight.pnr}
                     onChange={(e) =>
-                      setFlight(
-                        (prev) => ({ ...prev, pnr: e.target.value.toUpperCase() }),
-                        'pnr',
-                      )
+                      setFlight((prev) => applyPnrWithVerifySync(prev, airlineCode, e.target.value.toUpperCase()), 'pnr')
                     }
                   className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 font-mono-num font-medium uppercase bg-white"
                   />
@@ -2153,10 +2269,7 @@ export default function App() {
                     type="text"
                     value={flight.pnr}
                     onChange={(e) =>
-                      setFlight(
-                        (prev) => ({ ...prev, pnr: e.target.value.toUpperCase() }),
-                        'pnr',
-                      )
+                      setFlight((prev) => applyPnrWithVerifySync(prev, airlineCode, e.target.value.toUpperCase()), 'pnr')
                     }
                   className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 font-mono-num font-medium uppercase bg-white"
                   />
@@ -2631,15 +2744,20 @@ export default function App() {
             <div className="acc-card bg-white rounded-[6px] border border-[#E4DFD4] p-4 space-y-3" data-collapsed={collapsedCards.flight ? 'true' : 'false'}>
             <div className="acc-head flex flex-wrap items-center justify-between gap-2" onClick={(e) => handleAccHeadClick(e, 'flight')}>
               <div className="flex items-center gap-2 min-w-0">
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 shrink-0">
                   <h2 className="form-title">Thông tin chi tiết chặng bay</h2>
+                  {segments.length > 1 && (
+                    <span className="px-2 py-0.5 rounded-full text-xs font-bold brand-bg-soft brand-text border brand-border whitespace-nowrap">
+                      Khứ hồi · {segments.length} chặng
+                    </span>
+                  )}
                   <AccChevron open={!collapsedCards.flight} />
                 </div>
-                <span className="hidden sm:inline text-xs text-[#1C1917]">·</span>
-                <span className="hidden sm:inline text-xs text-[#1C1917]">·</span>
-                <span className="hidden sm:inline text-xs font-normal text-[#1C1917] truncate">
-                  {airline.name}
-                </span>
+                {[flight.flightNo.trim().toUpperCase(), airline.name].filter(Boolean).length > 0 && (
+                  <span className="hidden sm:inline text-xs font-normal text-[#1C1917] truncate">
+                    {[flight.flightNo.trim().toUpperCase(), airline.name].filter(Boolean).join(' · ')}
+                  </span>
+                )}
               </div>
 
               {/* Thanh Hoàn tác / Làm lại lịch sử chỉnh sửa (tối đa 5 bước) */}
@@ -2704,10 +2822,66 @@ export default function App() {
               {/* Biểu tượng hành lý ký gửi & xách tay động theo hãng và hạng vé */}
               <BaggageAllowanceStrip
                 airline={airline}
-                fareLabel={airline.fareClasses[selectedFareIdx]?.label || flight.cabin}
+                fareLabel={
+                  selectedFareIdx >= 0
+                    ? airline.fareClasses[selectedFareIdx]?.label || flight.cabin
+                    : flight.cabin
+                }
                 baggageChecked={flight.baggageChecked}
                 baggageCarry={flight.baggageCarry}
               />
+            </div>
+
+            {/* CHỌN CHẶNG ĐỂ SỬA: một chiều, khứ hồi hoặc nhiều chặng */}
+            <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="text-xs font-bold text-slate-900">
+                  Hành trình {segments.length > 1 ? `(${segments.length} chặng)` : '(một chiều)'}
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={handleAddSegment}
+                    className="btn btn-secondary btn-sm"
+                    title="Thêm chặng về / chặng tiếp theo"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Thêm chặng</span>
+                  </button>
+                  {segments.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={handleRemoveActiveSegment}
+                      className="btn btn-secondary btn-sm"
+                      title="Xóa chặng đang chọn"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Xóa chặng</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {segments.map((segment, idx) => {
+                  const active = idx === Math.min(activeSegmentIdx, segments.length - 1);
+                  return (
+                    <button
+                      key={`${segment.flightNo}-${idx}`}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => setActiveSegmentIdx(idx)}
+                      className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
+                        active
+                          ? 'surface-brand shadow-xs'
+                          : 'bg-white border border-slate-300 text-slate-900 hover:bg-slate-100'
+                      }`}
+                    >
+                      {segmentLabel(idx, segments.length)}
+                      {segment.flightNo.trim() ? ` · ${segment.flightNo.trim().toUpperCase()}` : ''}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -2715,10 +2889,8 @@ export default function App() {
                 <label className="block text-xs font-medium text-slate-900 mb-1">Thành phố đi</label>
                 <input
                   type="text"
-                  value={flight.originCity}
-                  onChange={(e) =>
-                    setFlight((prev) => ({ ...prev, originCity: e.target.value }), 'originCity')
-                  }
+                  value={activeSegment.originCity}
+                  onChange={(e) => updateActiveSegment({ originCity: e.target.value }, 'originCity')}
                 className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 bg-white"
                 />
               </div>
@@ -2726,10 +2898,8 @@ export default function App() {
                 <label className="block text-xs font-medium text-slate-900 mb-1">Thành phố đến</label>
                 <input
                   type="text"
-                  value={flight.destCity}
-                  onChange={(e) =>
-                    setFlight((prev) => ({ ...prev, destCity: e.target.value }), 'destCity')
-                  }
+                  value={activeSegment.destCity}
+                  onChange={(e) => updateActiveSegment({ destCity: e.target.value }, 'destCity')}
                 className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 bg-white"
                 />
               </div>
@@ -2742,12 +2912,9 @@ export default function App() {
                 </label>
                 <input
                   type="text"
-                  value={flight.originCode}
+                  value={activeSegment.originCode}
                   onChange={(e) =>
-                    setFlight(
-                      (prev) => ({ ...prev, originCode: e.target.value.toUpperCase() }),
-                      'originCode',
-                    )
+                    updateActiveSegment(airportFieldsForCode(e.target.value, 'origin'), 'originCode')
                   }
                   className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 font-mono-num font-medium uppercase bg-white"
                 />
@@ -2758,9 +2925,9 @@ export default function App() {
                 </label>
                 <input
                   type="text"
-                  value={flight.depTime}
+                  value={activeSegment.depTime}
                   onChange={(e) =>
-                    setFlight((prev) => ({ ...prev, depTime: e.target.value }), 'depTime')
+                    updateActiveSegment(flightTimePatch(activeSegment, 'depTime', e.target.value), 'depTime')
                   }
                   className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 font-tabular font-semibold bg-white"
                 />
@@ -2771,12 +2938,9 @@ export default function App() {
                 </label>
                 <input
                   type="text"
-                  value={flight.destCode}
+                  value={activeSegment.destCode}
                   onChange={(e) =>
-                    setFlight(
-                      (prev) => ({ ...prev, destCode: e.target.value.toUpperCase() }),
-                      'destCode',
-                    )
+                    updateActiveSegment(airportFieldsForCode(e.target.value, 'dest'), 'destCode')
                   }
                   className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 font-mono-num font-medium uppercase bg-white"
                 />
@@ -2785,61 +2949,14 @@ export default function App() {
                 <label className="block text-xs font-medium text-slate-900 mb-1">Giờ hạ cánh</label>
                 <input
                   type="text"
-                  value={flight.arrTime}
+                  value={activeSegment.arrTime}
                   onChange={(e) =>
-                    setFlight((prev) => ({ ...prev, arrTime: e.target.value }), 'arrTime')
+                    updateActiveSegment(flightTimePatch(activeSegment, 'arrTime', e.target.value), 'arrTime')
                   }
                   className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 font-tabular font-semibold bg-white"
                 />
               </div>
             </div>
-
-            {isQuote && (
-              <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end">
-                <div>
-                  <label className="block text-xs font-medium text-slate-900 mb-1">
-                    Kính gửi khách hàng / Công ty (trên báo giá)
-                  </label>
-                  <input
-                    type="text"
-                    value={pricing.quoteRecipient ?? ''}
-                    onChange={(e) =>
-                      setPricing((prev) => ({ ...prev, quoteRecipient: e.target.value }))
-                    }
-                    placeholder="VD: Anh Minh / Công ty TNHH ABC"
-                    className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 bg-white"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-slate-900 mb-1">
-                    Số lượng hành khách báo giá
-                  </label>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const last = passengers[passengers.length - 1];
-                        if (last) handleRemovePassenger(last.id);
-                      }}
-                      disabled={passengers.length <= 1}
-                      className="btn btn-secondary btn-sm"
-                    >
-                      -
-                    </button>
-                    <span className="font-tabular text-sm font-semibold px-2">
-                      {passengers.length} hành khách
-                    </span>
-                    <button
-                      type="button"
-                      onClick={handleAddPassenger}
-                      className="btn btn-secondary btn-sm"
-                    >
-                      +
-                    </button>
-                  </div>
-                </div>
-              </div>
-            )}
 
             <div className="grid grid-cols-1 @min-[440px]:grid-cols-3 gap-2.5">
               <div>
@@ -2848,10 +2965,8 @@ export default function App() {
                 </label>
                 <input
                   type="text"
-                  value={flight.date}
-                  onChange={(e) =>
-                    setFlight((prev) => ({ ...prev, date: e.target.value }), 'date')
-                  }
+                  value={activeSegment.date}
+                  onChange={(e) => updateActiveSegment({ date: e.target.value }, 'date')}
                 className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 bg-white"
                 />
               </div>
@@ -2861,10 +2976,8 @@ export default function App() {
                 </label>
                 <input
                   type="text"
-                  value={flight.duration}
-                  onChange={(e) =>
-                    setFlight((prev) => ({ ...prev, duration: e.target.value }), 'duration')
-                  }
+                  value={activeSegment.duration}
+                  onChange={(e) => updateActiveSegment({ duration: e.target.value }, 'duration')}
                 className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 bg-white"
                 />
               </div>
@@ -2874,12 +2987,9 @@ export default function App() {
                 </label>
                 <input
                   type="text"
-                  value={flight.flightNo}
+                  value={activeSegment.flightNo}
                   onChange={(e) =>
-                    setFlight(
-                      (prev) => ({ ...prev, flightNo: e.target.value.toUpperCase() }),
-                      'flightNo',
-                    )
+                    updateActiveSegment({ flightNo: e.target.value.toUpperCase() }, 'flightNo')
                   }
                   className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 font-mono-num font-medium uppercase bg-white"
                 />
@@ -2891,12 +3001,9 @@ export default function App() {
                 <label className="block text-xs font-medium text-slate-900 mb-1">Sân bay đi</label>
                 <input
                   type="text"
-                  value={flight.originAirport}
+                  value={activeSegment.originAirport}
                   onChange={(e) =>
-                    setFlight(
-                      (prev) => ({ ...prev, originAirport: e.target.value }),
-                      'originAirport',
-                    )
+                    updateActiveSegment({ originAirport: e.target.value }, 'originAirport')
                   }
                 className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 bg-white"
                 />
@@ -2907,9 +3014,9 @@ export default function App() {
                 </label>
                 <input
                   type="text"
-                  value={flight.destAirport}
+                  value={activeSegment.destAirport}
                   onChange={(e) =>
-                    setFlight((prev) => ({ ...prev, destAirport: e.target.value }), 'destAirport')
+                    updateActiveSegment({ destAirport: e.target.value }, 'destAirport')
                   }
                 className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 bg-white"
                 />
@@ -2922,10 +3029,8 @@ export default function App() {
                 <input
                   type="text"
                   list="aircraft-suggestions"
-                  value={flight.aircraft}
-                  onChange={(e) =>
-                    setFlight((prev) => ({ ...prev, aircraft: e.target.value }), 'aircraft')
-                  }
+                  value={activeSegment.aircraft}
+                  onChange={(e) => updateActiveSegment({ aircraft: e.target.value }, 'aircraft')}
                 className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 bg-white"
                 />
                 <datalist id="aircraft-suggestions">
@@ -2939,9 +3044,10 @@ export default function App() {
                 <input
                   type="text"
                   value={flight.cabin}
-                  onChange={(e) =>
-                    setFlight((prev) => ({ ...prev, cabin: e.target.value }), 'cabin')
-                  }
+                  onChange={(e) => {
+                    setSelectedFareIdx(-1);
+                    setFlight((prev) => ({ ...prev, cabin: e.target.value }), 'cabin');
+                  }}
                 className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 bg-white"
                 />
               </div>
@@ -3197,27 +3303,21 @@ export default function App() {
                 />
               </div>
               <div className="flex flex-wrap gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => applyQuickPromo('UUDAI150', 'amount', '150.000')}
-                  className="flex-1 py-2 px-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-bold text-slate-900 transition-colors whitespace-nowrap cursor-pointer"
-                >
-                  UUDAI150
-                </button>
-                <button
-                  type="button"
-                  onClick={() => applyQuickPromo('VNA250', 'amount', '250.000')}
-                  className="flex-1 py-2 px-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-bold text-slate-900 transition-colors whitespace-nowrap cursor-pointer"
-                >
-                  VNA250
-                </button>
-                <button
-                  type="button"
-                  onClick={() => applyQuickPromo('VIP10', 'percent', '10')}
-                  className="flex-1 py-2 px-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-bold text-slate-900 transition-colors whitespace-nowrap cursor-pointer"
-                >
-                  VIP 10%
-                </button>
+                {[
+                  { code: 'KM1', val: '10' },
+                  { code: 'KM2', val: '20' },
+                  { code: 'KM3', val: '30' },
+                ].map((preset) => (
+                  <button
+                    key={preset.code}
+                    type="button"
+                    onClick={() => applyQuickPromo(preset.code, 'percent', preset.val)}
+                    title={`Giảm ${preset.val}%`}
+                    className="flex-1 py-2 px-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-bold text-slate-900 transition-colors whitespace-nowrap cursor-pointer"
+                  >
+                    {preset.code}
+                  </button>
+                ))}
               </div>
             </div>
 
@@ -3476,25 +3576,34 @@ export default function App() {
                 >
                   {vnpayLoading ? 'Đang tạo link...' : 'Tạo link thanh toán VNPay'}
                 </button>
-                {payment.gatewayUrl ? (
-                  <>
-                    <span className="text-xs" style={{ color: '#44403C' }}>
-                      Đã tạo link cho{' '}
-                      <b className="font-tabular">{formatCurrency(payment.gatewayAmount ?? 0)} đ</b> · mã{' '}
-                      <span className="font-mono-num">{payment.gatewayTxnRef}</span>
+                {payment.gatewayUrl ? (() => {
+                  const currentRemaining = resolvePayment(payment, mode, computeFinalPrice(pricing)).remaining;
+                  return payment.gatewayAmount !== currentRemaining ? (
+                    <span className="text-xs leading-snug" style={{ color: 'var(--warning)' }}>
+                      Số tiền cần thu đã đổi thành{' '}
+                      <b className="font-tabular">{formatCurrency(currentRemaining)} đ</b> — link VNPay cũ (
+                      {formatCurrency(payment.gatewayAmount ?? 0)} đ) đã ẩn trên phiếu. Bấm &ldquo;Tạo link thanh toán VNPay&rdquo; để cập nhật.
                     </span>
-                    <button
-                      type="button"
-                      className="btn btn-secondary btn-sm"
-                      onClick={() => {
-                        navigator.clipboard?.writeText(payment.gatewayUrl as string);
-                        showToast('Đã sao chép link thanh toán VNPay');
-                      }}
-                    >
-                      Sao chép link
-                    </button>
-                  </>
-                ) : (
+                  ) : (
+                    <>
+                      <span className="text-xs" style={{ color: '#44403C' }}>
+                        Đã tạo link cho{' '}
+                        <b className="font-tabular">{formatCurrency(payment.gatewayAmount ?? 0)} đ</b> · mã{' '}
+                        <span className="font-mono-num">{payment.gatewayTxnRef}</span>
+                      </span>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        onClick={() => {
+                          navigator.clipboard?.writeText(payment.gatewayUrl as string);
+                          showToast('Đã sao chép link thanh toán VNPay');
+                        }}
+                      >
+                        Sao chép link
+                      </button>
+                    </>
+                  );
+                })() : (
                   <span className="text-xs" style={{ color: '#6B655C' }}>
                     Tạo link theo số tiền còn phải thanh toán; mã QR hiện trên phiếu mã đặt chỗ và hóa đơn.
                   </span>
