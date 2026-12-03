@@ -228,38 +228,62 @@ export default function App() {
   const airline = AIRLINES[airlineCode];
   const [activeSegmentIdx, setActiveSegmentIdx] = useState<number>(0);
   const segments = effectiveSegments(flight);
-  const activeSegment = segments[Math.min(activeSegmentIdx, segments.length - 1)];
+  // Derive every read/write from the same clamped index so a leg that disappeared
+  // (remove, smart fill) can never route an edit to an out-of-range segment.
+  const activeSegmentIndex = Math.min(activeSegmentIdx, segments.length - 1);
+  const activeSegment = segments[activeSegmentIndex];
+  const flightCardSubtitle = [flight.flightNo.trim().toUpperCase(), airline.name]
+    .filter(Boolean)
+    .join(' · ');
 
-  // Keep the leg selector valid after removing a leg.
+  // Keep the leg selector state in sync with the clamped index.
   useEffect(() => {
-    if (activeSegmentIdx > segments.length - 1) {
-      setActiveSegmentIdx(Math.max(0, segments.length - 1));
+    if (activeSegmentIdx !== activeSegmentIndex) {
+      setActiveSegmentIdx(activeSegmentIndex);
     }
-  }, [activeSegmentIdx, segments.length]);
+  }, [activeSegmentIdx, activeSegmentIndex]);
+
+  // A fare preset only counts as selected while the cabin still matches it, so
+  // switching airline or loading a booking never highlights another fare's chip.
+  const farePreset = selectedFareIdx >= 0 ? airline.fareClasses[selectedFareIdx] : undefined;
+  const isFarePresetActive = Boolean(farePreset && farePreset.cabin === flight.cabin);
+  const activeFarePresetIdx = isFarePresetActive ? selectedFareIdx : -1;
+  const fareLabel =
+    (isFarePresetActive && farePreset ? farePreset.label : flight.cabin.trim()) ||
+    airline.fareClasses[0]?.label ||
+    'vé';
 
   const updateActiveSegment = useCallback(
     (patch: Partial<FlightSegment>, coalesceKey?: string) => {
-      setFlight((prev) => updateSegmentAt(prev, activeSegmentIdx, patch), coalesceKey);
+      setFlight((prev) => updateSegmentAt(prev, activeSegmentIndex, patch), coalesceKey);
     },
-    [activeSegmentIdx, setFlight],
+    [activeSegmentIndex, setFlight],
   );
 
   const handleAddSegment = useCallback(() => {
     setFlight((prev) => addReturnSegment(prev), 'segments');
+    // The new leg is appended at the current end of the itinerary.
     setActiveSegmentIdx(segments.length);
   }, [segments.length, setFlight]);
 
   const handleRemoveActiveSegment = useCallback(() => {
     if (segments.length <= 1) return;
-    setFlight((prev) => removeSegmentAt(prev, activeSegmentIdx), 'segments');
-    setActiveSegmentIdx((prev) => Math.max(0, Math.min(prev, segments.length - 2)));
+    const removeIdx = Math.min(activeSegmentIdx, segments.length - 1);
+    setFlight((prev) => removeSegmentAt(prev, removeIdx), 'segments');
+    setActiveSegmentIdx(Math.min(removeIdx, segments.length - 2));
   }, [activeSegmentIdx, segments.length, setFlight]);
 
   const handleSelectAirline = useCallback(
     (code: AirlineCode, applyDefaults: boolean) => {
       const prevVerifyPrefix = AIRLINES[airlineCode].verifyUrl;
       const cfg = AIRLINES[code];
+      const defaultFareIdx = code === 'VNA' ? 1 : 0;
       setAirlineCode(code);
+      if (applyDefaults) {
+        // Fare presets belong to the airline: keep the chip state in the event
+        // handler, not inside a state updater that React may run more than once.
+        setSelectedFareIdx(defaultFareIdx);
+      }
 
       setPassengers((prev) =>
         prev.map((p, idx) => ({
@@ -279,9 +303,7 @@ export default function App() {
           return nextQr === prev.qrCustomData ? prev : { ...prev, qrCustomData: nextQr };
         }
 
-        const defaultFareIdx = code === 'VNA' ? 1 : 0;
         const preset = cfg.fareClasses[defaultFareIdx];
-        setSelectedFareIdx(defaultFareIdx);
 
         const numMatch = prev.flightNo.trim().toUpperCase().match(/^(?:VN|VJ|QH|9G|VU|BL)(\d+)$/);
         return {
@@ -497,16 +519,21 @@ export default function App() {
     });
   };
 
-  // The button must follow what is really on screen: the detailed form is open only
-  // when its master switch is on AND at least one section is visible.
-  const isDetailedFormVisible =
-    isDetailedFormOpen && Object.values(sectionVisibility).some(Boolean);
+  // The button must follow what is really on screen: the detailed form renders only
+  // when its master switch is on AND at least one *form* section is visible.
+  // `quickFill` is excluded because that panel renders outside this gate.
+  const hasVisibleDetailedSection = Object.entries(sectionVisibility).some(
+    ([key, visible]) => key !== 'quickFill' && visible,
+  );
+  const isDetailedFormVisible = isDetailedFormOpen && hasVisibleDetailedSection;
 
   const handleToggleDetailedForm = () => {
     if (isDetailedFormVisible) {
       setIsDetailedFormOpen(false);
       return;
     }
+    // Hidden (master switch off or every section filtered out): re-open the form
+    // and bring all of its sections back so the button never lies about the state.
     setIsDetailedFormOpen(true);
     setSectionVisibility((prev) => Object.fromEntries(Object.keys(prev).map((key) => [key, true])));
   };
@@ -794,6 +821,38 @@ export default function App() {
           setRouteType(result.routeType);
         }
 
+        // Round trip / multi-city: the parser returns the whole itinerary in
+        // `segments`. The flat fields are the ticket's view of leg 0, so mirror
+        // that leg here as well and never leave a stale leg list behind.
+        const parsedSegments = Array.isArray(effectiveFlightUpdates.segments)
+          ? effectiveFlightUpdates.segments
+          : undefined;
+        if (parsedSegments && parsedSegments.length > 0) {
+          const firstLeg = parsedSegments[0];
+          effectiveFlightUpdates.originCity = firstLeg.originCity;
+          effectiveFlightUpdates.destCity = firstLeg.destCity;
+          effectiveFlightUpdates.originCode = firstLeg.originCode;
+          effectiveFlightUpdates.destCode = firstLeg.destCode;
+          effectiveFlightUpdates.depTime = firstLeg.depTime;
+          effectiveFlightUpdates.arrTime = firstLeg.arrTime;
+          effectiveFlightUpdates.duration = firstLeg.duration;
+          effectiveFlightUpdates.originAirport = firstLeg.originAirport;
+          effectiveFlightUpdates.destAirport = firstLeg.destAirport;
+          if (firstLeg.flightNo) effectiveFlightUpdates.flightNo = firstLeg.flightNo;
+          if (firstLeg.aircraft) effectiveFlightUpdates.aircraft = firstLeg.aircraft;
+          if (firstLeg.date) effectiveFlightUpdates.date = firstLeg.date;
+        } else if (
+          effectiveFlightUpdates.segments === undefined &&
+          (effectiveFlightUpdates.originCode ||
+            effectiveFlightUpdates.destCode ||
+            effectiveFlightUpdates.flightNo ||
+            effectiveFlightUpdates.depTime ||
+            effectiveFlightUpdates.date)
+        ) {
+          // A one-way result must clear the previous round trip's extra legs.
+          effectiveFlightUpdates.segments = [];
+        }
+
         // Prevent stale flight & deadline fields from leaking onto a new booking
         const incomingPnr = effectiveFlightUpdates.pnr?.trim().toUpperCase();
         const previousPnr = flight.pnr.trim().toUpperCase();
@@ -841,6 +900,8 @@ export default function App() {
             ...effectiveFlightUpdates,
           }));
         }
+        // Always come back to the outbound leg after a parse, whichever leg was open.
+        setActiveSegmentIdx(0);
 
         // Update passengers list cleanly (never leak previous customer's ID/DOB/phone onto a different name)
         let nextPassengers: Passenger[] = passengers.map((p, idx) => ({
@@ -1225,6 +1286,7 @@ export default function App() {
       return;
     }
     handleSelectAirline(booking.airline, false);
+    setActiveSegmentIdx(0);
     const [orig, dest] = booking.route.split('-').map((s) => s.trim().toUpperCase());
     setFlight((prev) => ({
       ...prev,
@@ -2017,7 +2079,7 @@ export default function App() {
             </>
           )}
 
-          {isDetailedFormOpen && (
+          {isDetailedFormVisible && (
             <div className="space-y-4">
               {/* CHỌN HÃNG HÀNG KHÔNG (KÈM LOGO MINI & MÀU THỰC TẾ) */}
               {sectionVisibility.airline && (
@@ -2753,9 +2815,9 @@ export default function App() {
                   )}
                   <AccChevron open={!collapsedCards.flight} />
                 </div>
-                {[flight.flightNo.trim().toUpperCase(), airline.name].filter(Boolean).length > 0 && (
+                {flightCardSubtitle && (
                   <span className="hidden sm:inline text-xs font-normal text-[#1C1917] truncate">
-                    {[flight.flightNo.trim().toUpperCase(), airline.name].filter(Boolean).join(' · ')}
+                    {flightCardSubtitle}
                   </span>
                 )}
               </div>
@@ -2801,7 +2863,7 @@ export default function App() {
               </div>
               <div className="flex gap-1.5 overflow-x-auto pb-1 scroll-thin">
                 {airline.fareClasses.map((fc, idx) => {
-                  const active = idx === selectedFareIdx;
+                  const active = idx === activeFarePresetIdx;
                   return (
                     <button
                       key={fc.label}
@@ -2822,11 +2884,7 @@ export default function App() {
               {/* Biểu tượng hành lý ký gửi & xách tay động theo hãng và hạng vé */}
               <BaggageAllowanceStrip
                 airline={airline}
-                fareLabel={
-                  selectedFareIdx >= 0
-                    ? airline.fareClasses[selectedFareIdx]?.label || flight.cabin
-                    : flight.cabin
-                }
+                fareLabel={fareLabel}
                 baggageChecked={flight.baggageChecked}
                 baggageCarry={flight.baggageCarry}
               />
@@ -2863,7 +2921,7 @@ export default function App() {
               </div>
               <div className="flex flex-wrap items-center gap-1.5">
                 {segments.map((segment, idx) => {
-                  const active = idx === Math.min(activeSegmentIdx, segments.length - 1);
+                  const active = idx === activeSegmentIndex;
                   return (
                     <button
                       key={`${segment.flightNo}-${idx}`}
