@@ -312,16 +312,35 @@ const TERMINAL_PLACE_ALIASES: Record<string, string[]> = {
   DAD: [...(EXTRA_PLACE_ALIASES.DAD || []), 'DA NANG'],
 };
 
+const ALL_PLACE_ALIASES: string[] = Array.from(
+  new Set(Object.values(TERMINAL_PLACE_ALIASES).flat().filter(Boolean)),
+);
+
+/** True when a fragment already names another airport, so a nearby "T3" is not ours. */
+function containsAirportMention(fragment: string): boolean {
+  if (!fragment.trim()) return false;
+  for (const match of fragment.matchAll(/\b[A-Z]{3}\b/g)) {
+    if (KNOWN_AIRPORT_CODES.has(match[0])) return true;
+  }
+  return ALL_PLACE_ALIASES.some((alias) =>
+    new RegExp(`\\b${alias.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`).test(fragment),
+  );
+}
+
 /**
- * Finds the terminal that belongs to one airport only. The window is deliberately
- * short so "SGN (T3) → HAN" never paints T3 onto Nội Bài.
+ * Finds the terminal that belongs to one airport only. A terminal stated after an
+ * airport ("SGN (T3)") is trusted; a terminal stated before it ("T3 SGN") is only
+ * trusted when no other airport is named in between, so "TP Hồ Chí Minh (T3) → Hà Nội"
+ * never paints T3 onto Nội Bài.
  */
 export function findAirportTerminal(raw: string, code: string): string | undefined {
   if (!raw.trim()) return undefined;
   const text = toUnsignedUpperName(raw).replace(/[^A-Z0-9]+/g, ' ');
   const aliases = Array.from(new Set([code.toUpperCase(), ...(TERMINAL_PLACE_ALIASES[code] || [])]));
-  const pattern = new RegExp(`\\bT([1-4])\\b`);
+  const pattern = /\bT([1-4])\b/;
+  const globalPattern = /\bT([1-4])\b/g;
 
+  // Pass 1: the terminal follows this airport, which is unambiguous.
   for (const alias of aliases) {
     if (!alias) continue;
     const escaped = alias.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -331,10 +350,26 @@ export function findAirportTerminal(raw: string, code: string): string | undefin
       const after = text.slice(match.index + alias.length, match.index + alias.length + 34);
       const afterTerminal = after.match(pattern);
       if (afterTerminal) return `T${afterTerminal[1]}`;
+    }
+  }
 
-      const before = text.slice(Math.max(0, match.index - 14), match.index);
-      const beforeTerminal = before.match(pattern);
-      if (beforeTerminal) return `T${beforeTerminal[1]}`;
+  // Pass 2: the terminal precedes this airport ("T3 SGN"). Reject the candidate when
+  // another airport is already named just before the terminal or between them.
+  for (const alias of aliases) {
+    if (!alias) continue;
+    const escaped = alias.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const aliasPattern = new RegExp(`\\b${escaped}\\b`, 'g');
+    let match: RegExpExecArray | null;
+    while ((match = aliasPattern.exec(text)) !== null) {
+      const before = text.slice(Math.max(0, match.index - 18), match.index);
+      const terminalMatches = Array.from(before.matchAll(globalPattern));
+      if (terminalMatches.length === 0) continue;
+      const terminal = terminalMatches[terminalMatches.length - 1];
+      const terminalEnd = terminal.index! + terminal[0].length;
+      const between = before.slice(terminalEnd);
+      const beforeTerminal = before.slice(0, terminal.index);
+      if (containsAirportMention(between) || containsAirportMention(beforeTerminal)) continue;
+      return `T${terminal[1]}`;
     }
   }
   return undefined;
@@ -497,7 +532,7 @@ function extractMultiSegments(
   const cfg = AIRLINES[airline];
 
   const routeMatches = Array.from(
-    upper.matchAll(/\b([A-Z]{3})\s*(?:-|→|–|>|TO)\s*([A-Z]{3})\b/g),
+    upper.matchAll(/\b([A-Z]{3})\s*(?:\([^)]{0,24}\))?\s*(?:-|→|–|>|TO)\s*([A-Z]{3})\b/g),
   )
     .map((m) => ({
       index: m.index ?? 0,
@@ -645,7 +680,7 @@ export function parseSmartTextOffline(
   // 4. Route (prefer known IATA pairs, reject promo/marketing pairs like VIP-PRO, also support GDS 6-letter HANSGN)
   let routeType: RouteType | undefined;
   const explicitRouteMatches = Array.from(
-    upper.matchAll(/\b([A-Z]{3})\s*(?:-|→|TO|–|>)\s*([A-Z]{3})\b/g),
+    upper.matchAll(/\b([A-Z]{3})\s*(?:\([^)]{0,24}\))?\s*(?:-|→|TO|–|>)\s*([A-Z]{3})\b/g),
   )
     .map((m) => [m[1], m[2]] as [string, string])
     .filter(([a, b]) => a !== b && !NON_AIRPORT_TOKENS.has(a) && !NON_AIRPORT_TOKENS.has(b));

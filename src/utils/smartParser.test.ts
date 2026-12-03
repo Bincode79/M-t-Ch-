@@ -6,6 +6,8 @@ import {
   findRouteFromPlaceNames,
   toUnsignedUpperName,
 } from './smartParser';
+import { effectiveSegments, segmentLabel } from './segments';
+import type { FlightInfo } from '../types/airline';
 
 // parseVietnameseMoneyToken không được export — kiểm tra thông qua pricingUpdates.basePrice của parseSmartTextOffline.
 
@@ -262,6 +264,110 @@ const multiPaxDocs = parseSmartTextOffline(
 );
 check('multi-pax count', multiPaxDocs.passengers.length, 2);
 check('multi-pax #2 keeps CCCD and phone', [multiPaxDocs.passengers[1]?.name, multiPaxDocs.passengers[1]?.idNumber, multiPaxDocs.passengers[1]?.phone], ['TRAN THI BICH', '001192002222', '0922222222']);
+
+// 10. Round trip / multi-city itineraries
+const roundTrip = parseSmartTextOffline(
+  'Khứ hồi: VN260 SGN-HAN 08:30-10:40 ngày 25/12/2026 | VN243 HAN-SGN 14:00-16:10 ngày 28/12/2026 | Giá vé: 4.890.000 VND',
+  'VNA',
+);
+const roundTripSegments = roundTrip.flightUpdates.segments || [];
+check('round trip keeps both legs', roundTripSegments.length, 2);
+check(
+  'round trip outbound leg',
+  [
+    roundTripSegments[0]?.flightNo,
+    roundTripSegments[0]?.originCode,
+    roundTripSegments[0]?.destCode,
+    roundTripSegments[0]?.depTime,
+    roundTripSegments[0]?.arrTime,
+    roundTripSegments[0]?.date,
+  ],
+  ['VN260', 'SGN', 'HAN', '08:30', '10:40', 'Ngày 25/12/2026'],
+);
+check(
+  'round trip return leg',
+  [
+    roundTripSegments[1]?.flightNo,
+    roundTripSegments[1]?.originCode,
+    roundTripSegments[1]?.destCode,
+    roundTripSegments[1]?.depTime,
+    roundTripSegments[1]?.arrTime,
+    roundTripSegments[1]?.date,
+  ],
+  ['VN243', 'HAN', 'SGN', '14:00', '16:10', 'Ngày 28/12/2026'],
+);
+check('round trip flat fields mirror leg 1', roundTrip.flightUpdates.flightNo, 'VN260');
+check(
+  'one-way text clears stale round-trip legs',
+  parseSmartTextOffline('VN245 HAN-SGN 08:30-10:40 25/12/2026', 'VNA').flightUpdates.segments,
+  [],
+);
+
+// 11. Terminal stays with the airport that actually states it
+const t3FromPlace = parseSmartTextOffline(
+  'VN260 TP Hồ Chí Minh (T3) - Hà Nội 08:30-10:40 25/12/2026',
+  'VNA',
+);
+check(
+  'T3 attaches to Tân Sơn Nhất',
+  t3FromPlace.flightUpdates.originAirport,
+  'Sân bay Tân Sơn Nhất • Nhà ga T3',
+);
+check(
+  'T3 is never copied to Nội Bài',
+  t3FromPlace.flightUpdates.destAirport?.includes('T3'),
+  false,
+);
+const t3FromCode = parseSmartTextOffline('VN260 SGN (T3) - HAN 08:30-10:40 25/12/2026', 'VNA');
+check(
+  'terminal after IATA code attaches to SGN',
+  t3FromCode.flightUpdates.originAirport,
+  'Sân bay Tân Sơn Nhất • Nhà ga T3',
+);
+check(
+  'terminal after IATA code is not copied to HAN',
+  t3FromCode.flightUpdates.destAirport?.includes('T3'),
+  false,
+);
+
+// 12. Generic baggage wording is not an allowance
+check(
+  'generic "Có" baggage maps to VNA standard',
+  parseSmartTextOffline(
+    'VN245 HAN-SGN 08:30-10:40 25/12/2026. Hành lý ký gửi: Có',
+    'VNA',
+  ).flightUpdates.baggageChecked,
+  '1 KIỆN / 23KG',
+);
+
+// 13. Segment helpers keep the flat leg and the list in sync
+check('segmentLabel outbound', segmentLabel(0, 2), 'Chặng đi');
+check('segmentLabel return', segmentLabel(1, 2), 'Chặng về');
+check('segmentLabel multi-city', segmentLabel(2, 3), 'Chặng 3');
+check('segmentLabel single leg', segmentLabel(0, 1), 'Chặng 1');
+
+const baseFlight = {
+  ...roundTrip.flightUpdates,
+  segments: roundTripSegments,
+  flightNo: 'VN260',
+  originCity: 'TP. Hồ Chí Minh',
+  destCity: 'Hà Nội',
+  originCode: 'SGN',
+  destCode: 'HAN',
+  depTime: '08:30',
+  arrTime: '10:40',
+  date: 'Ngày 25/12/2026',
+  duration: '02 giờ 10 phút',
+  originAirport: 'Sân bay Tân Sơn Nhất • Nhà ga T3',
+  destAirport: 'Sân bay Nội Bài',
+  aircraft: 'Airbus A321',
+  cabin: '',
+  baggageChecked: '',
+  baggageCarry: '',
+} as unknown as FlightInfo;
+const syncedSegments = effectiveSegments({ ...baseFlight, flightNo: 'VN999' });
+check('effectiveSegments rebuilds leg 1 from flat fields', syncedSegments[0]?.flightNo, 'VN999');
+check('effectiveSegments keeps the return leg', syncedSegments[1]?.flightNo, 'VN243');
 
 async function runAsyncChecks() {
   const originalFetch = globalThis.fetch;
