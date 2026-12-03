@@ -839,13 +839,13 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
       <div className="w-full" style={{ height: '5px', backgroundColor: airline.primary }} />
       {/* Airline identity header: white ground preserves the full-colour logo in captures. */}
       <div
-          className="px-5 pt-3.5 lg:px-7 lg:pt-5 flex items-center justify-between gap-3 lg:gap-5"
+          className="px-4 pt-3 lg:px-5 lg:pt-4 flex items-center justify-between gap-3 lg:gap-4"
         style={{
           backgroundColor: '#FFFFFF',
           color: '#1C1917',
-          paddingLeft: 'var(--space-5)',
-          paddingRight: 'var(--space-5)',
-          paddingTop: 'var(--space-4)',
+          paddingLeft: 'var(--space-4)',
+          paddingRight: 'var(--space-4)',
+          paddingTop: 'var(--space-3)',
         }}
       >
         <div className="flex items-center min-w-0">
@@ -890,12 +890,12 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
 
       {/* Document title centred beneath the identity row — the ticket's primary heading */}
       <div
-        className="px-5 pb-2 lg:px-7 lg:pb-3 text-center"
+        className="px-4 pb-2 lg:px-5 lg:pb-2.5 text-center"
         style={{
           backgroundColor: '#FFFFFF',
           color: '#1C1917',
-          paddingLeft: 'var(--space-5)',
-          paddingRight: 'var(--space-5)',
+          paddingLeft: 'var(--space-4)',
+          paddingRight: 'var(--space-4)',
           paddingBottom: 'var(--space-2)',
           paddingTop: 'var(--space-2)',
         }}
@@ -925,15 +925,15 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
       </div>
 
       {/* Main white ticket body (strict dark ink on crisp white) */}
-      <div className="p-5 space-y-4 lg:p-7 lg:space-y-5" style={{
+      <div className="p-4 space-y-3 lg:p-5 lg:space-y-4" style={{
         backgroundColor: '#FFFFFF',
         color: '#1C1917',
-        padding: 'var(--space-3) var(--space-6) var(--space-6)',
+        padding: 'var(--space-2) var(--space-5) var(--space-5)',
       }}>
         {/* Quote recipient & passenger count summary */}
         {isQuote && visibility.quoteRecipient && (
           <div
-            className="px-4 py-3 flex flex-col @min-[520px]:flex-row @min-[520px]:items-center justify-between gap-2.5"
+            className="px-3 py-2 flex flex-col @min-[520px]:flex-row @min-[520px]:items-center justify-between gap-2"
             style={{
               border: '1px solid #E4DFD4',
               borderLeft: '1px solid #D6D3D1',
@@ -978,7 +978,7 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
 
           return (
             <div
-              className="px-4 py-4 @min-[520px]:px-5 flex flex-col @min-[520px]:flex-row items-start @min-[520px]:items-center justify-between gap-4 @min-[520px]:gap-5"
+              className="px-3 py-3 @min-[520px]:px-4 flex flex-col @min-[520px]:flex-row items-start @min-[520px]:items-center justify-between gap-3 @min-[520px]:gap-4"
               style={{
                 border: '1px solid #E4DFD4',
                 borderLeft: '1px solid #D6D3D1',
@@ -986,7 +986,7 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
                 backgroundColor: '#FAFAFA',
               }}
             >
-              <div className="min-w-0 flex-1 space-y-2.5">
+              <div className="min-w-0 flex-1 space-y-2">
                 <div>
                   <div className="text-scale-base font-semibold uppercase" style={labelStyle}>
                     Mã đặt chỗ (PNR)
@@ -1165,7 +1165,7 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
                 <SectionTitle color={airline.primary}>Khách hàng & Vé áp dụng</SectionTitle>
                 <BandPill>{passengers.length} hành khách</BandPill>
               </div>
-              <div className="px-1 space-y-1.5 text-scale-base">
+              <div className="px-1 space-y-1 text-scale-base">
                 {passengers.map((p, idx) => (
                   <div key={p.id} className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
                     <span className="font-bold">
@@ -1198,7 +1198,7 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
                 <SectionTitle color={airline.primary}>Hành trình</SectionTitle>
                 <BandPill>{multiSegment ? `${segments.length} chặng` : flight.flightNo.toUpperCase()}</BandPill>
               </div>
-              <div className="px-1 text-scale-base space-y-1">
+              <div className="px-1 text-scale-base space-y-0.5">
                 <div className="font-bold">
                   {flight.flightNo.toUpperCase()} · {flight.originCity} ({flight.originCode.toUpperCase()}) → {flight.destCity} ({flight.destCode.toUpperCase()})
                 </div>
@@ -1480,7 +1480,7 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
                 >
                   {/* Schedule & Airports */}
                   <div
-                    className="w-full @min-[520px]:w-[62%] min-w-0 @min-[520px]:pr-5 @min-[520px]:border-r flex flex-col justify-between space-y-2.5 lg:space-y-3 overflow-hidden"
+                    className="w-full @min-[520px]:w-[62%] min-w-0 @min-[520px]:pr-4 @min-[520px]:border-r flex flex-col justify-between space-y-2 lg:space-y-2.5 overflow-hidden"
                     style={{ borderColor: '#E4DFD4' }}
                   >
                     <div className="min-w-0">
@@ -1560,10 +1560,10 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
 
                   {/* Aircraft, Cabin, Baggage & optional E-ticket boarding details */}
                   <div
-                    className="w-full @min-[520px]:w-[38%] pt-3 @min-[520px]:pt-0 border-t @min-[520px]:border-t-0 min-w-0 flex flex-col justify-between space-y-2.5 lg:space-y-3 text-scale-base overflow-hidden"
+                    className="w-full @min-[520px]:w-[38%] pt-2.5 @min-[520px]:pt-0 border-t @min-[520px]:border-t-0 min-w-0 flex flex-col justify-between space-y-2 lg:space-y-2.5 text-scale-base overflow-hidden"
                     style={{ color: '#1C1917', borderColor: '#E4DFD4' }}
                   >
-                    <div className="space-y-1.5 min-w-0">
+                    <div className="space-y-1 min-w-0">
                       {visibility.terminalInfo && (
                         <div className="break-words">
                           <span className="font-semibold" style={{ color: '#1C1917' }}>Tàu bay: </span>
@@ -1594,7 +1594,7 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
                     </div>
 
                     {visibility.baggage && (
-                    <div className="pt-2 space-y-1.5" style={{ borderTop: '1px solid #E4DFD4' }}>
+                    <div className="pt-2 space-y-1" style={{ borderTop: '1px solid #E4DFD4' }}>
                       <div className="flex items-start gap-1.5">
                         <div className="flex items-center -space-x-1 pt-0.5 shrink-0">
                           {checkedBag.included ? (
@@ -1720,7 +1720,7 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
               )}
 
               {selectedAddOns.length > 0 && (
-                <div className="pt-1.5 mt-1 space-y-1" style={{ borderTop: '1px solid #E4DFD4' }}>
+                <div className="pt-1.5 mt-1 space-y-0.5" style={{ borderTop: '1px solid #E4DFD4' }}>
                   <div className="flex items-baseline justify-between gap-3">
                     <span className="font-semibold" style={{ color: '#1C1917' }}>
                       Dịch vụ gia tăng ({selectedAddOns.length}):
@@ -1894,7 +1894,7 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
         {/* Fare conditions & validity block (Quote / Confirm / E-Ticket) */}
         {visibility.fareConditions && (isQuote || isConfirm || isEticket) && (
           <div
-            className="px-4 py-3 space-y-1.5"
+            className="px-3 py-2.5 space-y-1"
             style={{ border: '1px solid #E4DFD4', borderLeft: '1px solid #D6D3D1', borderRadius: '8px', backgroundColor: '#FAFAFA' }}
           >
             <div className="text-scale-base">
@@ -1981,7 +1981,7 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
 
       {/* Footer */}
       <div
-        className="px-5 py-2.5 lg:px-7 lg:py-3.5 flex flex-col @min-[520px]:flex-row items-start @min-[520px]:items-center justify-between gap-2 lg:gap-5"
+        className="px-4 py-2 lg:px-5 lg:py-3 flex flex-col @min-[520px]:flex-row items-start @min-[520px]:items-center justify-between gap-2 lg:gap-4"
         style={{ backgroundColor: '#FFFFFF', borderTop: `2px solid ${airline.primary}`, color: '#1C1917' }}
       >
         <div className="min-w-0 flex items-center gap-3">
@@ -2028,7 +2028,7 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
         visibility.agencyBranding &&
         (agency.legalName || agency.address || agency.taxCode || agency.license || agency.email || agency.website || agency.phone) && (
           <div
-            className="px-5 py-3 lg:px-7 text-scale-base leading-relaxed space-y-1"
+            className="px-4 py-2 lg:px-5 text-scale-base leading-relaxed space-y-1"
             style={{ backgroundColor: '#FFFFFF', color: '#1C1917', borderTop: `1px solid ${airline.border}` }}
           >
             {(agency.legalName || agency.taxCode || agency.license) && (
