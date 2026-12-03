@@ -1994,11 +1994,12 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
               />
               <span className="hidden shrink-0 items-center justify-center @max-[520px]:flex">
                 <AirlineLogoMini airline={airline.code} size={32} />
-                <span className="ml-2 text-scale-base">{airline.name}</span>
+                {!isQuote && <span className="ml-2 text-scale-base">{airline.name}</span>}
               </span>
             </>
           )}
         </div>
+        {isQuote && <span className="text-scale-base">Hãng khai thác: {airline.name}</span>}
         <div className="min-w-0 flex items-center gap-3 @min-[520px]:justify-end">
           {showAgency && agency.logo && (
             <img src={agency.logo} alt={`Logo ${agency.name}`} className="h-7 max-w-[90px] shrink-0 object-contain" />

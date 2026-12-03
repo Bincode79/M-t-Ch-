@@ -483,7 +483,7 @@ export const SmartQuickFillPanel: React.FC<SmartQuickFillPanelProps> = ({
           {isDetailedFormOpen ? (
             <>
               <ChevronUp className="w-3.5 h-3.5" />
-              <span>Ẩn form chỉnh sửa chi tiết</span>
+              <span>Thu gọn form chỉnh sửa chi tiết</span>
             </>
           ) : (
             <>

@@ -9,6 +9,7 @@ import {
   SmartParsedPassenger,
 } from '../types/airline';
 import { formatCurrency, parseCurrency, sanitizePercentInput } from './formatters';
+import { segmentFromFlight } from './segments';
 
 export function toUnsignedUpperName(input: string): string {
   return input
@@ -349,7 +350,7 @@ export function findAirportTerminal(raw: string, code: string): string | undefin
     while ((match = aliasPattern.exec(text)) !== null) {
       const after = text.slice(match.index + alias.length, match.index + alias.length + 34);
       const afterTerminal = after.match(pattern);
-      if (afterTerminal) return `T${afterTerminal[1]}`;
+      if (afterTerminal && !containsAirportMention(after.slice(0, afterTerminal.index))) return `T${afterTerminal[1]}`;
     }
   }
 
@@ -388,7 +389,7 @@ export function sanitizeAirportField(
   const base = airportWithTerminal(code);
   const terminal = findAirportTerminal(sourceText, code);
   if (terminal) return airportWithTerminal(code, terminal);
-  if (!sourceText.trim()) return aiValue?.trim() || base;
+  if (!sourceText) return aiValue?.trim() || base;
   return base;
 }
 
@@ -396,6 +397,8 @@ export function sanitizeAirportField(
 export function normalizeBaggageText(
   value: string | undefined,
   airline: AirlineCode,
+  kind: 'checked' | 'carry' = 'checked',
+  defaultAllowance?: string,
 ): string | undefined {
   const trimmed = value?.trim();
   if (!trimmed) return undefined;
@@ -406,9 +409,31 @@ export function normalizeBaggageText(
   ) {
     const cfg = AIRLINES[airline];
     const defaultIdx = airline === 'VNA' ? 1 : 0;
-    return cfg.fareClasses[defaultIdx]?.checked || undefined;
+    return defaultAllowance || cfg.fareClasses[defaultIdx]?.[kind] || undefined;
   }
   return trimmed;
+}
+
+/** Explicit allowances outrank fare defaults; carry-on must never become checked baggage. */
+function explicitBaggage(raw: string): Partial<Pick<FlightSegment, 'baggageChecked' | 'baggageCarry'>> {
+  const text = toUnsignedUpperName(raw);
+  const allowance = '(?:(?:\\d+\\s*(?:KIEN|PCS?)\\s*[/x]?\\s*)?\\d+\\s*KG|KHONG(?:\\s+BAO\\s+GOM)?)';
+  const checked = text.match(new RegExp('(?:HANH LY\\s*)?KY GUI\\s*[:：]?\\s*(' + allowance + ')'));
+  const carry = text.match(new RegExp('(?:HANH LY\\s*)?XACH TAY\\s*[:：]?\\s*(' + allowance + ')'));
+  const unlabelled = !checked && !carry ? text.match(/HANH LY[^\d]{0,80}(\d+\s*KG)/) : null;
+  return {
+    ...(checked || unlabelled ? { baggageChecked: (checked?.[1] || unlabelled![1]).replace(/KIEN/g, 'KIỆN').replace(/^KHONG.*$/, '0KG (KHÔNG BAO GỒM)') } : {}),
+    ...(carry ? { baggageCarry: carry[1].replace(/KIEN/g, 'KIỆN') } : {}),
+  };
+}
+
+/** Bound terminal evidence to the occurrence of this flight, never to another leg. */
+function sourceForSegment(source: string, flightNo?: string): string {
+  const matches = Array.from(source.matchAll(/\b(?:VN|VJ|QH|9G|VU|BL)\s*\d{1,4}[A-Z]?\b/gi));
+  if (matches.length < 2) return source;
+  const index = matches.findIndex((m) => m[0].replace(/\s/g, '').toUpperCase() === flightNo?.replace(/\s/g, '').toUpperCase());
+  if (index < 0) return ' '; // Text exists, but cannot safely assign its terminal.
+  return source.slice(matches[index].index, matches[index + 1]?.index ?? source.length);
 }
 
 function isLikelyGdsText(raw: string, upper: string): boolean {
@@ -531,6 +556,21 @@ function extractMultiSegments(
   const isGds = isLikelyGdsText(raw, upper);
   const cfg = AIRLINES[airline];
 
+  const chunks = Array.from(raw.matchAll(/\b(?:VN|VJ|QH|9G|VU|BL)\s*\d{1,4}[A-Z]?\b/gi));
+  if (chunks.length >= 2) {
+    const legs = chunks.map((match, index) => {
+      const chunk = raw.slice(match.index, chunks[index + 1]?.index ?? raw.length);
+      const { segments: _segments, ...parsed } = parseSmartTextOffline(chunk, airline).flightUpdates;
+      if (!parsed.originCode || !parsed.destCode) return null;
+      return segmentFromFlight({
+        originCity: '', destCity: '', originCode: '', destCode: '', depTime: '', arrTime: '',
+        date: '', duration: '', flightNo: '', originAirport: '', destAirport: '', aircraft: '',
+        cabin: '', baggageChecked: '', baggageCarry: '', ...parsed,
+      } as FlightInfo);
+    }).filter((leg): leg is FlightSegment => Boolean(leg));
+    if (legs.length >= 2) return legs;
+  }
+
   const routeMatches = Array.from(
     upper.matchAll(/\b([A-Z]{3})\s*(?:\([^)]{0,24}\))?\s*(?:-|→|–|>|TO)\s*([A-Z]{3})\b/g),
   )
@@ -597,8 +637,8 @@ function extractMultiSegments(
       duration:
         times.dep && times.arr ? computeFlightDuration(times.dep, times.arr) || '' : '',
       flightNo,
-      originAirport: airportWithTerminal(originCode, findAirportTerminal(raw, originCode)),
-      destAirport: airportWithTerminal(destCode, findAirportTerminal(raw, destCode)),
+      originAirport: airportWithTerminal(originCode, findAirportTerminal(chunk, originCode)),
+      destAirport: airportWithTerminal(destCode, findAirportTerminal(chunk, destCode)),
       aircraft: cfg.fleet[0] || '',
       cabin: '',
       baggageChecked: '',
@@ -723,14 +763,7 @@ export function parseSmartTextOffline(
         : 'domestic';
   }
 
-  // Checked baggage: "Hành lý ... 20Kg" (largest kg figure, so a 7kg carry-on never replaces it)
-  if (/h[àa]nh\s*l[ýy]/i.test(raw)) {
-    const kgValues = Array.from(raw.matchAll(/\b(\d{1,2})\s?kg\b/gi)).map((m) => Number(m[1]));
-    if (kgValues.length > 0) {
-      flightUpdates.baggageChecked = `${Math.max(...kgValues)}KG`;
-      filledFieldsCount += 1;
-    }
-  }
+  const explicitAllowance = explicitBaggage(raw);
 
   // 5. Times & Duration (prefer explicit paired/labeled flight times over hold-limit timestamps)
   let depTimeFound: string | undefined;
@@ -910,8 +943,8 @@ export function parseSmartTextOffline(
       routeType = 'domestic';
     }
   } else {
-    // Clear legs from a previous round trip when the new text is a single route.
-    flightUpdates.segments = [];
+    // Identity-only input must not erase an existing itinerary.
+    if (flightUpdates.originCode || flightUpdates.flightNo) flightUpdates.segments = [];
   }
 
   // 7. Fare class & baggage
@@ -938,6 +971,19 @@ export function parseSmartTextOffline(
   }
 
   // 8. Pricing (handles Vietnamese slang: 4tr250, "4 triệu 250", 1.850k, giảm 250k, giảm 10%)
+  Object.assign(flightUpdates, explicitAllowance);
+  if (multiSegments) {
+    // Each leg has already parsed its own fare and baggage, including defaults.
+    Object.assign(flightUpdates, multiSegments[0]);
+    flightUpdates.segments = multiSegments;
+  } else if (flightUpdates.originCode && flightUpdates.destCode) {
+    const preset = cfg.fareClasses[fareIdx ?? (effectiveAirline === 'VNA' ? 1 : 0)];
+    flightUpdates.cabin ||= preset.cabin;
+    flightUpdates.baggageChecked ||= preset.checked;
+    flightUpdates.baggageCarry ||= preset.carry;
+    const { segments: _segments, ...fields } = flightUpdates;
+    flightUpdates.segments = [segmentFromFlight({ date: '', depTime: '', arrTime: '', duration: '', flightNo: '', aircraft: '', ...fields } as FlightInfo)];
+  }
   const MONEY_UNIT_PATTERN =
     '(?:\\d+(?:[.,]\\d+)?\\s*(?:triệu|trieu|tr)(?:\\s*\\d{1,3})?|\\d{1,3}(?:[.,]\\d{3})+\\s*k|\\d+\\s*k|\\d{1,3}(?:[.,]\\d{3}){1,3})';
   const pricingUpdates: SmartParseNormalizedResult['pricingUpdates'] = {};
@@ -1277,6 +1323,10 @@ interface GeminiRawResponse {
     baggageCarry?: string;
   };
   segments?: Array<{
+    cabin?: string;
+    fareLabel?: string;
+    baggageChecked?: string;
+    baggageCarry?: string;
     originCity?: string;
     destCity?: string;
     originCode?: string;
@@ -1326,8 +1376,8 @@ function normalizeGeminiPayload(
   const effectiveAirline = airline || fallbackAirline;
   const cfg = AIRLINES[effectiveAirline];
 
-  const f = raw.flight || {};
   const rawSegments = Array.isArray(raw.segments) ? raw.segments : [];
+  const f = { ...raw.flight, ...rawSegments[0] };
   const geminiSegments: FlightSegment[] = rawSegments
     .map((segment) => {
       const originCode = segment.originCode?.trim().toUpperCase();
@@ -1335,6 +1385,9 @@ function normalizeGeminiPayload(
       if (!originCode || !destCode) return null;
       const depTime = segment.depTime?.trim() || '';
       const arrTime = segment.arrTime?.trim() || '';
+      const legSource = sourceForSegment(sourceText, segment.flightNo);
+      const fareHint = `${segment.fareLabel || f.fareLabel || ''} ${segment.cabin || f.cabin || ''}`.toUpperCase();
+      const preset = cfg.fareClasses.find((p) => fareHint.includes(p.label.toUpperCase()) || fareHint.includes(p.cabin.toUpperCase())) || cfg.fareClasses[effectiveAirline === 'VNA' ? 1 : 0];
       const normalizedDate = segment.date?.trim()
         ? isoDateToSlash(segment.date) || segment.date.trim()
         : '';
@@ -1352,12 +1405,13 @@ function normalizeGeminiPayload(
           : '',
         duration: segment.duration?.trim() || computeFlightDuration(depTime, arrTime) || '',
         flightNo: segment.flightNo?.trim().toUpperCase().replace(/\s+/g, '') || '',
-        originAirport: sanitizeAirportField(originCode, segment.originAirport, sourceText),
-        destAirport: sanitizeAirportField(destCode, segment.destAirport, sourceText),
+        originAirport: sanitizeAirportField(originCode, segment.originAirport, legSource),
+        destAirport: sanitizeAirportField(destCode, segment.destAirport, legSource),
         aircraft: segment.aircraft?.trim() || cfg.fleet[0] || '',
-        cabin: '',
-        baggageChecked: '',
-        baggageCarry: '',
+        cabin: segment.cabin?.trim() || preset.cabin,
+        baggageChecked: normalizeBaggageText(segment.baggageChecked || raw.flight?.baggageChecked, effectiveAirline, 'checked', preset.checked) || preset.checked,
+        baggageCarry: normalizeBaggageText(segment.baggageCarry || raw.flight?.baggageCarry, effectiveAirline, 'carry', preset.carry) || preset.carry,
+        ...explicitBaggage(legSource),
       } satisfies FlightSegment;
     })
     .filter((segment): segment is FlightSegment => Boolean(segment));
@@ -1468,9 +1522,9 @@ function normalizeGeminiPayload(
       fareIdx = idx;
       flightUpdates.cabin = cfg.fareClasses[idx].cabin;
       flightUpdates.baggageChecked =
-        normalizeBaggageText(f.baggageChecked, effectiveAirline) || cfg.fareClasses[idx].checked;
+        normalizeBaggageText(f.baggageChecked, effectiveAirline, 'checked', cfg.fareClasses[idx].checked) || cfg.fareClasses[idx].checked;
       flightUpdates.baggageCarry =
-        normalizeBaggageText(f.baggageCarry, effectiveAirline) || cfg.fareClasses[idx].carry;
+        normalizeBaggageText(f.baggageCarry, effectiveAirline, 'carry') || cfg.fareClasses[idx].carry;
       filledFieldsCount += 3;
     }
   }
@@ -1483,14 +1537,15 @@ function normalizeGeminiPayload(
     filledFieldsCount += 1;
   }
   if (f.baggageCarry?.trim() && !flightUpdates.baggageCarry) {
-    flightUpdates.baggageCarry = normalizeBaggageText(f.baggageCarry, effectiveAirline);
+    flightUpdates.baggageCarry = normalizeBaggageText(f.baggageCarry, effectiveAirline, 'carry');
     filledFieldsCount += 1;
   }
 
   // Round trip / multi-city: AI returns every leg in `segments`; mirror leg 1 into the flat fields.
-  if (geminiSegments.length >= 2) {
+  if (geminiSegments.length >= 1) {
     flightUpdates.segments = geminiSegments;
     const first = geminiSegments[0];
+    Object.assign(flightUpdates, first);
     flightUpdates.flightNo = first.flightNo || flightUpdates.flightNo;
     flightUpdates.originCode = first.originCode;
     flightUpdates.destCode = first.destCode;
@@ -1505,12 +1560,21 @@ function normalizeGeminiPayload(
     filledFieldsCount += geminiSegments.length * 3;
   } else {
     // Clear legs from a previous round trip when the new source is a single route.
-    if (hasAnyFlightSignal) flightUpdates.segments = [];
+    if (hasAnyFlightSignal) {
+      const preset = cfg.fareClasses[fareIdx ?? (effectiveAirline === 'VNA' ? 1 : 0)];
+      flightUpdates.cabin ||= preset.cabin;
+      flightUpdates.baggageChecked ||= preset.checked;
+      flightUpdates.baggageCarry ||= preset.carry;
+      Object.assign(flightUpdates, explicitBaggage(sourceText));
+      flightUpdates.segments = origCode && destCode ? [segmentFromFlight({ date: '', depTime: '', arrTime: '', duration: '', flightNo: '', aircraft: '', ...flightUpdates } as FlightInfo)] : [];
+    }
   }
 
   let routeType: RouteType | undefined;
   if (raw.routeType === 'domestic' || raw.routeType === 'international') {
     routeType = raw.routeType;
+  } else if (geminiSegments.length) {
+    routeType = geminiSegments.some((s) => !DOMESTIC_AIRPORT_CODES.has(s.originCode) || !DOMESTIC_AIRPORT_CODES.has(s.destCode)) ? 'international' : 'domestic';
   } else if (origCode && destCode) {
     routeType =
       !DOMESTIC_AIRPORT_CODES.has(origCode) || !DOMESTIC_AIRPORT_CODES.has(destCode)

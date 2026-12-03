@@ -26,7 +26,7 @@ export const AIRLINES: Record<AirlineCode, AirlineConfig> = {
     fareClasses: [
       { label: 'Super Lite', cabin: 'Economy Super Lite (P)', checked: '0KG (KHÔNG BAO GỒM)', carry: '1 KIỆN / 10KG' },
       { label: 'Economy Lite', cabin: 'Economy Lite (NOXAS)', checked: '1 KIỆN / 23KG', carry: '1 KIỆN / 10KG' },
-      { label: 'Economy Flex', cabin: 'Economy Flex (M/Y)', checked: '1 KIỆN / 23KG', carry: '1 KIỆN / 12KG' },
+      { label: 'Economy Flex', cabin: 'Economy Flex (M/Y)', checked: '1 KIỆN / 23KG', carry: '1 KIỆN / 10KG' },
       { label: 'Business', cabin: 'Thương gia (Business)', checked: '1 KIỆN / 32KG', carry: '2 KIỆN / 18KG' },
     ],
     primary: '#00798C',

@@ -232,7 +232,7 @@ export default function App() {
   // (remove, smart fill) can never route an edit to an out-of-range segment.
   const activeSegmentIndex = Math.min(activeSegmentIdx, segments.length - 1);
   const activeSegment = segments[activeSegmentIndex];
-  const flightCardSubtitle = [flight.flightNo.trim().toUpperCase(), airline.name]
+  const flightCardSubtitle = ['Thông tin chi tiết chặng bay', activeSegment.flightNo.trim().toUpperCase(), airline.name]
     .filter(Boolean)
     .join(' · ');
 
@@ -246,10 +246,13 @@ export default function App() {
   // A fare preset only counts as selected while the cabin still matches it, so
   // switching airline or loading a booking never highlights another fare's chip.
   const farePreset = selectedFareIdx >= 0 ? airline.fareClasses[selectedFareIdx] : undefined;
-  const isFarePresetActive = Boolean(farePreset && farePreset.cabin === flight.cabin);
+  const isFarePresetActive = Boolean(
+    farePreset && farePreset.cabin === activeSegment.cabin &&
+    farePreset.checked === activeSegment.baggageChecked && farePreset.carry === activeSegment.baggageCarry,
+  );
   const activeFarePresetIdx = isFarePresetActive ? selectedFareIdx : -1;
   const fareLabel =
-    (isFarePresetActive && farePreset ? farePreset.label : flight.cabin.trim()) ||
+    (isFarePresetActive && farePreset ? farePreset.label : activeSegment.cabin.trim()) ||
     airline.fareClasses[0]?.label ||
     'vé';
 
@@ -522,9 +525,9 @@ export default function App() {
   // The button must follow what is really on screen: the detailed form renders only
   // when its master switch is on AND at least one *form* section is visible.
   // `quickFill` is excluded because that panel renders outside this gate.
-  const hasVisibleDetailedSection = Object.entries(sectionVisibility).some(
-    ([key, visible]) => key !== 'quickFill' && visible,
-  );
+  const hasVisibleDetailedSection = mode === 'quote'
+    ? ['airline', 'flight', 'pricing'].some((key) => sectionVisibility[key])
+    : Object.entries(sectionVisibility).some(([key, visible]) => key !== 'quickFill' && visible);
   const isDetailedFormVisible = isDetailedFormOpen && hasVisibleDetailedSection;
 
   const handleToggleDetailedForm = () => {
@@ -713,15 +716,10 @@ export default function App() {
       const preset = airline.fareClasses[idx];
       if (!preset) return;
       setSelectedFareIdx(idx);
-      setFlight((prev) => ({
-        ...prev,
-        cabin: preset.cabin,
-        baggageChecked: preset.checked,
-        baggageCarry: preset.carry,
-      }));
+      updateActiveSegment({ cabin: preset.cabin, baggageChecked: preset.checked, baggageCarry: preset.carry });
       showToast(`Đã áp hạng vé ${preset.label} (${airline.name})`);
     },
-    [airline, setFlight, showToast],
+    [airline, updateActiveSegment, showToast],
   );
 
   const handleSwitchMode = useCallback(
@@ -2802,12 +2800,12 @@ export default function App() {
           )}
 
           {/* CHI TIẾT CHẶNG BAY */}
-          {sectionVisibility.flight && (
+          {sectionVisibility.flight && (!isQuote || isDetailedFormVisible) && (
             <div className="acc-card bg-white rounded-[6px] border border-[#E4DFD4] p-4 space-y-3" data-collapsed={collapsedCards.flight ? 'true' : 'false'}>
             <div className="acc-head flex flex-wrap items-center justify-between gap-2" onClick={(e) => handleAccHeadClick(e, 'flight')}>
               <div className="flex items-center gap-2 min-w-0">
-                <div className="flex items-center gap-2 shrink-0">
-                  <h2 className="form-title">Thông tin chi tiết chặng bay</h2>
+                <div className="flex flex-wrap items-center gap-2 min-w-0">
+                  <h2 className="form-title">{flightCardSubtitle}</h2>
                   {segments.length > 1 && (
                     <span className="px-2 py-0.5 rounded-full text-xs font-bold brand-bg-soft brand-text border brand-border whitespace-nowrap">
                       Khứ hồi · {segments.length} chặng
@@ -2815,11 +2813,6 @@ export default function App() {
                   )}
                   <AccChevron open={!collapsedCards.flight} />
                 </div>
-                {flightCardSubtitle && (
-                  <span className="hidden sm:inline text-xs font-normal text-[#1C1917] truncate">
-                    {flightCardSubtitle}
-                  </span>
-                )}
               </div>
 
               {/* Thanh Hoàn tác / Làm lại lịch sử chỉnh sửa (tối đa 5 bước) */}
@@ -2885,8 +2878,8 @@ export default function App() {
               <BaggageAllowanceStrip
                 airline={airline}
                 fareLabel={fareLabel}
-                baggageChecked={flight.baggageChecked}
-                baggageCarry={flight.baggageCarry}
+                baggageChecked={activeSegment.baggageChecked}
+                baggageCarry={activeSegment.baggageCarry}
               />
             </div>
 
@@ -3101,10 +3094,10 @@ export default function App() {
                 <label className="block text-xs font-medium text-slate-900 mb-1">Hạng ghế</label>
                 <input
                   type="text"
-                  value={flight.cabin}
+                  value={activeSegment.cabin}
                   onChange={(e) => {
                     setSelectedFareIdx(-1);
-                    setFlight((prev) => ({ ...prev, cabin: e.target.value }), 'cabin');
+                    updateActiveSegment({ cabin: e.target.value }, 'cabin');
                   }}
                 className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 bg-white"
                 />
@@ -3115,10 +3108,10 @@ export default function App() {
                 </label>
                 <input
                   type="text"
-                  value={flight.baggageChecked}
+                  value={activeSegment.baggageChecked}
                   onChange={(e) =>
-                    setFlight(
-                      (prev) => ({ ...prev, baggageChecked: e.target.value }),
+                    updateActiveSegment(
+                      { baggageChecked: e.target.value },
                       'baggageChecked',
                     )
                   }
@@ -3131,10 +3124,10 @@ export default function App() {
                 </label>
                 <input
                   type="text"
-                  value={flight.baggageCarry}
+                  value={activeSegment.baggageCarry}
                   onChange={(e) =>
-                    setFlight(
-                      (prev) => ({ ...prev, baggageCarry: e.target.value }),
+                    updateActiveSegment(
+                      { baggageCarry: e.target.value },
                       'baggageCarry',
                     )
                   }
@@ -3228,7 +3221,7 @@ export default function App() {
           )}
 
           {/* BẢNG GIÁ & MÃ GIẢM GIÁ */}
-          {sectionVisibility.pricing && (
+          {sectionVisibility.pricing && (!isQuote || isDetailedFormVisible) && (
             <div className="acc-card bg-white rounded-[6px] border border-[#E4DFD4] p-4 space-y-3" data-collapsed={collapsedCards.pricing ? 'true' : 'false'}>
             <div className="acc-head flex items-center justify-between gap-2" onClick={(e) => handleAccHeadClick(e, 'pricing')}>
               <div className="flex items-center gap-2">

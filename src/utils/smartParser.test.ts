@@ -6,7 +6,8 @@ import {
   findRouteFromPlaceNames,
   toUnsignedUpperName,
 } from './smartParser';
-import { effectiveSegments, segmentLabel } from './segments';
+import { effectiveSegments, segmentLabel, reconcileFlight, updateSegmentAt, removeSegmentAt, addReturnSegment } from './segments';
+import { AIRLINES } from '../data/airlines';
 import type { FlightInfo } from '../types/airline';
 
 // parseVietnameseMoneyToken không được export — kiểm tra thông qua pricingUpdates.basePrice của parseSmartTextOffline.
@@ -299,8 +300,8 @@ check(
 check('round trip flat fields mirror leg 1', roundTrip.flightUpdates.flightNo, 'VN260');
 check(
   'one-way text clears stale round-trip legs',
-  parseSmartTextOffline('VN245 HAN-SGN 08:30-10:40 25/12/2026', 'VNA').flightUpdates.segments,
-  [],
+  parseSmartTextOffline('VN245 HAN-SGN 08:30-10:40 25/12/2026', 'VNA').flightUpdates.segments?.map(s => s.flightNo),
+  ['VN245'],
 );
 
 // 11. Terminal stays with the airport that actually states it
@@ -366,8 +367,39 @@ const baseFlight = {
   baggageCarry: '',
 } as unknown as FlightInfo;
 const syncedSegments = effectiveSegments({ ...baseFlight, flightNo: 'VN999' });
-check('effectiveSegments rebuilds leg 1 from flat fields', syncedSegments[0]?.flightNo, 'VN999');
+check('canonical segments win over stale flat fields', syncedSegments[0]?.flightNo, 'VN260');
 check('effectiveSegments keeps the return leg', syncedSegments[1]?.flightNo, 'VN243');
+
+const isolatedText = 'VN260 SGN (T3) - HAN 08:30-10:40 25/12/2026\nVN243 HAN (T2) - SGN 14:00-16:10 28/12/2026';
+const isolated = parseSmartTextOffline(isolatedText, 'VNA').flightUpdates.segments!;
+check('terminal evidence stays in its leg', isolated.map(s => [s.originAirport, s.destAirport]), [
+  ['Sân bay Tân Sơn Nhất • Nhà ga T3', 'Sân bay Nội Bài'],
+  ['Sân bay Nội Bài • Nhà ga T2', 'Sân bay Tân Sơn Nhất'],
+]);
+check('terminal after destination does not infect origin', parseSmartTextOffline('VN260 SGN-HAN (T2)', 'VNA').flightUpdates.originAirport, 'Sân bay Tân Sơn Nhất');
+const multi = parseSmartTextOffline(isolatedText + '\nVN123 SGN-DAD 19:00-20:20 29/12/2026', 'VNA').flightUpdates.segments!;
+check('three legs keep sequence, dates and times', multi.map(s => [s.flightNo, s.depTime, s.date]), [['VN260','08:30','Ngày 25/12/2026'],['VN243','14:00','Ngày 28/12/2026'],['VN123','19:00','Ngày 29/12/2026']]);
+check('place-name round trip', parseSmartTextOffline('VN260 TP Hồ Chí Minh (T3) - Hà Nội 08:30-10:40\nVN243 Hà Nội - TP Hồ Chí Minh 14:00-16:10', 'VNA').flightUpdates.segments?.length, 2);
+check('GDS round trip', parseSmartTextOffline('1 VN 260Y 25DEC 5 SGNHAN HK1 0830 1040\n2 VN 243Y 28DEC 1 HANSGN HK1 1400 1610', 'VNA').flightUpdates.segments?.map(s => s.flightNo), ['VN260','VN243']);
+check('identity text preserves itinerary', parseSmartTextOffline('CCCD 001188012345', 'VNA').flightUpdates.segments, undefined);
+check('generic included wording uses VNA default', parseSmartTextOffline('VN260 SGN-HAN Đã bao gồm suất ăn & hành lý ký gửi', 'VNA').flightUpdates.baggageChecked, '1 KIỆN / 23KG');
+const explicit = parseSmartTextOffline('VN260 SGN-HAN Economy Lite; Hành lý ký gửi: 2 kiện / 32kg; xách tay: 7kg', 'VNA').flightUpdates;
+check('explicit checked overrides preset', explicit.baggageChecked, '2 KIỆN / 32KG');
+check('explicit carry overrides preset', explicit.baggageCarry, '7KG');
+check('carry-only is not checked', parseSmartTextOffline('VN260 SGN-HAN hành lý xách tay 10kg', 'VNA').flightUpdates.baggageChecked, '1 KIỆN / 23KG');
+check('explicit no baggage overrides default', parseSmartTextOffline('VN260 SGN-HAN ký gửi không bao gồm', 'VNA').flightUpdates.baggageChecked, '0KG (KHÔNG BAO GỒM)');
+const legacy = { ...baseFlight, segments: undefined } as unknown as FlightInfo;
+check('legacy flat migration', reconcileFlight(legacy).segments[0].flightNo, 'VN260');
+check('legacy handler updates canonical first leg', reconcileFlight({ ...baseFlight, flightNo: 'VN999' }, baseFlight).segments[0].flightNo, 'VN999');
+for (const preset of AIRLINES.VNA.fareClasses) {
+  const edited = updateSegmentAt(baseFlight, 1, { cabin: preset.cabin, baggageChecked: preset.checked, baggageCarry: preset.carry });
+  check(`preset ${preset.label} updates selected leg`, [edited.segments[1].cabin, edited.segments[1].baggageChecked, edited.segments[1].baggageCarry], [preset.cabin, preset.checked, preset.carry]);
+  check(`preset ${preset.label} preserves outbound`, edited.segments[0].flightNo, 'VN260');
+  check(`manual cabin ${preset.label} remains editable`, updateSegmentAt(edited, 1, { cabin: 'Tùy chỉnh' }).segments[1].cabin, 'Tùy chỉnh');
+}
+check('remove outbound mirrors remaining leg', removeSegmentAt(baseFlight, 0).flightNo, 'VN243');
+check('add leg reverses correct route', addReturnSegment(baseFlight).segments[2].originCode, 'SGN');
+check('new return does not assume outbound terminal', addReturnSegment({ ...baseFlight, segments: [baseFlight.segments[0]] }).segments[1].destAirport, 'Sân bay Tân Sơn Nhất');
 
 async function runAsyncChecks() {
   const originalFetch = globalThis.fetch;
@@ -467,6 +499,26 @@ async function runAsyncChecks() {
     });
     check('Gemini CCCD only leaves flightUpdates empty', Object.keys(geminiCccd.flightUpdates).length, 0);
     check('Gemini CCCD converts ISO dob', geminiCccd.passengers[0]?.dob, '02/04/1999');
+
+    for (const count of [1, 2, 3]) {
+      globalThis.fetch = (async () => new Response(JSON.stringify({ source: 'gemini', data: {
+        airline: 'VNA', segments: multi.slice(0, count).map(s => ({ ...s, originAirport: 'Sai T3', destAirport: 'Sai T3', baggageChecked: 'Có', baggageCarry: 'Có' })),
+      } }), { status: 200, headers: { 'Content-Type': 'application/json' } })) as typeof fetch;
+      const parsed = await runSmartQuickFillParse({ text: isolatedText + '\nVN123 SGN-DAD 19:00-20:20 29/12/2026', fallbackAirline: 'VNA' });
+      check(`AI ${count} canonical legs`, parsed.flightUpdates.segments?.length, count);
+      check(`AI ${count} first leg mirror`, parsed.flightUpdates.flightNo, 'VN260');
+      check(`AI ${count} terminal isolation`, parsed.flightUpdates.segments?.[0].destAirport, 'Sân bay Nội Bài');
+      check(`AI ${count} generic carry uses carry default`, parsed.flightUpdates.baggageCarry, '1 KIỆN / 10KG');
+      if (count > 1) check(`AI ${count} no terminal leak to return SGN`, parsed.flightUpdates.segments?.[1].destAirport, 'Sân bay Tân Sơn Nhất');
+    }
+    for (const baggageChecked of ['Có', '2 kiện / 32kg']) {
+      globalThis.fetch = (async () => new Response(JSON.stringify({ data: {
+        airline: 'VNA', segments: [{ ...multi[0], fareLabel: 'Super Lite', cabin: '', baggageChecked }],
+      } }), { status: 200, headers: { 'Content-Type': 'application/json' } })) as typeof fetch;
+      const parsed = await runSmartQuickFillParse({ text: '', image: { mimeType: 'image/png', data: 'AAAA' }, fallbackAirline: 'VNA' });
+      check(`AI Super Lite baggage ${baggageChecked}`, parsed.flightUpdates.baggageChecked, baggageChecked === 'Có' ? '0KG (KHÔNG BAO GỒM)' : baggageChecked);
+      check('AI image-only explicit terminal preserved', parsed.flightUpdates.originAirport, multi[0].originAirport);
+    }
   } finally {
     globalThis.fetch = originalFetch;
   }

@@ -27,16 +27,27 @@ export function segmentFromFlight(flight: FlightInfo): FlightSegment {
 }
 
 /**
- * Returns the itinerary as a list. Leg 0 is always rebuilt from the flat fields
- * so every existing handler that only touches `flight.originCode` (smart fill,
- * saved bookings, airline switch...) is reflected on the ticket immediately.
+ * Segments are canonical. Flat fields are only a compatibility adapter for
+ * saved bookings from before the itinerary model.
  */
 export function effectiveSegments(flight: FlightInfo): FlightSegment[] {
   const stored = Array.isArray(flight.segments) ? flight.segments : [];
-  if (stored.length <= 1) {
-    return [segmentFromFlight(flight)];
+  return stored.length ? stored : [segmentFromFlight(flight)];
+}
+
+/** Adapt legacy flat-field edits at the state boundary, then mirror canonical leg 0. */
+export function reconcileFlight(next: FlightInfo, previous?: FlightInfo): FlightInfo {
+  let list = effectiveSegments(next);
+  if (previous && next.segments === previous.segments) {
+    const flat = segmentFromFlight(next);
+    const oldFlat = segmentFromFlight(previous);
+    const patch: Partial<FlightSegment> = {};
+    for (const key of Object.keys(flat) as (keyof FlightSegment)[]) {
+      if (flat[key] !== oldFlat[key]) patch[key] = flat[key];
+    }
+    if (Object.keys(patch).length) list = [{ ...list[0], ...patch }, ...list.slice(1)];
   }
-  return [segmentFromFlight(flight), ...stored.slice(1)];
+  return { ...next, ...list[0], segments: list };
 }
 
 export function isRoundTripFlight(flight: FlightInfo): boolean {
@@ -84,8 +95,8 @@ export function addReturnSegment(flight: FlightInfo): FlightInfo {
     destCity: last.originCity,
     originCode: last.destCode,
     destCode: last.originCode,
-    originAirport: last.destAirport,
-    destAirport: last.originAirport,
+    originAirport: last.destAirport.split(' • Nhà ga')[0],
+    destAirport: last.originAirport.split(' • Nhà ga')[0],
     depTime: '',
     arrTime: '',
     date: '',

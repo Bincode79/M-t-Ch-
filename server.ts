@@ -83,7 +83,7 @@ Quy tắc trích xuất chính xác:
    - Giờ bay theo định dạng HH:mm (24h). Tự tính duration nếu có cả depTime và arrTime (vd "01 giờ 05 phút").
    - Ngày bay: theo chuẩn Việt Nam DD/MM/YYYY (không đảo tháng lên trước ngày). Nếu văn bản viết tắt như "25/12", bổ sung năm hợp lý (năm 2026 hoặc năm gần nhất trong tương lai) theo định dạng "25/12/2026".
    - routeType: nếu chỉ chụp CCCD/Hộ chiếu không có hành trình bay, trả về "". Ngược lại trả về "domestic" nếu cả 2 sân bay đều tại Việt Nam (HAN, SGN, DAD, CXR, PQC, HPH, VII, HUI, DLI, VCA, UIH, THD, VDH, VCL, PXU, BMV, TBB, VCS, DIN), ngược lại là "international".
-   - Khứ hồi / nhiều chặng: điền "segments" theo đúng thứ tự xuất hiện (chặng đi trước, chặng về sau). Mỗi chặng có số hiệu, ngày, giờ đi/đến, mã sân bay và sân bay riêng. Không gộp 2 chặng thành 1, không lấy giờ/ngày của chặng này gán cho chặng kia.
+   - Luôn điền "segments": một chiều có 1 phần tử, khứ hồi có 2, nhiều chặng có đủ tất cả chặng theo thứ tự. Mỗi chặng có số hiệu, ngày, giờ đi/đến, mã sân bay, sân bay, hạng ghế và hành lý riêng. Ví dụ VN260 SGN-HAN và VN243 HAN-SGN phải là 2 phần tử. Không gộp chặng, không lấy nhà ga/giờ/ngày của chặng này gán cho chặng kia. "flight" chỉ để tương thích dữ liệu cũ và phải trùng chặng đầu.
    - Nhà ga: chỉ ghi nhà ga khi nguồn ghi rõ và gắn đúng sân bay đó (vd "TP Hồ Chí Minh (T3)" -> sân bay đi Tân Sơn Nhất • Nhà ga T3; "Hà Nội" không có nhà ga thì chỉ ghi "Sân bay Nội Bài"). TUYỆT ĐỐI không sao chép nhà ga của sân bay này sang sân bay khác.
    - Hành lý: nếu nguồn chỉ ghi chung "đã bao gồm hành lý ký gửi" thì để trống trường baggageChecked (hệ thống tự map theo chuẩn hãng); không trả về chữ "Có".
 3. Hành khách (passengers):
@@ -146,7 +146,7 @@ const SMART_PARSE_RESPONSE_SCHEMA = {
     segments: {
       type: Type.ARRAY,
       description:
-        'Every leg in order (outbound first, then return). Use at least 2 items for a round trip or multi-city itinerary.',
+        'Every leg in order: one item for one-way, two for round trip, all items for multi-city.',
       items: {
         type: Type.OBJECT,
         properties: {
@@ -162,6 +162,10 @@ const SMART_PARSE_RESPONSE_SCHEMA = {
           originAirport: { type: Type.STRING },
           destAirport: { type: Type.STRING },
           aircraft: { type: Type.STRING },
+          cabin: { type: Type.STRING },
+          fareLabel: { type: Type.STRING },
+          baggageChecked: { type: Type.STRING },
+          baggageCarry: { type: Type.STRING },
         },
       },
     },
