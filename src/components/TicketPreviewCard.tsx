@@ -40,6 +40,7 @@ import { isAgencyConfigured } from '../utils/agencyProfiles';
 import { AIRLINES, buildAirlineVerifyUrl } from '../data/airlines';
 import { boardingTimeFor, isInternationalLeg, itineraryAirlines, segmentAirline } from '../utils/itinerary';
 import { passengerTitle, passengerTypeOf } from '../utils/passengers';
+import { toUnsignedUpperName } from '../utils/smartParser';
 import { AirlineLogoCompact, AirlineLogoFull, AirlineLogoMini, AirlineRouteAccent } from './AirlineLogos';
 import { CarryOnBagSvg, CheckedLuggageSvg } from './BaggageAllowanceStrip';
 
@@ -459,12 +460,15 @@ const BankTransferBlock: React.FC<BankTransferBlockProps> = ({
   const account = agency.bankAccountNumber.trim();
   const holder = agency.bankAccountHolder.trim();
   const hasBank = Boolean(bankName && account);
+  // Customer-facing sheet: with neither a bank account nor a signed VNPay link there is nothing the
+  // customer can act on, so the whole block is left out instead of printing setup hints for staff.
+  if (!(showBankTransfer && hasBank) && !hasLink) return null;
   const bankBin = bankBinFromName(bankName);
   const qrPayload = hasBank ? buildVietQrPayload(bankName, account) : '';
   const isSample = account.replace(/\D/g, '') === SAMPLE_BANK_ACCOUNT_DIGITS;
   const activeQrPayload = hasLink ? gatewayUrl : qrPayload;
   const usesGatewayQr = hasLink;
-  const showQrColumn = (showBankTransfer && hasBank) || hasLink;
+  const showQrColumn = (showBankTransfer && hasBank && Boolean(qrPayload)) || hasLink;
   const showVnpayChannel = isVnpay || hasLink;
   const deadlineMs = parsePaymentDeadline([payment?.gatewayExpires, deadlineText]);
   const statusTone =
@@ -498,13 +502,6 @@ const BankTransferBlock: React.FC<BankTransferBlockProps> = ({
                   <VnpayMark height={18} />
                 </span>
               </div>
-
-              {showBankTransfer && !hasBank && (
-                <p className="text-scale-base leading-snug" style={{ color: '#1C1917' }}>
-                  <b>Lưu ý:</b> Chưa cấu hình tài khoản ngân hàng nhận thanh toán. Hãy mở <b>Hồ sơ đại lý</b> để nhập
-                  ngân hàng &amp; số tài khoản của đơn vị.
-                </p>
-              )}
 
               {((showBankTransfer && hasBank) || hasLink) && (
                 <div className="grid grid-cols-1 @min-[520px]:grid-cols-2 gap-x-5 gap-y-3">
@@ -580,7 +577,7 @@ const BankTransferBlock: React.FC<BankTransferBlockProps> = ({
                       ? `Giao dịch chưa thành công (${payment.gatewayResponseCode}${payment.gatewayMessage ? ` - ${payment.gatewayMessage}` : ''}). Vui lòng thanh toán lại hoặc liên hệ đại lý.`
                       : hasLink
                         ? 'Quét mã QR VNPay bên cạnh. Sau khi thanh toán thành công, đại lý kiểm tra giao dịch và xuất vé.'
-                        : 'Thanh toán tự động qua VNPay. Bấm “Tạo link thanh toán VNPay” để hiện mã QR cổng thanh toán; khách cũng có thể chuyển khoản theo số tài khoản bên trên.'}
+                        : 'Đại lý sẽ gửi link thanh toán VNPay khi Quý khách yêu cầu; Quý khách cũng có thể chuyển khoản theo số tài khoản bên trên.'}
                 </p>
               </div>
             )}
@@ -598,21 +595,12 @@ const BankTransferBlock: React.FC<BankTransferBlockProps> = ({
               <span className="text-scale-base font-bold text-center leading-tight" style={{ color: '#1C1917' }}>
                 {hasLink ? 'Quét VNPay để thanh toán' : 'QR chuyển khoản'}
               </span>
-              {activeQrPayload ? (
-                <div
-                  className={usesGatewayQr ? 'p-1.5' : 'p-2'}
-                  style={{ border: '1px solid #1C1917', backgroundColor: '#FFFFFF' }}
-                >
-                  <TicketQrCodeSvg payload={activeQrPayload} px={usesGatewayQr ? 196 : 148} />
-                </div>
-              ) : (
-                <div
-                  className="flex items-center justify-center px-3 py-3 text-center text-scale-base leading-snug"
-                  style={{ width: '156px', minHeight: '148px', border: '1px dashed #1C1917', backgroundColor: '#FFFFFF', color: '#1C1917' }}
-                >
-                  Chưa nhận diện được ngân hàng. Kiểm tra tên ngân hàng trong &quot;Hồ sơ đại lý&quot;.
-                </div>
-              )}
+              <div
+                className={usesGatewayQr ? 'p-1.5' : 'p-2'}
+                style={{ border: '1px solid #1C1917', backgroundColor: '#FFFFFF' }}
+              >
+                <TicketQrCodeSvg payload={activeQrPayload} px={usesGatewayQr ? 196 : 148} />
+              </div>
               <span className="flex items-center justify-center gap-1.5">
                 <VietQrMark height={14} />
                 <NapasMark height={14} />
@@ -1073,6 +1061,21 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
   // Only print explicit payment method when confirmed or explicitly set (never auto-label VNPay on e-ticket).
   const payMethod =
     payStatus !== 'unpaid' && payment?.status !== 'auto' ? payment?.method || '' : '';
+  // Booking status in the words each document type promises the customer.
+  const isIssued = /xuất vé điện tử/i.test(flight.status) || payStatus === 'paid';
+  const docStatus = isConfirm
+    ? payStatus === 'paid' || /xác nhận|xuất vé điện tử/i.test(flight.status)
+      ? 'Đã xác nhận'
+      : 'Đã giữ chỗ — Chờ thanh toán'
+    : isPnr
+      ? isIssued || /\(HK\)/.test(flight.status)
+        ? 'HK / Confirmed'
+        : 'Chờ xuất vé'
+      : isEticket
+        ? 'Đã xuất vé / Confirmed (HK)'
+        : flight.status === 'Giữ chỗ'
+          ? 'Giữ ghế'
+          : flight.status;
   const issuedNow = React.useMemo(() => new Date(), [mode, flight.pnr]);
   const issueDate = formatDateVN(issuedNow);
   const issuedAt = formatDateTimeVN(issuedNow);
@@ -1228,8 +1231,8 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
         color: '#1C1917',
         padding: 'var(--space-4) var(--space-5) var(--space-5)',
       }}>
-        {/* Booking panel: PNR, status, deadline/issue date and lookup QR (PNR / E-Ticket only) */}
-        {(isPnr || isEticket) && (() => {
+        {/* Booking panel: PNR, status, deadline/issue date and lookup QR (Confirm / PNR / E-Ticket) */}
+        {(isConfirm || isPnr || isEticket) && (() => {
           const cleanPnr = flight.pnr.trim().toUpperCase();
           const defaultVerifyUrl = buildAirlineVerifyUrl(airline.code, cleanPnr);
           const customData = flight.qrCustomData.trim();
@@ -1265,11 +1268,11 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
                         className="font-normal"
                         style={{ color: '#1C1917' }}
                       >
-                        {flight.status === 'Giữ chỗ' ? 'Giữ ghế' : flight.status}
+                        {docStatus}
                       </span>
                     </div>
                   )}
-                  {visibility.paymentStatus && (
+                  {visibility.paymentStatus && !isPnr && (
                     <div className="flex items-center gap-1.5">
                       <span className="font-semibold">Thanh toán:</span>
                       <span
@@ -1282,10 +1285,10 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
                       </span>
                     </div>
                   )}
-                  {visibility.holdDeadline && (
+                  {(isEticket || (visibility.holdDeadline && !(isConfirm && payStatus === 'paid'))) && (
                     <div>
                       <span className="font-semibold" style={{ color: '#1C1917' }}>
-                        {isEticket ? 'Ngày xuất vé' : 'Hạn giữ ghế'}:
+                        {isEticket ? 'Ngày xuất vé' : isConfirm ? 'Hạn thanh toán (Ticket Time Limit)' : 'Hạn giữ chỗ'}:
                       </span>{' '}
                       <span className="font-tabular text-scale-base font-normal" style={{ color: '#1C1917' }}>
                         {isEticket ? issueDate : flight.timeLimit || 'Theo quy định hãng'}
@@ -1293,20 +1296,25 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
                     </div>
                   )}
                 </div>
-                <div className="text-scale-base leading-snug" style={{ color: '#1C1917' }}>
-                  <span className="font-semibold">{airline.name}</span>
-                  {isEticket
-                    ? ` · Đầu số vé ${airline.ticketPrefix}`
-                    : ` · Mã hãng ${airline.iata}`}
-                  {isUrlPayload
-                    ? ` · Quét QR để tra cứu đặt chỗ trên website ${airline.name}`
-                    : customData
-                      ? ` · ${customData}`
-                      : null}
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-scale-base leading-snug" style={{ color: '#1C1917' }}>
+                  {carriers.map((c) => (
+                    <span key={c.code} className="inline-flex items-center gap-1.5">
+                      <AirlineLogoMini airline={c.code} size={22} />
+                      <span className="font-semibold">{c.name}</span>
+                      <span className="font-normal">
+                        {isEticket ? `· Đầu số vé ${c.ticketPrefix}` : `· Mã hãng ${c.iata}`}
+                      </span>
+                    </span>
+                  ))}
                 </div>
+                {visibility.qr && !isConfirm && (isUrlPayload || customData) ? (
+                  <div className="text-scale-base leading-snug" style={{ color: '#1C1917' }}>
+                    {isUrlPayload ? `Quét QR để tra cứu đặt chỗ trên website ${airline.name}` : customData}
+                  </div>
+                ) : null}
               </div>
 
-              {visibility.qr && (
+              {visibility.qr && !isConfirm && (
                 <div className="shrink-0 flex flex-col items-center gap-1 self-center @min-[520px]:self-auto">
                   <div
                     className="p-1.5"
@@ -1478,9 +1486,12 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
             <div className="space-y-2">
               {passengers.map((p, idx) => {
                 const titlePrefix = passengerTitle(p, flight.date);
+                const paxType = passengerTypeOf(p, flight.date);
+                const paxCode = paxType === 'child' ? 'CHD' : paxType === 'infant' ? 'INF' : 'ADT';
                 const detailItems: Array<{ label: string; value: string; mono?: boolean; upper?: boolean }> = [];
 
-                if (passengerPrivacy.showIdNumber) {
+                // The PNR card is a compact summary: names only, no documents, contacts or seats.
+                if (passengerPrivacy.showIdNumber && !isPnr) {
                   if (!isIntl) {
                     const idDisplay = passengerPrivacy.maskSensitive
                       ? maskDocumentNumber(p.idNumber)
@@ -1501,9 +1512,14 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
                   }
                 }
 
-                if (visibility.dob && p.dob?.trim()) detailItems.push({ label: 'Ngày sinh', value: p.dob });
+                // Airlines require the date of birth of every child and infant on the booking.
+                if (!isPnr && paxType !== 'adult') {
+                  detailItems.push({ label: 'Ngày sinh', value: p.dob?.trim() || 'Cần bổ sung' });
+                } else if (!isPnr && visibility.dob && p.dob?.trim()) {
+                  detailItems.push({ label: 'Ngày sinh', value: p.dob });
+                }
 
-                if (passengerPrivacy.showPhone && p.phone?.trim()) {
+                if (passengerPrivacy.showPhone && p.phone?.trim() && !isPnr) {
                   const phoneDisplay = passengerPrivacy.maskSensitive
                     ? maskPhoneNumber(p.phone)
                     : p.phone;
@@ -1514,12 +1530,12 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
                 const legItems = [
                   {
                     leg: 'Chiều đi',
-                    seat: p.seatOutbound?.trim() || '',
+                    seat: isConfirm ? '' : p.seatOutbound?.trim() || '',
                     bag: p.baggageOutbound?.trim() || '',
                   },
                   {
                     leg: 'Chiều về',
-                    seat: p.seatReturn?.trim() || '',
+                    seat: isConfirm ? '' : p.seatReturn?.trim() || '',
                     bag: p.baggageReturn?.trim() || '',
                   },
                 ].filter((item) => item.seat || item.bag);
@@ -1536,7 +1552,8 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
                   >
                     <div>
                       <div className="font-bold text-scale-base" style={{ color: '#1C1917' }}>
-                        {idx + 1}. {titlePrefix} {p.name.toUpperCase()}{ageLabel(p)}
+                        {idx + 1}. {toUnsignedUpperName(p.name)} {titlePrefix}
+                        <span className="font-normal"> · {paxCode}{ageLabel(p)}</span>
                       </div>
                       {isEticket && visibility.ticketNumber && p.ticketNumber?.trim() && (
                         <div className="mt-1">
@@ -1568,7 +1585,7 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
                       ))}
                     </div>
                     )}
-                    {visibility.paxExtras && (isConfirm || isPnr || isEticket) && legItems.length > 0 && (
+                    {visibility.paxExtras && (isConfirm || isEticket) && legItems.length > 0 && (
                       <div
                         className={`grid ${legItems.length > 1 ? 'grid-cols-1 @min-[520px]:grid-cols-2' : 'grid-cols-1'} gap-3 pt-2.5`}
                         style={{ borderTop: '1px solid #1C1917' }}
@@ -1623,13 +1640,12 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
 
           <div style={ruledSheet()}>
             {segments.map((segment, index) => {
-              const checkInLine = isEticket
-                ? [
-                    boardingPass?.seatNumber?.trim() ? `Ghế ${boardingPass.seatNumber.trim()}` : '',
-                    boardingPass?.boardingGate?.trim() ? `Cửa ${boardingPass.boardingGate.trim()}` : '',
-                    boardingPass?.boardingTime?.trim() ? `Lên tàu ${boardingPass.boardingTime.trim()}` : '',
-                  ].filter(Boolean).join(' · ')
-                : '';
+              // Gate and boarding time belong on the boarding pass only; the e-ticket keeps the seat.
+              const hasPaxSeats = passengers.some((p) => (index === 0 ? p.seatOutbound : p.seatReturn)?.trim());
+              const checkInLine =
+                isEticket && index === 0 && !hasPaxSeats && boardingPass?.seatNumber?.trim()
+                  ? `Ghế ${boardingPass.seatNumber.trim()}`
+                  : '';
               return (
                 <FlightCoupon
                   key={`${segment.flightNo}-${index}`}
@@ -1637,17 +1653,17 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
                   segment={segment}
                   index={index}
                   segmentCount={segments.length}
-                  placeStatus={flight.status === 'Giữ chỗ' ? 'Giữ ghế' : flight.status}
+                  placeStatus={isConfirm || isPnr || isEticket ? docStatus : flight.status === 'Giữ chỗ' ? 'Giữ ghế' : flight.status}
                   showTerminal={visibility.terminalInfo}
-                  showBaggage={visibility.baggage}
-                  aircraft={segment.aircraft || flight.aircraft}
+                  showBaggage={visibility.baggage && !isPnr}
+                  aircraft={isPnr ? '' : segment.aircraft || flight.aircraft}
                   checkInLine={checkInLine}
                   showCarrier={mixedCarriers}
                 />
               );
             })}
 
-            {!isConfirm && !pricing.showPrice && selectedAddOns.length > 0 && (
+            {!isConfirm && !isPnr && !pricing.showPrice && selectedAddOns.length > 0 && (
               <div
                 className="px-3.5 py-2 flex flex-wrap items-center gap-1.5 text-scale-base"
                 style={{
@@ -1677,7 +1693,7 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
         </div>
 
         {/* Pricing & Promo Breakdown Block (Flat Statement Layout — No Nested Box-in-Box) */}
-        {(pricing.showPrice || isInvoice) && !isBoarding && (
+        {(pricing.showPrice || isInvoice) && !isBoarding && !isPnr && (
           <div className="pt-1" style={{ backgroundColor: '#FFFFFF', color: '#1C1917' }}>
             <div
               className="px-3.5 py-2 mb-2 rounded-md flex items-center justify-between gap-2"
@@ -1865,6 +1881,21 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
               'Vui lòng liên hệ trực tiếp nhân viên tư vấn để nhận báo giá cập nhật tại thời điểm xuất vé.'
             )}
           </div>
+        )}
+
+        {/* Confirm slip: where to pay the amount still due before the ticket time limit */}
+        {isConfirm && (visibility.bankTransfer || visibility.onlinePayment) && remainingNum > 0 && (
+          <BankTransferBlock
+            airline={airline}
+            agency={agency}
+            transferNote={transferNote}
+            amountDue={remainingNum}
+            showBankTransfer={visibility.bankTransfer}
+            showOnlinePayment={visibility.onlinePayment}
+            payment={payment}
+            payStatus={payStatus}
+            deadlineText={flight.timeLimit.trim()}
+          />
         )}
 
         {/* Invoice payment summary and signatures */}

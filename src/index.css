@@ -362,3 +362,9 @@ textarea.uniform-input:focus {
 .acc-inline > .acc-head { cursor: pointer; }
 .acc-inline[data-collapsed="true"] > :not(.acc-head) { display: none; }
 .acc-inline[data-collapsed="true"] > .acc-head { margin-bottom: 0; }
+
+/* Sub-cards inside a form group: flat sections separated by a rule instead of boxes in a box. */
+.form-group-body > .acc-card { border: 0; border-top: 1px solid #E4DFD4; border-radius: 0; padding: 12px 0 0; }
+.form-group-body > .acc-card:first-child { border-top: 0; padding-top: 0; }
+.form-group-body > .acc-card > .acc-head [data-acc-chevron] { top: 12px; right: 0; }
+.form-group-body > .acc-card:first-child > .acc-head [data-acc-chevron] { top: 0; }
