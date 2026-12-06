@@ -1196,7 +1196,7 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
                 style={bandStyle(airline)}
               >
                 <SectionTitle color={airline.primary}>Hành trình</SectionTitle>
-                <BandPill>{multiSegment ? `${segments.length} chặng` : flight.flightNo.toUpperCase()}</BandPill>
+                <BandPill>{multiSegment ? 'Khứ Hồi' : 'Một Chiều'}</BandPill>
               </div>
               <div className="px-1 text-scale-base space-y-0.5">
                 <div className="font-bold">
@@ -1422,7 +1422,7 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
               <AirlineLogoMini airline={airline.code} size={30} />
               <SectionTitle color={airline.primary}>Thông tin chuyến bay</SectionTitle>
             </div>
-            <BandPill>{multiSegment ? `${segments.length} chặng` : flight.flightNo.toUpperCase()}</BandPill>
+            <BandPill>{multiSegment ? 'Khứ Hồi' : 'Một Chiều'}</BandPill>
           </div>
 
           <div
