@@ -3766,15 +3766,6 @@ export default function App() {
               <button
                 type="button"
                 disabled={isExporting}
-                onClick={handleShareImage}
-                className="btn btn-primary"
-              >
-                {isExporting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Share2 className="w-4 h-4" />}
-                <span>Gửi Zalo / Chia sẻ</span>
-              </button>
-              <button
-                type="button"
-                disabled={isExporting}
                 onClick={handleCopyImage}
                 className="btn btn-secondary"
               >
