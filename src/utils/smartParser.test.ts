@@ -453,6 +453,47 @@ check('remove outbound mirrors remaining leg', removeSegmentAt(baseFlight, 0).fl
 check('add leg reverses correct route', addReturnSegment(baseFlight).segments[2].originCode, 'SGN');
 check('new return does not assume outbound terminal', addReturnSegment({ ...baseFlight, segments: [baseFlight.segments[0]] }).segments[1].destAirport, 'Sân bay Tân Sơn Nhất');
 
+// Mixed-carrier round trip: every leg keeps its own airline, fleet, fare and terminals.
+{
+  const mixed = parseSmartTextOffline(
+    'Khứ hồi\nChiều đi: VJ132 SGN (T1) - HAN (T1) 08:00-10:10 ngày 25/12/2026\nChiều về: VN243 HAN (T1) - SGN (T3) 14:00-16:10 ngày 30/12/2026',
+    'VNA',
+  );
+  const legs = mixed.flightUpdates.segments || [];
+  check('mixed carriers keep two legs', legs.map((l) => l.flightNo), ['VJ132', 'VN243']);
+  check('mixed carriers booking airline is the first leg', mixed.airline, 'VJ');
+  check('itinerary text yields no passengers', mixed.passengers.length, 0);
+  check('mixed carriers leg 1 fleet is Vietjet', legs[0]?.aircraft, 'Airbus A320');
+  check('mixed carriers leg 2 fare is Vietnam Airlines', legs[1]?.cabin, 'Economy Lite (NOXAS)');
+  check('mixed carriers return arrival keeps T3', legs[1]?.destAirport, 'Sân bay Tân Sơn Nhất • Nhà ga T3');
+  check('mixed carriers return departure keeps T1', legs[1]?.originAirport, 'Sân bay Nội Bài • Nhà ga T1');
+}
+{
+  // The VU number is on the second line, but VN is listed first: brand priority must not pick VU.
+  const vnFirst = parseSmartTextOffline('VN260 SGN-HAN 07:00-09:10 25/12/2026\nVU750 HAN-SGN 18:00-20:10 30/12/2026', 'VJ');
+  check('first flight names the booking airline', vnFirst.airline, 'VNA');
+  check('second leg keeps Vietravel fare', vnFirst.flightUpdates.segments?.[1]?.cabin, 'Phổ thông (Eco)');
+}
+{
+  // Flight number before the route, terminals written as "nhà ga T1".
+  const arrow = parseSmartTextOffline(
+    'Chiều đi VJ132: TP Hồ Chí Minh (SGN) → Hà Nội (HAN), 08:00 - 10:10, 25/12/2026\nChiều về VU750: Hà Nội (HAN) nhà ga T1 → TP Hồ Chí Minh (SGN) nhà ga T1, 18:00 - 20:10, 30/12/2026',
+    'VNA',
+  );
+  const legs = arrow.flightUpdates.segments || [];
+  check('flight-led lines keep each number on its leg', legs.map((l) => `${l.flightNo} ${l.originCode}-${l.destCode}`), ['VJ132 SGN-HAN', 'VU750 HAN-SGN']);
+  check('"nhà ga T1" is read for return arrival', legs[1]?.destAirport, 'Sân bay Tân Sơn Nhất • Nhà ga T1');
+  check('outbound has no terminal it did not state', legs[0]?.originAirport, 'Sân bay Tân Sơn Nhất');
+}
+{
+  // "HAN T1 - SGN T3" is a route with terminals between the codes.
+  const spaced = parseSmartTextOffline('SGN-HAN VN260 07:00-09:10 25/12\nHAN T1 - SGN T3 VN243 14:00-16:10 30/12', 'VNA');
+  const legs = spaced.flightUpdates.segments || [];
+  check('route with inline terminals is a second leg', legs.length, 2);
+  check('inline terminal on return arrival', legs[1]?.destAirport, 'Sân bay Tân Sơn Nhất • Nhà ga T3');
+  check('inline terminal not copied to outbound', legs[0]?.destAirport, 'Sân bay Nội Bài');
+}
+
 async function runAsyncChecks() {
   const originalFetch = globalThis.fetch;
   globalThis.fetch = (async () =>
@@ -585,9 +626,42 @@ async function runAsyncChecks() {
       const parsed = await runSmartQuickFillParse({ text: isolatedText + '\nVN123 SGN-DAD 19:00-20:20 29/12/2026', fallbackAirline: 'VNA' });
       check(`AI ${count} canonical legs`, parsed.flightUpdates.segments?.length, count);
       check(`AI ${count} first leg mirror`, parsed.flightUpdates.flightNo, 'VN260');
-      check(`AI ${count} terminal isolation`, parsed.flightUpdates.segments?.[0].destAirport, 'Sân bay Nội Bài');
+      // The AI's unsupported "T3" is dropped; HAN then gets the usual domestic terminal T1, not T3.
+      check(`AI ${count} terminal isolation`, parsed.flightUpdates.segments?.[0].destAirport, 'Sân bay Nội Bài • Nhà ga T1');
       check(`AI ${count} generic carry uses carry default`, parsed.flightUpdates.baggageCarry, '1 KIỆN / 10KG');
-      if (count > 1) check(`AI ${count} no terminal leak to return SGN`, parsed.flightUpdates.segments?.[1].destAirport, 'Sân bay Tân Sơn Nhất');
+      // VNA domestic at SGN uses T3 by rule, whatever the AI wrote.
+      if (count > 1) check(`AI ${count} return SGN uses carrier default`, parsed.flightUpdates.segments?.[1].destAirport, 'Sân bay Tân Sơn Nhất • Nhà ga T3');
+    }
+    {
+      globalThis.fetch = (async () => { throw new Error('offline'); }) as typeof fetch;
+      const viaPipeline = await runSmartQuickFillParse({
+        text: 'VJ132 SGN-HAN 08:00-10:10 25/12/2026\nVN243 HAN-SGN 14:00-16:10 30/12/2026',
+        fallbackAirline: 'VNA',
+      });
+      const legs = viaPipeline.flightUpdates.segments || [];
+      check('default terminal SGN for Vietjet is T1', legs[0]?.originAirport, 'Sân bay Tân Sơn Nhất • Nhà ga T1');
+      check('default terminal HAN domestic is T1', legs[0]?.destAirport, 'Sân bay Nội Bài • Nhà ga T1');
+      check('default terminal on return arrival for VNA is T3', legs[1]?.destAirport, 'Sân bay Tân Sơn Nhất • Nhà ga T3');
+      check('return arrival terminal field is filled', legs[1]?.destArrivalTerminal, 'T3');
+      check('flat fields mirror leg 1 terminal', viaPipeline.flightUpdates.originAirport, 'Sân bay Tân Sơn Nhất • Nhà ga T1');
+
+      const intl = await runSmartQuickFillParse({ text: 'VN384 SGN-HND 00:30-08:00 18/12/2026', fallbackAirline: 'VNA' });
+      check('international SGN is T2', intl.flightUpdates.segments?.[0]?.originAirport, 'Sân bay Tân Sơn Nhất • Nhà ga T2');
+    }
+    {
+      globalThis.fetch = (async () => new Response(JSON.stringify({ data: {
+        airline: 'VNA',
+        segments: [
+          { flightNo: 'VJ132', originCode: 'SGN', destCode: 'HAN', depTime: '08:00', arrTime: '10:10', date: '25/12/2026' },
+          { flightNo: 'VU750', originCode: 'HAN', destCode: 'SGN', depTime: '18:00', arrTime: '20:10', date: '30/12/2026', destArrivalTerminal: 'T1' },
+        ],
+      } }), { status: 200, headers: { 'Content-Type': 'application/json' } })) as typeof fetch;
+      const ai = await runSmartQuickFillParse({ text: '', image: { mimeType: 'image/png', data: 'AAAA' }, fallbackAirline: 'VNA' });
+      const legs = ai.flightUpdates.segments || [];
+      check('AI booking airline follows leg 1 number', ai.airline, 'VJ');
+      check('AI leg 2 uses its own fleet', legs[1]?.aircraft, 'Airbus A321');
+      check('AI leg 2 uses its own fare', legs[1]?.cabin, 'Phổ thông (Eco)');
+      check('AI image terminal field reaches return arrival', legs[1]?.destAirport, 'Sân bay Tân Sơn Nhất • Nhà ga T1');
     }
     for (const baggageChecked of ['Có', '2 kiện / 32kg']) {
       globalThis.fetch = (async () => new Response(JSON.stringify({ data: {

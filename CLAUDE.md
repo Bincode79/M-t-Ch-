@@ -8,7 +8,7 @@
 |---|---|
 | Kiểm tra kiểu | `npm run lint` (`tsc --noEmit`, **chỉ kiểm `src/`**, không kiểm `server.ts` và `vnpay.ts`) |
 | Build | `npm run build` |
-| Chạy toàn bộ test | `npm test` (7 bộ, không có test runner; thoát mã 1 nếu có ca lỗi) |
+| Chạy toàn bộ test | `npm test` (9 bộ, không có test runner; thoát mã 1 nếu có ca lỗi) |
 | Test bộ bóc tách | `npx tsx src/utils/smartParser.test.ts` |
 | Test mã QR chuyển khoản | `npx tsx src/utils/vietqr.test.ts` |
 | Test công thức giá | `npx tsx src/utils/payment.test.ts` |
@@ -16,6 +16,8 @@
 | Test callback VNPay | `npx tsx src/utils/vnpayReturn.test.ts` |
 | Test khổ & thu phóng xem trước phiếu | `npx tsx src/utils/ticketPreviewLayout.test.ts` |
 | Test hạn thanh toán & đếm ngược | `npx tsx src/utils/paymentDeadline.test.ts` |
+| Test hãng theo chặng, nhà ga, giờ lên tàu | `npx tsx src/utils/itinerary.test.ts` |
+| Test độ tuổi, danh xưng, số khách | `npx tsx src/utils/passengers.test.ts` |
 | In thử mã VietQR ra terminal | `npm run demo:vietqr -- "<ngân hàng>" "<số tài khoản>"` (không tham số = tài khoản mẫu) |
 | Chạy giao diện | `npx vite` (proxy `/api` sang cổng 3000) |
 | Chạy đủ server | `npm run dev` hoặc `npm start` (cả hai dùng `tsx server.ts`, cần `GEMINI_API_KEY` trong `.env`) |

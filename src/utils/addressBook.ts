@@ -68,11 +68,13 @@ export function upsertContactFromPassenger(
   const normId = passenger.idNumber.trim();
   const normPassport = passenger.passportNumber.trim().toUpperCase();
 
-  const matchIdx = existing.findIndex((c) => {
-    if (normId && c.idNumber.trim() === normId) return true;
-    if (normPassport && c.passportNumber.trim().toUpperCase() === normPassport) return true;
-    return normName.length > 0 && c.name.trim().toUpperCase() === normName;
-  });
+  // Same rule as bulk import: ID card or passport, else name + date of birth. A name alone is not
+  // enough: two customers called NGUYEN VAN AN would overwrite each other.
+  const duplicate = findDuplicateContact(
+    { name: normName, idNumber: normId, passportNumber: normPassport, dob: passenger.dob },
+    existing,
+  );
+  const matchIdx = duplicate ? existing.findIndex((c) => c.id === duplicate.id) : -1;
 
   if (matchIdx !== -1) {
     const current = existing[matchIdx];

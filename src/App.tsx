@@ -59,6 +59,15 @@ import {
   updateSegmentAt,
 } from './utils/segments';
 import { computeFinalPrice, computePriceBreakdown, resolvePayment } from './utils/payment';
+import { boardingTimeFor, carrierChangePatch, carrierFromFlightNo, isInternationalLeg, segmentAirline } from './utils/itinerary';
+import {
+  assignTypesFromCounts,
+  countPassengers,
+  fitPassengersToCounts,
+  isPlaceholderPassenger,
+  passengerTypeOf,
+  type PassengerCounts,
+} from './utils/passengers';
 import {
   clearVnpayReturnParams,
   describeVnpayResult,
@@ -93,6 +102,7 @@ import {
   AgencyConfig,
   AgencyProfile,
   AirlineCode,
+  BulkPassengerType,
   AppMode,
   DiscountType,
   FlightInfo,
@@ -124,6 +134,13 @@ import {
   parsePercentValue,
   sanitizePercentInput,
 } from './utils/formatters';
+
+// Age class is computed from the date of birth on the flight date; picked by hand only without one.
+const PASSENGER_TYPE_SHORT: Record<BulkPassengerType, string> = {
+  adult: 'Người lớn (ADT)',
+  child: 'Trẻ em (CHD)',
+  infant: 'Em bé (INF)',
+};
 
 type TabGroupId = 'quote' | 'booking' | 'ticket' | 'invoice';
 
@@ -246,7 +263,7 @@ export default function App() {
   // (remove, smart fill) can never route an edit to an out-of-range segment.
   const activeSegmentIndex = Math.min(activeSegmentIdx, segments.length - 1);
   const activeSegment = segments[activeSegmentIndex];
-  const flightCardSubtitle = ['Thông tin chi tiết chặng bay', activeSegment.flightNo.trim().toUpperCase(), airline.name]
+  const flightCardSubtitle = ['Thông tin chi tiết chặng bay', activeSegment.flightNo.trim().toUpperCase(), AIRLINES[segmentAirline(activeSegment, airlineCode)].name]
     .filter(Boolean)
     .join(' · ');
 
@@ -338,6 +355,23 @@ export default function App() {
   );
 
   const [passengers, setPassengers] = useState<Passenger[]>(INITIAL_PASSENGERS);
+
+  const makeEmptyPassenger = useCallback(
+    (type: BulkPassengerType, index: number, prefix = airline.ticketPrefix): Passenger => ({
+      id: `pax-${Date.now()}-${index}-${Math.random().toString(36).slice(2, 6)}`,
+      name: `HANH KHACH ${index + 1}`,
+      gender: 'Nam',
+      idNumber: '',
+      passportNumber: '',
+      passportExpiry: '',
+      dob: '',
+      phone: '',
+      ticketNumber: generateTicketNumbers(prefix, 1)[0],
+      type,
+    }),
+    [airline.ticketPrefix],
+  );
+
   const [passengerPrivacy, setPassengerPrivacy] = useState<PassengerPrivacyConfig>({
     showIdNumber: true,
     showPhone: true,
@@ -743,6 +777,10 @@ export default function App() {
 
   const handleSwitchMode = useCallback(
     (nextMode: AppMode, overrideAirlineCode?: AirlineCode) => {
+      if (mode === 'quote' && nextMode !== 'quote') {
+        const typed = assignTypesFromCounts(passengers, pricing, flight.date);
+        setPassengers(fitPassengersToCounts(typed, pricing, flight.date, (type, i) => makeEmptyPassenger(type, i)).passengers);
+      }
       setMode(nextMode);
       lastModeByGroupRef.current[MODE_TO_TAB_GROUP[nextMode]] = nextMode;
       if (nextMode === 'quote' || nextMode === 'invoice') {
@@ -769,7 +807,7 @@ export default function App() {
         setCollapsedCards((prev) => ({ ...prev, payment: false }));
       }
     },
-    [airlineCode, setFlight],
+    [airlineCode, flight.date, makeEmptyPassenger, mode, passengers, pricing, setFlight],
   );
 
   // Smart Quick-Fill: Gemini API multimodal extraction + offline Regex fallback
@@ -1000,7 +1038,9 @@ export default function App() {
                   normalizeTicketNumber(isSamePerson ? existing?.ticketNumber || '' : '', cfg.ticketPrefix, idx),
               };
             }
-            const keepExistingExtraSlot = Boolean(existing) && !isDifferentFirstCustomer;
+            // Sample / empty rows never carry over to a new booking as if they were its customers.
+            const keepExistingExtraSlot =
+              Boolean(existing) && !isDifferentFirstCustomer && !(isNewBooking && isPlaceholderPassenger(existing));
             return {
               id: existing?.id || `pax-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
               name: keepExistingExtraSlot ? existing.name : `HANH KHACH ${idx + 1}`,
@@ -1018,8 +1058,6 @@ export default function App() {
             };
           });
         }
-        setPassengers(nextPassengers);
-
         // Apply pricing updates (reset old booking's fee/promo/discount when a new basePrice arrives)
         const hasPricingUpdate = Object.keys(result.pricingUpdates).length > 0;
         const hasNewBasePrice = result.pricingUpdates.basePrice !== undefined;
@@ -1042,6 +1080,28 @@ export default function App() {
           : isNewBooking
             ? 0
             : pricing.infantCount;
+
+        // The passenger list and the priced head count describe the same people: undated names take the
+        // age class the counts still need, and the list grows or shrinks (empty seats only) to match.
+        const parsedCounts: PassengerCounts = {
+          adultCount: resolvedAdultCount,
+          childCount: resolvedChildCount,
+          infantCount: resolvedInfantCount,
+        };
+        if (isNewBooking) {
+          nextPassengers = nextPassengers.map((p, i) =>
+            isPlaceholderPassenger(p) ? { ...makeEmptyPassenger(p.type ?? 'adult', i, cfg.ticketPrefix), id: p.id } : p,
+          );
+        }
+        if (hasExtractedPaxCounts || isNewBooking) {
+          nextPassengers = fitPassengersToCounts(
+            assignTypesFromCounts(nextPassengers, parsedCounts, mergedFlight.date),
+            parsedCounts,
+            mergedFlight.date,
+            (type, i) => makeEmptyPassenger(type, i, cfg.ticketPrefix),
+          ).passengers;
+        }
+        setPassengers(nextPassengers);
 
         const parsedFirstPaxName = result.passengers[0]?.name?.trim();
         const currentRecipient = pricing.quoteRecipient?.trim() || '';
@@ -1120,6 +1180,14 @@ export default function App() {
           });
         }
 
+        // A new itinerary without a fare must not silently inherit the previous customer's price.
+        const clearedOldPrice =
+          Object.keys(stalePricingReset).length > 0 && computeFinalPrice(pricing) > 0;
+        const priceWarning = clearedOldPrice
+          ? 'Hành trình mới chưa có giá vé: đã xóa giá của booking trước. Vui lòng nhập giá trước khi gửi khách.'
+          : undefined;
+        const combinedWarning = [result.warning, priceWarning].filter(Boolean).join(' ') || undefined;
+
         // Compute summary for the 2-second check bar & badge
         const finalVal = computeFinalPrice(nextPricing);
         const totalFormatted = `${formatCurrency(finalVal)}đ`;
@@ -1147,18 +1215,18 @@ export default function App() {
           totalFormatted,
           filledFieldsCount: result.filledFieldsCount,
           noticeText,
-          warning: result.warning,
+          warning: combinedWarning,
         });
 
         setParseStatus(
-          result.warning
-            ? result.warning
+          combinedWarning
+            ? combinedWarning
             : result.source === 'gemini'
               ? `AI Gemini đã bóc tách & điền ${result.filledFieldsCount} trường dữ liệu.`
               : `Đã bóc tách ngoại tuyến & điền ${result.filledFieldsCount} trường dữ liệu.`,
         );
         setIsDetailedFormOpen(false);
-        showToast(result.warning || noticeText);
+        showToast(combinedWarning || noticeText);
       } catch (err) {
         const msg =
           err instanceof Error
@@ -1170,7 +1238,7 @@ export default function App() {
         setIsAnalyzingQuickFill(false);
       }
     },
-    [airlineCode, flight, mode, passengers, pastedImage, pricing, rawPaste, setFlight, showToast],
+    [airlineCode, flight, makeEmptyPassenger, mode, passengers, pastedImage, pricing, rawPaste, setFlight, showToast],
   );
 
   const handleImageAssetSelected = useCallback(
@@ -1227,10 +1295,15 @@ export default function App() {
       showToast('Vui lòng nhập mã đặt chỗ (PNR) trước khi tiếp tục');
       return false;
     }
+    if (pnr && !isQuoteMode && !/^[A-Z0-9]{6}$/.test(pnr)) {
+      showToast(`Mã đặt chỗ "${pnr}" phải gồm đúng 6 ký tự chữ hoặc số`);
+      return false;
+    }
     if (isQuoteMode) return true;
     for (const p of passengers) {
-      if (!p.name.trim()) {
-        showToast(`Vui lòng nhập họ tên hành khách #${passengers.indexOf(p) + 1}`);
+      // An unfilled seat ("HANH KHACH 3") must not be printed as a customer name.
+      if (!p.name.trim() || /^(?:MR\s+|MS\s+)?HANH KHACH(?:\s+\d+)?$/i.test(p.name.trim())) {
+        showToast(`Vui lòng nhập họ tên thật cho hành khách #${passengers.indexOf(p) + 1}`);
         return false;
       }
       if (isInvoiceMode) continue;
@@ -1268,6 +1341,7 @@ export default function App() {
       flightNo: flight.flightNo.toUpperCase(),
       pax: passengers[0]?.name || 'KHACH HANG',
       timeLimit: flight.timeLimit,
+      segments: effectiveSegments(flight),
     };
     const nextList = [record, ...savedBookings.filter((item) => item.pnr !== pnr)].slice(0, 15);
     setSavedBookings(nextList);
@@ -1364,7 +1438,8 @@ export default function App() {
       pnr: booking.pnr,
       timeLimit: booking.timeLimit,
       flightNo: booking.flightNo || prev.flightNo,
-      segments: [],
+      segments: Array.isArray(booking.segments) ? booking.segments : [],
+      ...(Array.isArray(booking.segments) && booking.segments[0] ? booking.segments[0] : {}),
       ...(orig && dest
         ? {
             originCode: orig,
@@ -1394,23 +1469,9 @@ export default function App() {
     );
   };
 
+  // A new row is an empty seat, never a made-up customer that could be printed by mistake.
   const handleAddPassenger = () => {
-    const prefix = airline.ticketPrefix;
-    const [ticketNumber] = generateTicketNumbers(prefix, 1);
-    setPassengers((prev) => [
-      ...prev,
-      {
-        id: `pax-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        name: 'NGUYEN VAN AN',
-        gender: 'Nam',
-        idNumber: '079090012345',
-        passportNumber: 'C9123456',
-        passportExpiry: '10/05/2033',
-        dob: '15/03/1990',
-        phone: '0903 111 222',
-        ticketNumber,
-      },
-    ]);
+    setPassengers((prev) => [...prev, makeEmptyPassenger('adult', prev.length)]);
   };
 
   const handleRemovePassenger = (id: string) => {
@@ -1445,6 +1506,7 @@ export default function App() {
           idx === targetIdx
             ? {
                 ...p,
+                type: undefined,
                 name: contact.name,
                 gender: contact.gender,
                 idNumber: contact.idNumber,
@@ -1473,7 +1535,16 @@ export default function App() {
       ticketNumber: ticketNums[idx],
     }));
 
-    setPassengers((prev) => [...prev, ...importedPassengers]);
+    // Real customers take the place of sample / empty rows instead of being appended after them.
+    setPassengers((prev) => {
+      const next = [...prev];
+      for (const incoming of importedPassengers) {
+        const slot = next.findIndex((p) => isPlaceholderPassenger(p));
+        if (slot >= 0) next[slot] = { ...incoming, id: next[slot].id };
+        else next.push(incoming);
+      }
+      return next;
+    });
     if (mode === 'quote') {
       handleSwitchMode('confirm');
     }
@@ -1570,6 +1641,32 @@ export default function App() {
       [field]: formatCurrency(num),
       // Sửa tay đơn giá thì bỏ tổng cả đoàn đã đọc từ nguồn, nếu không tổng đó sẽ đè lại giá vừa nhập.
       ...(field === 'basePrice' ? { totalFare: '' } : {}),
+    }));
+  };
+
+  // Head count: total is always adult + child + infant. Outside the quote the passenger list is the
+  // source, so a count change adds empty seats or removes empty ones, never a named customer.
+  const handleCountChange = (key: keyof PassengerCounts, rawValue: string) => {
+    const value = Math.max(0, Math.min(9, Math.floor(Number(rawValue || 0))));
+    const wanted: PassengerCounts = {
+      adultCount: pricing.adultCount,
+      childCount: pricing.childCount,
+      infantCount: pricing.infantCount,
+      [key]: value,
+    };
+    let counts = wanted;
+    if (mode !== 'quote') {
+      const fitted = fitPassengersToCounts(passengers, wanted, flight.date, (type, i) => makeEmptyPassenger(type, i));
+      setPassengers(fitted.passengers);
+      counts = fitted.counts;
+      if (fitted.clamped) showToast('Không thể giảm số khách dưới số hành khách đã có tên. Xóa hành khách trong danh sách trước.');
+    }
+    // A group total belongs to the old head count: keep the adult price, drop the stale total.
+    const { adultUnitPrice } = computePriceBreakdown(pricing);
+    setPricing((prev) => ({
+      ...prev,
+      ...counts,
+      ...(prev.totalFare ? { totalFare: '', basePrice: formatCurrency(adultUnitPrice) } : {}),
     }));
   };
 
@@ -1917,6 +2014,16 @@ export default function App() {
       setIsExporting(false);
     }
   };
+
+  useEffect(() => {
+    if (mode === 'quote') return;
+    const counts = countPassengers(passengers, flight.date);
+    setPricing((prev) =>
+      prev.adultCount === counts.adultCount && prev.childCount === counts.childCount && prev.infantCount === counts.infantCount
+        ? prev
+        : { ...prev, ...counts },
+    );
+  }, [mode, passengers, flight.date]);
 
   const isQuote = mode === 'quote';
   const isBoarding = mode === 'boarding';
@@ -2539,7 +2646,11 @@ export default function App() {
                     type="text"
                     value={boardingTime}
                     onChange={(e) => setBoardingTime(e.target.value)}
-                    placeholder="VD: 18:45"
+                    placeholder={
+                      boardingTimeFor(flight.depTime, isInternationalLeg(flight))
+                        ? `Tự tính: ${boardingTimeFor(flight.depTime, isInternationalLeg(flight))} (trước giờ bay ${isInternationalLeg(flight) ? 60 : 40} phút)`
+                        : 'VD: 18:45'
+                    }
                     className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 font-mono-num bg-white"
                   />
                 </div>
@@ -2676,8 +2787,28 @@ export default function App() {
                     className="p-3 rounded-lg border border-slate-200 bg-slate-50 space-y-2.5"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-xs font-bold text-slate-900">
+                      <span className="flex items-center gap-2 text-xs font-bold text-slate-900">
                         Hành khách #{idx + 1}
+                        {p.dob.trim() ? (
+                          <span className="font-semibold">· {PASSENGER_TYPE_SHORT[passengerTypeOf(p, flight.date)]}</span>
+                        ) : (
+                          <select
+                            aria-label={`Loại khách #${idx + 1}`}
+                            value={p.type ?? 'adult'}
+                            onChange={(e) =>
+                              setPassengers((prev) =>
+                                prev.map((item) =>
+                                  item.id === p.id ? { ...item, type: e.target.value as BulkPassengerType } : item,
+                                ),
+                              )
+                            }
+                            className="rounded-[6px] border border-[#E4DFD4] bg-white px-2 py-1 text-xs font-semibold"
+                          >
+                            {(Object.keys(PASSENGER_TYPE_SHORT) as BulkPassengerType[]).map((type) => (
+                              <option key={type} value={type}>{PASSENGER_TYPE_SHORT[type]}</option>
+                            ))}
+                          </select>
+                        )}
                       </span>
                       <div className="flex items-center gap-2">
                         <button
@@ -3162,9 +3293,15 @@ export default function App() {
                 <input
                   type="text"
                   value={activeSegment.flightNo}
-                  onChange={(e) =>
-                    updateActiveSegment({ flightNo: e.target.value.toUpperCase() }, 'flightNo')
-                  }
+                  onChange={(e) => {
+                    const nextFlightNo = e.target.value.toUpperCase();
+                    const nextCarrier = carrierFromFlightNo(nextFlightNo);
+                    updateActiveSegment(carrierChangePatch(activeSegment, nextFlightNo, airlineCode), 'flightNo');
+                    // The first leg names the booking airline (ticket prefix, lookup QR).
+                    if (activeSegmentIndex === 0 && nextCarrier && nextCarrier !== airlineCode) {
+                      handleSelectAirline(nextCarrier, false);
+                    }
+                  }}
                   className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 font-mono-num font-medium uppercase bg-white"
                 />
               </div>
@@ -3448,9 +3585,7 @@ export default function App() {
                   type="number"
                   min="0"
                   value={pricing.adultCount}
-                  onChange={(e) =>
-                    setPricing((prev) => ({ ...prev, adultCount: Math.max(0, Number(e.target.value || 0)) }))
-                  }
+                  onChange={(e) => handleCountChange('adultCount', e.target.value)}
                   className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 font-tabular font-medium bg-white"
                 />
               </div>
@@ -3462,9 +3597,7 @@ export default function App() {
                   type="number"
                   min="0"
                   value={pricing.childCount}
-                  onChange={(e) =>
-                    setPricing((prev) => ({ ...prev, childCount: Math.max(0, Number(e.target.value || 0)) }))
-                  }
+                  onChange={(e) => handleCountChange('childCount', e.target.value)}
                   className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 font-tabular font-medium bg-white"
                 />
               </div>
@@ -3476,9 +3609,7 @@ export default function App() {
                   type="number"
                   min="0"
                   value={pricing.infantCount}
-                  onChange={(e) =>
-                    setPricing((prev) => ({ ...prev, infantCount: Math.max(0, Number(e.target.value || 0)) }))
-                  }
+                  onChange={(e) => handleCountChange('infantCount', e.target.value)}
                   className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 font-tabular font-medium bg-white"
                 />
               </div>
@@ -4149,6 +4280,7 @@ export default function App() {
         isOpen={addressBookOpen}
         contacts={savedContacts}
         routeType={routeType}
+        flightDate={flight.date}
         targetPassengerIndex={addressBookTargetIdx}
         onClose={() => setAddressBookOpen(false)}
         onImportContacts={handleImportContacts}

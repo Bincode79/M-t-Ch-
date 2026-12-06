@@ -12,6 +12,10 @@ import {
 import { formatCurrency, maskDocumentNumber, maskPhoneNumber, numberToVietnameseWords, parseCurrency } from './formatters';
 import { buildTransferNote } from './documents';
 import { computePriceBreakdown } from './payment';
+import { AIRLINES } from '../data/airlines';
+import { effectiveSegments, segmentLabel } from './segments';
+import { itineraryAirlines, segmentAirline } from './itinerary';
+import { passengerTitle, passengerTypeOf } from './passengers';
 
 interface BuildCustomerEmailParams {
   mode: AppMode;
@@ -77,25 +81,35 @@ export function buildCustomerEmailContent({
   lines.push('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
   lines.push('1. THÔNG TIN CHUYẾN BAY');
   lines.push('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
-  lines.push(`• Hãng khai thác: ${airline.name} (${airline.iata} · Đầu số vé ${airline.ticketPrefix})`);
+  const segments = effectiveSegments(flight);
+  const carriers = itineraryAirlines(segments, airline.code).map((code) => AIRLINES[code]);
+  lines.push(
+    `• Hãng khai thác: ${carriers
+      .map((c) => `${c.name} (${c.iata} · Đầu số vé ${c.ticketPrefix})`)
+      .join(', ')}`,
+  );
   if (!isQuote) {
     lines.push(`• Mã đặt chỗ (PNR): ${safePnr}`);
     lines.push(`• Trạng thái: ${flight.status}`);
     lines.push(`• Thời hạn giữ chỗ: ${flight.timeLimit}`);
   }
-  lines.push(
-    `• Hành trình: ${flight.originCity} (${originCode}) ✈ ${flight.destCity} (${destCode})`,
-  );
-  lines.push(`• Ngày khởi hành: ${flight.date}`);
-  lines.push(
-    `• Giờ bay: ${flight.depTime} (${originCode}) → ${flight.arrTime} (${destCode}) · Thời gian bay: ${flight.duration}`,
-  );
-  lines.push(`• Số hiệu chuyến bay: ${flight.flightNo.toUpperCase()} · Tàu bay: ${flight.aircraft}`);
-  lines.push(`• Sân bay đi: ${flight.originAirport}`);
-  lines.push(`• Sân bay đến: ${flight.destAirport}`);
-  lines.push(`• Hạng ghế: ${flight.cabin}`);
-  lines.push(`• Hành lý ký gửi: ${flight.baggageChecked}`);
-  lines.push(`• Hành lý xách tay: ${flight.baggageCarry}`);
+  segments.forEach((segment, index) => {
+    const from = segment.originCode.trim().toUpperCase();
+    const to = segment.destCode.trim().toUpperCase();
+    if (segments.length > 1) {
+      lines.push('');
+      lines.push(`${segmentLabel(index, segments.length).toUpperCase()} · ${AIRLINES[segmentAirline(segment, airline.code)].name}`);
+    }
+    lines.push(`• Hành trình: ${segment.originCity} (${from}) ✈ ${segment.destCity} (${to})`);
+    lines.push(`• Ngày khởi hành: ${segment.date}`);
+    lines.push(`• Giờ bay: ${segment.depTime} (${from}) → ${segment.arrTime} (${to}) · Thời gian bay: ${segment.duration}`);
+    lines.push(`• Số hiệu chuyến bay: ${segment.flightNo.toUpperCase()} · Tàu bay: ${segment.aircraft || flight.aircraft}`);
+    lines.push(`• Sân bay đi: ${segment.originAirport}`);
+    lines.push(`• Sân bay đến: ${segment.destAirport}`);
+    lines.push(`• Hạng ghế: ${segment.cabin}`);
+    lines.push(`• Hành lý xách tay: ${segment.baggageCarry}`);
+    lines.push(`• Hành lý ký gửi: ${segment.baggageChecked}`);
+  });
   if (
     isBoarding ||
     (isEticket &&
@@ -115,10 +129,18 @@ export function buildCustomerEmailContent({
   lines.push(`2. THÔNG TIN HÀNH KHÁCH (${passengers.length} hành khách · ${isIntl ? 'Quốc tế' : 'Nội địa'})`);
   lines.push('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
   if (isQuote) {
-    lines.push(`• Số lượng dự kiến: ${passengers.length} hành khách (Báo giá tham khảo, chưa giữ chỗ)`);
+    lines.push(
+      `• Số lượng dự kiến: ${[
+        pricing.adultCount > 0 ? `${pricing.adultCount} Người lớn` : '',
+        pricing.childCount > 0 ? `${pricing.childCount} Trẻ em` : '',
+        pricing.infantCount > 0 ? `${pricing.infantCount} Em bé` : '',
+      ].filter(Boolean).join(', ') || `${passengers.length} hành khách`} (Báo giá tham khảo, chưa giữ chỗ)`,
+    );
   } else {
     passengers.forEach((p, idx) => {
-      const title = p.gender === 'Nam' ? 'MR' : 'MS';
+      const title = passengerTitle(p, flight.date);
+      const type = passengerTypeOf(p, flight.date);
+      const typeLabel = type === 'child' ? 'Trẻ em' : type === 'infant' ? 'Em bé' : 'Người lớn';
       const parts: string[] = [];
       if (p.dob.trim()) {
         parts.push(`NS: ${p.dob.trim()}`);
@@ -155,14 +177,17 @@ export function buildCustomerEmailContent({
       }
 
       const suffix = parts.length > 0 ? ` | ${parts.join(' | ')}` : '';
-      lines.push(`${idx + 1}. ${title} ${p.name.toUpperCase()} (${p.gender})${suffix}`);
+      lines.push(`${idx + 1}. ${title} ${p.name.toUpperCase()} (${p.gender} · ${typeLabel})${suffix}`);
     });
   }
   lines.push('');
 
   // III. Pricing & Add-ons
   const {
-    base: basePrice,
+    adultUnitPrice,
+    childUnitPrice,
+    adultTotal,
+    childTotal,
     serviceFee,
     addOns: addOnsTotal,
     discount: discountAmount,
@@ -175,7 +200,14 @@ export function buildCustomerEmailContent({
   lines.push('3. CHI TIẾT GIÁ VÉ & DỊCH VỤ GIA TĂNG');
   lines.push('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
   if (pricing.showPrice) {
-    lines.push(`• Giá vé gốc hãng (đã gồm thuế, phí): ${formatCurrency(basePrice)} VNĐ`);
+    // Same lines as the ticket: a unit price alone hid the passenger count from the customer.
+    if (pricing.adultCount > 0) {
+      lines.push(`• Người lớn ×${pricing.adultCount}: ${formatCurrency(adultTotal)} VNĐ (${formatCurrency(adultUnitPrice)} VNĐ/khách, đã gồm thuế, phí)`);
+    }
+    if (pricing.childCount > 0) {
+      lines.push(`• Trẻ em ×${pricing.childCount} (70%): ${formatCurrency(childTotal)} VNĐ (${formatCurrency(childUnitPrice)} VNĐ/khách)`);
+    }
+    if (pricing.infantCount > 0) lines.push(`• Em bé ×${pricing.infantCount}: Miễn phí`);
     if (serviceFee > 0) {
       lines.push(`• Phí dịch vụ xuất vé: +${formatCurrency(serviceFee)} VNĐ`);
     }

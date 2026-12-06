@@ -68,6 +68,8 @@ export interface Passenger {
   dob: string;
   phone: string;
   ticketNumber: string;
+  /** Age class used only while the date of birth is unknown. */
+  type?: BulkPassengerType;
   // Per-passenger seat and baggage for the outbound / return legs (PNR ticket)
   seatOutbound?: string;
   seatReturn?: string;
@@ -188,6 +190,8 @@ export interface SavedBooking {
   flightNo: string;
   pax: string;
   timeLimit: string;
+  /** Full itinerary; older saved records only have the first leg. */
+  segments?: FlightSegment[];
 }
 
 export interface AgencyConfig {

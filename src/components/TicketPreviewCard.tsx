@@ -37,7 +37,9 @@ import {
   summarizeFareRules,
 } from '../utils/documents';
 import { isAgencyConfigured } from '../utils/agencyProfiles';
-import { buildAirlineVerifyUrl } from '../data/airlines';
+import { AIRLINES, buildAirlineVerifyUrl } from '../data/airlines';
+import { boardingTimeFor, isInternationalLeg, itineraryAirlines, segmentAirline } from '../utils/itinerary';
+import { passengerTitle, passengerTypeOf } from '../utils/passengers';
 import { AirlineLogoCompact, AirlineLogoFull, AirlineLogoMini, AirlineRouteAccent } from './AirlineLogos';
 import { CarryOnBagSvg, CheckedLuggageSvg } from './BaggageAllowanceStrip';
 
@@ -663,7 +665,7 @@ const BP_SEAT_PENDING = 'Tại quầy';
 const BP_GATE_PENDING = 'Bảng điện tử';
 const BP_BOARDING_PENDING = 'Trước 30 phút';
 const BoardingPassCard: React.FC<BoardingCardProps> = ({
-  airline,
+  airline: bookingAirline,
   flight,
   passenger,
   paxIndex,
@@ -671,11 +673,14 @@ const BoardingPassCard: React.FC<BoardingCardProps> = ({
   qrPayload,
   visibility,
 }) => {
-  const title = passenger.gender === 'Nam' ? 'MR' : 'MS';
+  const title = passengerTitle(passenger, flight.date);
   const fullName = `${passenger.name.toUpperCase()} ${title}`;
+  // The boarding pass is for the first leg, which may be operated by another airline than leg 2.
+  const airline = AIRLINES[segmentAirline(flight, bookingAirline.code)];
   const seat = passenger.seatOutbound?.trim() || boardingPass?.seatNumber?.trim() || '';
   const gate = boardingPass?.boardingGate?.trim() || '';
-  const boardingTime = boardingPass?.boardingTime?.trim() || '';
+  const boardingTime =
+    boardingPass?.boardingTime?.trim() || boardingTimeFor(flight.depTime, isInternationalLeg(flight));
   const boardingGroup = boardingPass?.boardingGroup?.trim() || '';
   const checkInCounter = boardingPass?.checkInCounter?.trim() || '';
   const pnr = flight.pnr.trim().toUpperCase();
@@ -873,6 +878,8 @@ interface FlightCouponProps {
   showBaggage: boolean;
   aircraft: string;
   checkInLine?: string;
+  /** Mixed-carrier itinerary: name the operating airline on every leg. */
+  showCarrier?: boolean;
 }
 
 const FlightCoupon: React.FC<FlightCouponProps> = ({
@@ -885,7 +892,9 @@ const FlightCoupon: React.FC<FlightCouponProps> = ({
   showBaggage,
   aircraft,
   checkInLine,
+  showCarrier = false,
 }) => {
+  const legAirline = AIRLINES[segmentAirline(segment, airline.code)];
   const checkedBag = parseBaggageAllowance(segment.baggageChecked || '1 KIỆN / 23KG');
   const carryBag = parseBaggageAllowance(segment.baggageCarry || '1 KIỆN / 10KG');
   const origMeta = splitAirportTerminal(segment.originAirport);
@@ -938,8 +947,16 @@ const FlightCoupon: React.FC<FlightCouponProps> = ({
 
   return (
     <div style={{ borderTop: index > 0 ? '1px dashed #1C1917' : undefined, backgroundColor: '#FFFFFF', color: '#1C1917' }}>
-      {leg ? (
-        <div className="px-3.5 pt-2.5 text-scale-base font-semibold" style={{ color: '#1C1917' }}>{leg}</div>
+      {leg || showCarrier ? (
+        <div className="px-3.5 pt-2.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-scale-base font-semibold" style={{ color: '#1C1917' }}>
+          {leg ? <span>{leg}</span> : null}
+          {showCarrier ? (
+            <span className="inline-flex items-center gap-1.5">
+              <AirlineLogoMini airline={legAirline.code} size={20} />
+              <span>{legAirline.name}</span>
+            </span>
+          ) : null}
+        </div>
       ) : null}
       <div className="px-3.5 py-3 flex items-start gap-2 @min-[520px]:gap-3">
         <div className="min-w-0 flex-1">
@@ -955,7 +972,7 @@ const FlightCoupon: React.FC<FlightCouponProps> = ({
         </div>
         <div className="shrink-0 flex flex-col items-center text-center pt-0.5" style={{ width: '108px' }}>
           <div className="font-mono-num font-bold text-scale-base" style={{ color: '#1C1917' }}>{flightNo || '—'}</div>
-          <div className="my-1"><AirlineRouteAccent code={airline.code} /></div>
+          <div className="my-1"><AirlineRouteAccent code={legAirline.code} /></div>
           <div className="text-scale-base font-normal leading-tight">{segment.duration}</div>
         </div>
         <div className="min-w-0 flex-1 text-right">
@@ -1002,6 +1019,13 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
 }) => {
   const segments = effectiveSegments(flight);
   const multiSegment = segments.length > 1;
+  const carriers = itineraryAirlines(segments, airline.code).map((code) => AIRLINES[code]);
+  const mixedCarriers = carriers.length > 1;
+  const carrierNames = carriers.map((c) => c.name).join(' · ');
+  const ageLabel = (p: Passenger) => {
+    const type = passengerTypeOf(p, flight.date);
+    return type === 'child' ? ' (Trẻ em)' : type === 'infant' ? ' (Em bé)' : '';
+  };
   const isQuote = mode === 'quote';
   const isBoarding = mode === 'boarding';
   const isConfirm = mode === 'confirm';
@@ -1010,6 +1034,14 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
   const isInvoice = mode === 'invoice';
   const isIntl = routeType === 'international';
   const fareRules = summarizeFareRules(flight.cabin);
+  // Legs on different fares (often two airlines) carry different conditions.
+  const legFareRules = segments
+    .map((segment, index) => ({
+      label: `${segmentLabel(index, segments.length)} · ${AIRLINES[segmentAirline(segment, airline.code)].name} · ${segment.cabin}`,
+      key: `${segmentAirline(segment, airline.code)}|${segment.cabin}`,
+      rules: summarizeFareRules(segment.cabin),
+    }))
+    .filter((item, index, list) => list.findIndex((other) => other.key === item.key) === index);
 
   const selectedAddOns = pricing.addOns.filter((item) => item.selected && item.quantity > 0);
   // One formula for the whole app: see computePriceBreakdown in utils/payment.ts.
@@ -1045,7 +1077,7 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
   const issueDate = formatDateVN(issuedNow);
   const issuedAt = formatDateTimeVN(issuedNow);
   const docNumber = buildDocNumber(mode, flight.pnr, issuedNow);
-  const internalRef = buildInternalRef(issuedNow);
+  const internalRef = React.useMemo(() => buildInternalRef(issuedNow), [issuedNow]);
   const invoiceNo = docNumber;
   const validityHours = agency.quoteValidityHours || 24;
   const quoteValidUntil = formatDateTimeVN(new Date(issuedNow.getTime() + validityHours * 60 * 60 * 1000));
@@ -1318,7 +1350,7 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
               <div className="grid grid-cols-1 @min-[520px]:grid-cols-2 gap-x-5 gap-y-3 px-4 py-3">
                 <BpField label="Ngày lập" value={issueDate} tabular />
                 <BpField label="Mã đặt chỗ" value={flight.pnr.trim().toUpperCase() || '—'} mono />
-                <BpField label="Hãng khai thác" value={`${airline.iata} · ${airline.name}`} />
+                <BpField label="Hãng khai thác" value={carriers.map((c) => `${c.iata} · ${c.name}`).join(', ')} />
                 <BpField label="Hình thức thanh toán" value={payMethod || 'VNPay'} />
                 <BpField label="Hạn thanh toán" value={invoiceDueDate || 'Theo xác nhận hãng'} tabular />
                 <BpField label="Hành trình" value={multiSegment ? 'Khứ hồi' : 'Một chiều'} />
@@ -1358,7 +1390,7 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
                   style={{ borderTop: '1px solid #1C1917', color: '#1C1917' }}
                 >
                   <span className="font-semibold break-words">
-                    {p.gender === 'Nam' ? 'MR' : 'MS'} {p.name.toUpperCase()}
+                    {passengerTitle(p, flight.date)} {p.name.toUpperCase()}{ageLabel(p)}
                   </span>
                   <span className="font-mono-num font-normal break-all">
                     {visibility.ticketNumber && p.ticketNumber?.trim() ? p.ticketNumber.trim() : '—'}
@@ -1392,6 +1424,7 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
                     showTerminal={visibility.terminalInfo}
                     showBaggage={visibility.baggage}
                     aircraft={segment.aircraft || flight.aircraft}
+                    showCarrier={mixedCarriers}
                   />
                 ))}
               </div>
@@ -1444,7 +1477,7 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
             </div>
             <div className="space-y-2">
               {passengers.map((p, idx) => {
-                const titlePrefix = p.gender === 'Nam' ? 'MR' : 'MS';
+                const titlePrefix = passengerTitle(p, flight.date);
                 const detailItems: Array<{ label: string; value: string; mono?: boolean; upper?: boolean }> = [];
 
                 if (passengerPrivacy.showIdNumber) {
@@ -1503,7 +1536,7 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
                   >
                     <div>
                       <div className="font-bold text-scale-base" style={{ color: '#1C1917' }}>
-                        {idx + 1}. {titlePrefix} {p.name.toUpperCase()}
+                        {idx + 1}. {titlePrefix} {p.name.toUpperCase()}{ageLabel(p)}
                       </div>
                       {isEticket && visibility.ticketNumber && p.ticketNumber?.trim() && (
                         <div className="mt-1">
@@ -1609,6 +1642,7 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
                   showBaggage={visibility.baggage}
                   aircraft={segment.aircraft || flight.aircraft}
                   checkInLine={checkInLine}
+                  showCarrier={mixedCarriers}
                 />
               );
             })}
@@ -1918,11 +1952,17 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
             </div>
             <ul className="text-scale-base leading-snug space-y-1 list-disc pl-4" style={{ color: '#1C1917' }}>
               {isQuote && <li>Giá và tình trạng chỗ có thể thay đổi cho đến khi xuất vé.</li>}
-              <li>
+              {legFareRules.length > 1 ? legFareRules.map((item) => (
+                <li key={item.key}>
+                  <span className="font-semibold">{item.label}: </span>
+                  {item.rules.refund}. {item.rules.change}.
+                </li>
+              )) : null}
+              <li className={legFareRules.length > 1 ? 'hidden' : undefined}>
                 <span className="font-semibold">Hoàn vé: </span>
                 {fareRules.refund}.
               </li>
-              <li>
+              <li className={legFareRules.length > 1 ? 'hidden' : undefined}>
                 <span className="font-semibold">Đổi chuyến / ngày bay: </span>
                 {fareRules.change}.
               </li>
@@ -1987,7 +2027,17 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
         style={{ backgroundColor: '#FFFFFF', borderTop: `2px solid ${airline.primary}`, color: '#1C1917' }}
       >
         <div className="min-w-0 flex items-center gap-3">
-          {!isBoarding && (
+          {!isBoarding && mixedCarriers && (
+            <div className="flex flex-wrap items-center gap-2">
+              {carriers.map((c) => (
+                <span key={c.code} className="inline-flex items-center gap-1.5">
+                  <AirlineLogoMini airline={c.code} size={28} />
+                  <span className="text-scale-base">{c.name}</span>
+                </span>
+              ))}
+            </div>
+          )}
+          {!isBoarding && !mixedCarriers && (
             <>
               <AirlineLogoCompact
                 airline={airline.code}
@@ -2001,7 +2051,7 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
             </>
           )}
         </div>
-        {isQuote && <span className="text-scale-base">Hãng khai thác: {airline.name}</span>}
+        {isQuote && !mixedCarriers && <span className="text-scale-base">Hãng khai thác: {carrierNames}</span>}
         <div className="min-w-0 flex items-center gap-3 @min-[520px]:justify-end">
           {showAgency && agency.logo && (
             <img src={agency.logo} alt={`Logo ${agency.name}`} className="h-7 max-w-[90px] shrink-0 object-contain" />

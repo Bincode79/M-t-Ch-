@@ -23,11 +23,14 @@ import {
   resolveBulkPassengerType,
   validateBulkPassengerFields,
 } from '../utils/smartParser';
+import { parseFlightDate, passengerTitle } from '../utils/passengers';
 
 interface AddressBookModalProps {
   isOpen: boolean;
   contacts: SavedContact[];
   routeType: RouteType;
+  /** Departure date of the current itinerary: age class is measured on the day of travel. */
+  flightDate?: string;
   /** When non-null, selecting a contact fills that specific passenger row instead of appending */
   targetPassengerIndex: number | null;
   onClose: () => void;
@@ -74,6 +77,7 @@ export const AddressBookModal: React.FC<AddressBookModalProps> = ({
   isOpen,
   contacts,
   routeType,
+  flightDate,
   targetPassengerIndex,
   onClose,
   onImportContacts,
@@ -126,6 +130,7 @@ export const AddressBookModal: React.FC<AddressBookModalProps> = ({
       const passengerType = resolveBulkPassengerType(
         draft.dob,
         draft.note ? `${draft.note} ${draft.originalLine}` : draft.originalLine,
+        parseFlightDate(flightDate) ?? new Date(),
       );
       const duplicateContact = findDuplicateContact(draft, contacts);
       return { draft, errors, passengerType, duplicateContact };
@@ -159,7 +164,7 @@ export const AddressBookModal: React.FC<AddressBookModalProps> = ({
       duplicateCount,
       saveableEntries,
     };
-  }, [bulkDrafts, contacts]);
+  }, [bulkDrafts, contacts, flightDate]);
 
   if (!isOpen) return null;
 
@@ -198,6 +203,15 @@ export const AddressBookModal: React.FC<AddressBookModalProps> = ({
 
     if (lines.length >= 2 && editingId === null) {
       const result = parseBulkPassengers(lines.join('\n'), 'VNA');
+      if (result.total === 0) {
+        // Flight / fare text belongs in "Nhập nhanh thông tin vé", not in the passenger book.
+        setBulkDrafts(null);
+        setQuickHint(null);
+        setFormError(
+          'Nội dung có lịch bay hoặc giá vé, không phải danh sách hành khách. Hãy dán vào ô "Nhập nhanh thông tin vé".',
+        );
+        return;
+      }
       const drafts: BulkContactDraft[] = result.items.map((item) => ({
         id: item.id,
         lineNumber: item.lineNumber,
@@ -960,7 +974,7 @@ export const AddressBookModal: React.FC<AddressBookModalProps> = ({
             <div className="divide-y divide-[#E4DFD4] border border-[#E4DFD4] rounded-[6px] overflow-hidden bg-white">
               {filteredContacts.map((contact) => {
                 const isSelected = selectedIds.includes(contact.id);
-                const titlePrefix = contact.gender === 'Nam' ? 'MR' : 'MS';
+                const titlePrefix = passengerTitle(contact, flightDate);
                 return (
                   <div
                     key={contact.id}

@@ -1,4 +1,4 @@
-import { computeFinalPrice, computePriceBreakdown, resolvePayment } from './payment';
+import { computeFinalPrice, computePriceBreakdown, resolvePayment, splitGroupFare } from './payment';
 import { PricingInfo } from '../types/airline';
 
 let passed = 0;
@@ -158,7 +158,30 @@ const groupTotal = computePriceBreakdown(
 check('group total is not multiplied by passenger weight', groupTotal.adultTotal + groupTotal.childTotal, 11_620_000);
 check('group total keeps grand total equal to totalFare', groupTotal.finalPrice, 11_620_000);
 check('group total derives one adult unit price', groupTotal.adultUnitPrice, 4_303_704);
-check('group total derives child unit price at 70%', groupTotal.childUnitPrice, 3_012_593);
+// 70% of 4.303.704 is 3.012.592,8: 3.012.592 keeps 2 × 4.303.704 + 3.012.592 equal to 11.620.000.
+check('group total derives child unit price at 70%', groupTotal.childUnitPrice, 3_012_592);
+check('group total adult line is unit × count', groupTotal.adultTotal, 2 * groupTotal.adultUnitPrice);
+check('group total child line is unit × count', groupTotal.childTotal, groupTotal.childUnitPrice);
+
+for (const [total, adults, children] of [[9_870_000, 3, 2], [5_000_000, 1, 1], [12_345_678, 4, 3], [7_200_000, 2, 0]]) {
+  const split = splitGroupFare(total, adults, children)!;
+  check(`split ${total} ${adults}A${children}C sums exactly`, split.adultTotal + split.childTotal, total);
+  check(`split ${total} ${adults}A${children}C adult line exact`, split.adultTotal, adults * split.adultUnitPrice);
+  check(`split ${total} ${adults}A${children}C child line exact`, split.childTotal, children * split.childUnitPrice);
+  check(
+    `split ${total} ${adults}A${children}C child stays at 70%`,
+    children === 0 || Math.abs(split.childUnitPrice - split.adultUnitPrice * 0.7) <= adults,
+    true,
+  );
+}
+check('split with infants only has no fare lines', splitGroupFare(1_000_000, 0, 0), null);
+
+// A discount larger than the bill never prints more than the bill.
+check(
+  'discount is capped at subtotal',
+  computePriceBreakdown(pricing({ basePrice: '1.000.000', serviceFee: '', discountType: 'amount', discountVal: '5.000.000', adultCount: 1 })).discount,
+  1_000_000,
+);
 
 const groupRounding = computePriceBreakdown(
   pricing({ totalFare: '1.000.001', adultCount: 2, childCount: 1, serviceFee: '', discountVal: '0' }),
