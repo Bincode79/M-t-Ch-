@@ -1538,15 +1538,15 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
                       const destMeta = splitAirportTerminal(segment.destAirport);
                       return (
                         <div
-                          className="grid grid-cols-2 gap-3 pt-0.5 items-start min-w-0"
-                          style={{ fontSize: '12px', color: '#1C1917' }}
+                          className="grid grid-cols-2 gap-3 pt-0.5 items-start min-w-0 text-xs"
+                          style={{ color: '#1C1917' }}
                         >
-                          <div className="min-w-0 leading-snug">
-                            <div className="font-medium break-words">{origMeta.airport || '---'}</div>
-                            {origMeta.terminal ? (
-                              <div style={{ color: '#44403C' }}>{origMeta.terminal}</div>
-                            ) : null}
-                          </div>
+                            <div className="min-w-0 leading-snug">
+                              <div className="font-medium break-words">{origMeta.airport || '---'}</div>
+                              {origMeta.terminal ? (
+                                <div style={{ color: '#44403C' }}>{origMeta.terminal}</div>
+                              ) : null}
+                            </div>
                           <div className="min-w-0 text-right leading-snug">
                             <div className="font-medium break-words">{destMeta.airport || '---'}</div>
                             {destMeta.terminal ? (

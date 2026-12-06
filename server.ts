@@ -259,7 +259,7 @@ async function startServer() {
       });
       return;
     }
-    const query = (req.body || {}) as Record<string, unknown>;
+    const query = { ...req.query, ...(req.body || {}) } as Record<string, unknown>;
     const result = verifyVnpayReturn(config, query);
     if (!result.valid) {
       // Never echo "Giao dịch thành công" from an unverified payload.
