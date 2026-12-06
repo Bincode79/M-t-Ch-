@@ -1748,6 +1748,7 @@ export default function App() {
     }
   };
 
+
   const handleDownloadPng = async () => {
     if (isExporting) return;
     if (!validateBookingData()) return;
@@ -3798,15 +3799,16 @@ export default function App() {
                 {isExporting ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileText className="w-4 h-4" />}
                 <span>Tải PDF</span>
               </button>
-              <button
-                type="button"
-                disabled={isExporting}
-                onClick={handleCopyEmailContent}
-                className="btn btn-secondary"
-              >
-                <Copy className="w-4 h-4" />
-                <span>Copy nội dung gửi khách</span>
-              </button>
+            <button
+              type="button"
+              disabled={isExporting}
+              onClick={handleCopyEmailContent}
+              className="btn btn-secondary"
+            >
+              <Copy className="w-4 h-4" />
+              <span>Copy nội dung gửi khách</span>
+            </button>
+
             </div>
           </div>
 
