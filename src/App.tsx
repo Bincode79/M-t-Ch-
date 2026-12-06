@@ -1725,30 +1725,6 @@ export default function App() {
       }, 'image/png');
     });
   };
-
-  // Text version of the ticket for Zalo/email/SMS: agents usually forward text, not an image.
-  const handleCopyEmailContent = async () => {
-    if (!validateBookingData()) return;
-    const content = buildCustomerEmailContent({
-      mode,
-      airline,
-      routeType,
-      flight,
-      passengers,
-      pricing,
-      agency,
-      passengerPrivacy,
-      boardingPass: { seatNumber, boardingGate, boardingTime },
-    });
-    try {
-      await navigator.clipboard.writeText(content);
-      showToast('Đã copy nội dung vé dạng văn bản để gửi khách');
-    } catch {
-      showToast('Trình duyệt chặn clipboard, vui lòng dùng nút Tải PDF');
-    }
-  };
-
-
   const handleDownloadPng = async () => {
     if (isExporting) return;
     if (!validateBookingData()) return;
@@ -3790,15 +3766,6 @@ export default function App() {
                 {isExporting ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileText className="w-4 h-4" />}
                 <span>Tải PDF</span>
               </button>
-            <button
-              type="button"
-              disabled={isExporting}
-              onClick={handleCopyEmailContent}
-              className="btn btn-secondary"
-            >
-              <Copy className="w-4 h-4" />
-              <span>Copy nội dung gửi khách</span>
-            </button>
 
             </div>
           </div>
