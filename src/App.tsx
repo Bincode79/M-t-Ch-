@@ -2799,10 +2799,10 @@ export default function App() {
           {/* CHI TIẾT CHẶNG BAY */}
           {sectionVisibility.flight && (!isQuote || isDetailedFormVisible) && (
             <div className="acc-card bg-white rounded-[6px] border border-[#E4DFD4] p-4 space-y-3" data-collapsed={collapsedCards.flight ? 'true' : 'false'}>
-            <div className="acc-head flex flex-wrap items-center justify-between gap-2" onClick={(e) => handleAccHeadClick(e, 'flight')}>
-              <div className="flex items-center gap-2 min-w-0">
-                <div className="flex flex-wrap items-center gap-2 min-w-0">
-                  <h2 className="form-title">{flightCardSubtitle}</h2>
+            <div className="acc-head flex items-center justify-between gap-2 min-w-0" onClick={(e) => handleAccHeadClick(e, 'flight')}>
+              <div className="flex items-center gap-2 min-w-0 flex-1">
+                <div className="flex items-center gap-2 min-w-0">
+                  <h2 className="form-title flex-1 min-w-0 truncate">{flightCardSubtitle}</h2>
                   {segments.length > 1 && (
                     <span className="px-2 py-0.5 rounded-full text-xs font-bold brand-bg-soft brand-text border brand-border whitespace-nowrap">
                       Khứ hồi · {segments.length} chặng
@@ -3221,27 +3221,27 @@ export default function App() {
           {sectionVisibility.pricing && (!isQuote || isDetailedFormVisible) && (
             <div className="acc-card bg-white rounded-[6px] border border-[#E4DFD4] p-4 space-y-3" data-collapsed={collapsedCards.pricing ? 'true' : 'false'}>
             <div className="acc-head flex items-center justify-between gap-2" onClick={(e) => handleAccHeadClick(e, 'pricing')}>
-              <div className="flex items-center gap-2">
-                <h2 className="form-title">
-                Chiết tính giá vé & mã giảm giá
-              </h2>
+              <div className="flex items-center gap-2 min-w-0 flex-1">
+                <h2 className="form-title flex-1 min-w-0 truncate">
+                  Chi tiết giá vé & mã giảm giá
+                </h2>
                 <AccChevron open={!collapsedCards.pricing} />
               </div>
-              <label className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-900 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={pricing.showPrice}
-                  onChange={(e) =>
-                    setPricing((prev) => ({ ...prev, showPrice: e.target.checked }))
-                  }
-                  className="w-4 h-4 rounded"
-                />
-                <span>Hiển thị giá trên phiếu</span>
-              </label>
             </div>
+            <label className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-900 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={pricing.showPrice}
+                onChange={(e) =>
+                  setPricing((prev) => ({ ...prev, showPrice: e.target.checked }))
+                }
+                className="w-4 h-4 rounded"
+              />
+              <span>Hiển thị giá trên phiếu</span>
+            </label>
 
             {isQuote && (
-              <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end">
+              <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 grid grid-cols-1 gap-2.5">
                 <div>
                   <label className="block text-xs font-medium text-slate-900 mb-1">
                     Kính gửi khách hàng / Công ty (trên báo giá)
