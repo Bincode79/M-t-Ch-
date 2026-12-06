@@ -1,5 +1,4 @@
-import { FlightInfo, FlightSegment } from '../types/airline';
-
+import { AirlineCode, FlightInfo, FlightSegment } from '../types/airline';import { AIRLINES } from '../data/airlines';
 /**
  * A booking keeps its first leg in the flat FlightInfo fields for backward
  * compatibility (tickets, QR payloads and saved bookings all read them), while
@@ -87,9 +86,15 @@ export function updateSegmentAt(
 }
 
 /** Adds an empty return leg that mirrors the last leg's airports. */
-export function addReturnSegment(flight: FlightInfo): FlightInfo {
+export function addReturnSegment(flight: FlightInfo, airlineCode?: AirlineCode): FlightInfo {
   const list = effectiveSegments(flight);
   const last = list[list.length - 1];
+  const defaults = airlineCode && AIRLINES[airlineCode]?.defaultBaggageChecked
+    ? {
+        baggageChecked: AIRLINES[airlineCode].defaultBaggageChecked,
+        baggageCarry: AIRLINES[airlineCode].defaultBaggageCarry,
+      }
+    : {};
   const next: FlightSegment = {
     originCity: last.destCity,
     destCity: last.originCity,
@@ -104,8 +109,8 @@ export function addReturnSegment(flight: FlightInfo): FlightInfo {
     flightNo: '',
     aircraft: last.aircraft,
     cabin: last.cabin,
-    baggageChecked: last.baggageChecked || '1 KIỆN / 23KG',
-    baggageCarry: last.baggageCarry || '1 KIỆN / 10KG',
+    baggageChecked: last.baggageChecked || defaults.baggageChecked || '1 KIỆN / 23KG',
+    baggageCarry: last.baggageCarry || defaults.baggageCarry || '1 KIỆN / 12KG',
   };
   return { ...flight, segments: [...list, next] };
 }

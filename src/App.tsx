@@ -265,7 +265,7 @@ export default function App() {
   );
 
   const handleAddSegment = useCallback(() => {
-    setFlight((prev) => addReturnSegment(prev), 'segments');
+    setFlight((prev) => addReturnSegment(prev, airlineCode), 'segments');
     // The new leg is appended at the current end of the itinerary.
     setActiveSegmentIdx(segments.length);
   }, [segments.length, setFlight]);

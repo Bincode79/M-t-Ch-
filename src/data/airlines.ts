@@ -40,6 +40,8 @@ export const AIRLINES: Record<AirlineCode, AirlineConfig> = {
     secondaryRgb: '0, 80, 94',
     accentRgb: '226, 176, 7',
     theme: { titleFont: 'serif', band: 'solid', radius: 6, topStripe: 7, accentStripe: 3, accentRule: true },
+    defaultBaggageChecked: '1 KIỆN / 23KG',
+    defaultBaggageCarry: '1 KIỆN / 12KG',
   },
   VJ: {
     code: 'VJ',
@@ -70,6 +72,8 @@ export const AIRLINES: Record<AirlineCode, AirlineConfig> = {
     secondaryRgb: '177, 18, 24',
     accentRgb: '255, 209, 0',
     theme: { titleFont: 'sans', band: 'solid', radius: 10, topStripe: 10, accentStripe: 4, accentRule: true },
+    defaultBaggageChecked: '20KG KÝ GỬI',
+    defaultBaggageCarry: '7KG XÁCH TAY',
   },
   QH: {
     code: 'QH',
@@ -100,6 +104,8 @@ export const AIRLINES: Record<AirlineCode, AirlineConfig> = {
     secondaryRgb: '143, 24, 37',
     accentRgb: '233, 184, 32',
     theme: { titleFont: 'sans', band: 'tint', radius: 12, topStripe: 6, accentStripe: 0, accentRule: false },
+    defaultBaggageChecked: '20KG KÝ GỬI',
+    defaultBaggageCarry: '7KG XÁCH TAY',
   },
   VU: {
     code: 'VU',
@@ -129,6 +135,8 @@ export const AIRLINES: Record<AirlineCode, AirlineConfig> = {
     secondaryRgb: '8, 26, 48',
     accentRgb: '245, 183, 0',
     theme: { titleFont: 'serif', band: 'solid', radius: 2, topStripe: 6, accentStripe: 2, accentRule: true },
+    defaultBaggageChecked: '20KG KÝ GỬI',
+    defaultBaggageCarry: '7KG XÁCH TAY',
   },
   BL: {
     code: 'BL',
@@ -158,6 +166,8 @@ export const AIRLINES: Record<AirlineCode, AirlineConfig> = {
     secondaryRgb: '6, 48, 106',
     accentRgb: '241, 90, 34',
     theme: { titleFont: 'sans', band: 'solid', radius: 0, topStripe: 8, accentStripe: 3, accentRule: true },
+    defaultBaggageChecked: '20KG KÝ GỬI',
+    defaultBaggageCarry: '7KG XÁCH TAY',
   },
 };
 
@@ -216,8 +226,8 @@ const INITIAL_SEGMENT: FlightSegment = {
   destAirport: 'Sân bay Nội Bài • Nhà ga T2',
   aircraft: 'Airbus A321',
   cabin: 'Economy Lite (NOXAS)',
-  baggageChecked: '1 KIỆN / 23KG',
-  baggageCarry: '1 KIỆN / 10KG',
+    baggageChecked: '1 KIỆN / 23KG',
+    baggageCarry: '1 KIỆN / 12KG',
 };
 
 export const INITIAL_FLIGHT_INFO: FlightInfo = {
@@ -239,7 +249,7 @@ export const INITIAL_FLIGHT_INFO: FlightInfo = {
   aircraft: 'Airbus A321',
   cabin: 'Economy Lite (NOXAS)',
   baggageChecked: '1 KIỆN / 23KG',
-  baggageCarry: '1 KIỆN / 10KG',
+  baggageCarry: '1 KIỆN / 12KG',
   qrCustomData: '',
 };
 
