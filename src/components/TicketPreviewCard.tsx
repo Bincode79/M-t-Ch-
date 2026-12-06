@@ -1595,28 +1595,7 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
 
                     {visibility.baggage && (
                     <div className="pt-2 space-y-1" style={{ borderTop: '1px solid #E4DFD4' }}>
-                      <div className="flex items-start gap-1.5">
-                        <div className="flex items-center -space-x-1 pt-0.5 shrink-0">
-                          {checkedBag.included ? (
-                            Array.from({ length: checkedBag.pieces }).map((_, idx) => (
-                              <CheckedLuggageSvg key={idx} color={airline.primary} size={20} />
-                            ))
-                          ) : (
-                            <CheckedLuggageSvg color={airline.primary} size={20} excluded />
-                          )}
-                        </div>
-                        <div className="min-w-0">
-                          <div className="text-scale-base font-semibold leading-tight" style={{ color: '#1C1917' }}>
-                            Hành lý ký gửi:
-                          </div>
-                          <div
-                            className="font-tabular font-normal leading-snug break-words"
-                            style={{ color: '#1C1917' }}
-                          >
-                            {segment.baggageChecked}
-                          </div>
-                        </div>
-                      </div>
+                      {/* Hành lý xách tay hiện trước ký gửi */}
                       <div className="flex items-start gap-1.5">
                         <div className="flex items-center -space-x-1 pt-0.5 shrink-0">
                           {carryBag.included ? (
@@ -1636,6 +1615,28 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
                             style={{ color: '#1C1917' }}
                           >
                             {segment.baggageCarry}
+                          </div>
+                        </div>
+                      </div>
+                      <div className="flex items-start gap-1.5">
+                        <div className="flex items-center -space-x-1 pt-0.5 shrink-0">
+                          {checkedBag.included ? (
+                            Array.from({ length: checkedBag.pieces }).map((_, idx) => (
+                              <CheckedLuggageSvg key={idx} color={airline.primary} size={20} />
+                            ))
+                          ) : (
+                            <CheckedLuggageSvg color={airline.primary} size={20} excluded />
+                          )}
+                        </div>
+                        <div className="min-w-0">
+                          <div className="text-scale-base font-semibold leading-tight" style={{ color: '#1C1917' }}>
+                            Hành lý ký gửi:
+                          </div>
+                          <div
+                            className="font-tabular font-normal leading-snug break-words"
+                            style={{ color: '#1C1917' }}
+                          >
+                            {segment.baggageChecked}
                           </div>
                         </div>
                       </div>
