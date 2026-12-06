@@ -109,8 +109,10 @@ import {
   SmartQuickFillSummary,
 } from './types/airline';
 import {
+  BulkSaveEntry,
   loadSavedContacts,
   persistSavedContacts,
+  saveContactsBulk,
   upsertContactFromPassenger,
 } from './utils/addressBook';
 import {
@@ -1021,6 +1023,26 @@ export default function App() {
         // Apply pricing updates (reset old booking's fee/promo/discount when a new basePrice arrives)
         const hasPricingUpdate = Object.keys(result.pricingUpdates).length > 0;
         const hasNewBasePrice = result.pricingUpdates.basePrice !== undefined;
+        const hasExtractedPaxCounts =
+          result.pricingUpdates.adultCount !== undefined ||
+          result.pricingUpdates.childCount !== undefined ||
+          result.pricingUpdates.infantCount !== undefined;
+        const resolvedAdultCount = hasExtractedPaxCounts
+          ? (result.pricingUpdates.adultCount ?? 0)
+          : isNewBooking
+            ? Math.max(1, result.requestedPassengerCount || 1)
+            : pricing.adultCount;
+        const resolvedChildCount = hasExtractedPaxCounts
+          ? (result.pricingUpdates.childCount ?? 0)
+          : isNewBooking
+            ? 0
+            : pricing.childCount;
+        const resolvedInfantCount = hasExtractedPaxCounts
+          ? (result.pricingUpdates.infantCount ?? 0)
+          : isNewBooking
+            ? 0
+            : pricing.infantCount;
+
         const parsedFirstPaxName = result.passengers[0]?.name?.trim();
         const currentRecipient = pricing.quoteRecipient?.trim() || '';
         const prevFirstPaxName = passengers[0]?.name?.trim().toUpperCase() || '';
@@ -1037,6 +1059,9 @@ export default function App() {
                 promoCode: '',
                 discountType: 'amount',
                 discountVal: '0',
+                adultCount: resolvedAdultCount,
+                childCount: resolvedChildCount,
+                infantCount: resolvedInfantCount,
                 addOns: DEFAULT_ADD_ON_SERVICES.map((item) => ({ ...item })),
               }
             : {};
@@ -1048,6 +1073,9 @@ export default function App() {
               promoCode: result.pricingUpdates.promoCode ?? '',
               discountType: result.pricingUpdates.discountType ?? 'amount',
               discountVal: result.pricingUpdates.discountVal ?? '0',
+              adultCount: resolvedAdultCount,
+              childCount: resolvedChildCount,
+              infantCount: resolvedInfantCount,
               ...(shouldSyncQuoteRecipient ? { quoteRecipient: parsedFirstPaxName } : {}),
               showPrice: true,
             }
@@ -1055,11 +1083,15 @@ export default function App() {
               ...pricing,
               ...stalePricingReset,
               ...result.pricingUpdates,
+              adultCount: resolvedAdultCount,
+              childCount: resolvedChildCount,
+              infantCount: resolvedInfantCount,
               ...(shouldSyncQuoteRecipient ? { quoteRecipient: parsedFirstPaxName } : {}),
               showPrice: mode === 'quote' || mode === 'invoice' || hasPricingUpdate ? true : pricing.showPrice,
             };
         if (
           hasPricingUpdate ||
+          hasExtractedPaxCounts ||
           Object.keys(stalePricingReset).length > 0 ||
           shouldSyncQuoteRecipient ||
           ((mode === 'quote' || mode === 'invoice') && !pricing.showPrice)
@@ -1091,12 +1123,17 @@ export default function App() {
         const totalFormatted = `${formatCurrency(finalVal)}đ`;
         const pnrDisplay = isQuote ? '' : (mergedFlight.pnr.trim().toUpperCase() || 'CHƯA CÓ');
         const routeDisplay = `${mergedFlight.originCode.toUpperCase()}-${mergedFlight.destCode.toUpperCase()}`;
+        const summaryPaxCount = isQuote
+          ? Math.max(0, nextPricing.adultCount) +
+            Math.max(0, nextPricing.childCount) +
+            Math.max(0, nextPricing.infantCount) || nextPassengers.length
+          : nextPassengers.length;
 
         const noticeText = isIdentityDocOnly
           ? `Đã đọc giấy tờ: ${nextPassengers[0]?.name || 'Hành khách'} · ${
               nextPassengers[0]?.passportNumber || nextPassengers[0]?.idNumber || 'Đã điền thông tin'
             }`
-          : `Đã điền tự động: ${cfg.name}${pnrDisplay ? ` · PNR ${pnrDisplay}` : ''} · ${nextPassengers.length} hành khách · ${totalFormatted}`;
+          : `Đã điền tự động: ${cfg.name}${pnrDisplay ? ` · PNR ${pnrDisplay}` : ''} · ${summaryPaxCount} hành khách · ${totalFormatted}`;
 
         setLastQuickFillSummary({
           source: result.source,
@@ -1104,7 +1141,7 @@ export default function App() {
           airlineName: cfg.name,
           pnr: pnrDisplay,
           routeLabel: routeDisplay,
-          passengerCount: nextPassengers.length,
+          passengerCount: summaryPaxCount,
           totalFormatted,
           filledFieldsCount: result.filledFieldsCount,
           noticeText,
@@ -1468,6 +1505,35 @@ export default function App() {
     setSavedContacts(next);
     persistSavedContacts(next);
     showToast(`Đã lưu ${data.name} vào sổ hành khách`);
+  };
+
+  const handleSaveContactsBulk = (entries: BulkSaveEntry[]) => {
+    const { contacts, addedCount, updatedCount, skippedCount } = saveContactsBulk(
+      savedContacts,
+      entries,
+    );
+    setSavedContacts(contacts);
+    const totalSaved = addedCount + updatedCount;
+    if (totalSaved === 0) {
+      showToast(
+        skippedCount > 0
+          ? `Đã bỏ qua ${skippedCount} hành khách trùng trong sổ`
+          : 'Không có hành khách hợp lệ để lưu',
+      );
+      return;
+    }
+    const parts: string[] = [];
+    if (addedCount > 0 && updatedCount > 0) {
+      parts.push(`Đã lưu ${addedCount} mới và cập nhật ${updatedCount} hành khách vào sổ`);
+    } else if (updatedCount > 0) {
+      parts.push(`Đã cập nhật ${updatedCount} hành khách trong sổ`);
+    } else {
+      parts.push(`Đã lưu ${addedCount} hành khách vào sổ`);
+    }
+    if (skippedCount > 0) {
+      parts.push(`bỏ qua ${skippedCount} trùng`);
+    }
+    showToast(parts.join(' · '));
   };
 
   const handleDeleteContact = (id: string) => {
@@ -2081,11 +2147,16 @@ export default function App() {
                 isDetailedFormOpen={isDetailedFormVisible}
                 onToggleDetailedForm={handleToggleDetailedForm}
                 onGoToPreview={handleGoToPreview}
+                fallbackAirline={airlineCode}
                 compactSummary={{
                   airlineName: airline.name,
                   pnr: isQuote ? '' : flight.pnr.trim().toUpperCase() || 'CHƯA CÓ',
                   routeLabel: `${flight.originCode.toUpperCase()}-${flight.destCode.toUpperCase()}`,
-                  passengerCount: passengers.length,
+                  passengerCount: isQuote
+                    ? Math.max(0, pricing.adultCount) +
+                      Math.max(0, pricing.childCount) +
+                      Math.max(0, pricing.infantCount)
+                    : passengers.length,
                   totalFormatted: `${formatCurrency(grandTotal)}đ`,
                 }}
               />
@@ -3308,28 +3379,16 @@ export default function App() {
                   <label className="block text-xs font-medium text-slate-900 mb-1">
                     Số lượng hành khách báo giá
                   </label>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const last = passengers[passengers.length - 1];
-                        if (last) handleRemovePassenger(last.id);
-                      }}
-                      disabled={passengers.length <= 1}
-                      className="btn btn-secondary btn-sm"
-                    >
-                      -
-                    </button>
-                    <span className="font-tabular text-sm font-semibold px-2">
-                      {passengers.length} hành khách
+                  <div className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 bg-[#F7F4EC] text-sm font-tabular font-semibold text-[#1C1917] min-h-[40px] flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                    <span>
+                      {Math.max(0, pricing.adultCount) +
+                        Math.max(0, pricing.childCount) +
+                        Math.max(0, pricing.infantCount)}{' '}
+                      hành khách
                     </span>
-                    <button
-                      type="button"
-                      onClick={handleAddPassenger}
-                      className="btn btn-secondary btn-sm"
-                    >
-                      +
-                    </button>
+                    <span className="text-xs font-normal text-[#6B655C]">
+                      (tự động từ Người lớn / Trẻ em / Em bé)
+                    </span>
                   </div>
                 </div>
               </div>
@@ -3369,6 +3428,51 @@ export default function App() {
                     setPricing((prev) => ({ ...prev, promoCode: e.target.value.toUpperCase() }))
                   }
                   className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 font-mono-num font-medium uppercase bg-white"
+                />
+              </div>
+            </div>
+            {/* CƠ CẤU KHÁCH (NGƯỜI LỚN / TRẺ EM / EM BÉ) */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-end">
+              <div>
+                <label className="block text-xs font-medium text-slate-900 mb-1">
+                  Người lớn
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  value={pricing.adultCount}
+                  onChange={(e) =>
+                    setPricing((prev) => ({ ...prev, adultCount: Math.max(0, Number(e.target.value || 0)) }))
+                  }
+                  className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 font-tabular font-medium bg-white"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-900 mb-1">
+                  Trẻ em (70%)
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  value={pricing.childCount}
+                  onChange={(e) =>
+                    setPricing((prev) => ({ ...prev, childCount: Math.max(0, Number(e.target.value || 0)) }))
+                  }
+                  className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 font-tabular font-medium bg-white"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-900 mb-1">
+                  Em bé (miễn phí)
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  value={pricing.infantCount}
+                  onChange={(e) =>
+                    setPricing((prev) => ({ ...prev, infantCount: Math.max(0, Number(e.target.value || 0)) }))
+                  }
+                  className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 font-tabular font-medium bg-white"
                 />
               </div>
             </div>
@@ -4042,6 +4146,7 @@ export default function App() {
         onClose={() => setAddressBookOpen(false)}
         onImportContacts={handleImportContacts}
         onSaveContact={handleSaveContactInModal}
+        onSaveContactsBulk={handleSaveContactsBulk}
         onDeleteContact={handleDeleteContact}
       />
 

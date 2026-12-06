@@ -1,6 +1,10 @@
 import { AIRLINES, AIRPORT_DICTIONARY, DOMESTIC_AIRPORT_CODES, STATUS_OPTIONS } from '../data/airlines';
 import {
   AirlineCode,
+  BulkParseResult,
+  BulkPassengerItem,
+  BulkPassengerStatus,
+  BulkPassengerType,
   DiscountType,
   FlightInfo,
   FlightSegment,
@@ -750,10 +754,110 @@ function extractMultiSegments(
       cabin: '',
       baggageChecked: '',
       baggageCarry: '',
+      // Nhà ga gắn đúng sân bay của từng điểm đi / đến; chỉ có khi nguồn ghi rõ.
+      originDepartureTerminal: findAirportTerminal(chunk, originCode),
+      originArrivalTerminal: '',
+      destDepartureTerminal: '',
+      destArrivalTerminal: findAirportTerminal(chunk, destCode),
     });
   }
 
   return segments.length >= 2 ? segments : null;
+}
+
+function normalizeTextKeepLines(input: string): string {
+  return input
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'D')
+    .replace(/[^\S\r\n]+/g, ' ')
+    .toUpperCase();
+}
+
+/**
+ * Returns true if the input contains flight, airline, terminal, or pricing signals
+ * (i.e. it is a booking/quote message rather than a plain passenger list).
+ */
+export function hasFlightOrPricingSignals(text: string): boolean {
+  if (!text.trim()) return false;
+  if (/\b(?:VJ|VN|QH|9G|VU|BL)\s*\d{1,4}\b/i.test(text)) return true;
+  if (/\b\d{1,2}:\d{2}\s*[-–→>]\s*\d{1,2}:\d{2}\b/.test(text)) return true;
+  if (/\bT[123]\b/i.test(text)) return true;
+
+  const upper = toUnsignedUpperName(text);
+  if (
+    /\b(?:VIETNAM\s+AIRLINES|VIETJET|BAMBOO|VIETRAVEL|PACIFIC|SUN\s*PHU\s*QUOC|SUN\s*PHUQUOC)\b/.test(
+      upper,
+    )
+  ) {
+    return true;
+  }
+  if (/\b(?:AIRBUS|BOEING|A320|A321|A330|A350|B787)\b/.test(upper)) {
+    return true;
+  }
+  if (/\bNHA\s+GA\b/.test(upper)) {
+    return true;
+  }
+  if (
+    /\b(?:VE\s+NGUOI\s+LON|VE\s+TRE\s+EM|VE\s+TRE\s+SO\s+SINH|THUE\s*\+\s*PHI|TONG\s+GIA\s+VE|TONG\s+TIEN|GIA\s+VE)\b/.test(
+      upper,
+    )
+  ) {
+    return true;
+  }
+  return false;
+}
+
+const OTHER_ROLE_GUARD =
+  '(?!\\b(?:NGUOI\\s+LON|TRE\\s+EM|TRE\\s+SO\\s+SINH|EM\\s+BE|NL|TE|ADT|CHD|INF)\\b)';
+
+function extractRoleCount(upperLines: string, labelGroup: string): number | undefined {
+  const labelFirst = new RegExp(
+    `\\b(?:${labelGroup})\\s*(?::\\s*(\\d{1,2})(?!\\s*[.,]\\d{3})|(?:${OTHER_ROLE_GUARD}[^,\\r\\n;|])*?(?:(?<![A-Z])X|[×*])\\s*(\\d{1,2})(?!\\s*[.,]\\d{3}))\\b`,
+  );
+  const labelMatch = upperLines.match(labelFirst);
+  if (labelMatch) {
+    const rawNum = labelMatch[1] ?? labelMatch[2];
+    if (rawNum !== undefined) return parseInt(rawNum, 10);
+  }
+
+  const numberFirst = new RegExp(
+    `(?<![\\d/.,:-])(\\d{1,2})\\s*(?:VE\\s+)?(?:${labelGroup})\\b`,
+  );
+  const numberMatch = upperLines.match(numberFirst);
+  if (numberMatch) {
+    return parseInt(numberMatch[1], 10);
+  }
+  return undefined;
+}
+
+/**
+ * Extracts explicit adult/child/infant counts from Vietnamese booking/quote text.
+ * Only keys present in the source text are populated.
+ */
+export function extractPassengerCountsFromText(text: string): {
+  adultCount?: number;
+  childCount?: number;
+  infantCount?: number;
+} {
+  if (!text.trim()) return {};
+  const upperLines = normalizeTextKeepLines(text);
+  const result: { adultCount?: number; childCount?: number; infantCount?: number } = {};
+
+  const adultCount = extractRoleCount(upperLines, 'VE\\s+NGUOI\\s+LON|NGUOI\\s+LON|NL|ADT');
+  if (adultCount !== undefined) result.adultCount = adultCount;
+
+  const childCount = extractRoleCount(upperLines, 'VE\\s+TRE\\s+EM|TRE\\s+EM|TE|CHD');
+  if (childCount !== undefined) result.childCount = childCount;
+
+  const infantCount = extractRoleCount(
+    upperLines,
+    'VE\\s+TRE\\s+SO\\s+SINH|VE\\s+EM\\s+BE|TRE\\s+SO\\s+SINH|SO\\s+SINH|EM\\s+BE|INF',
+  );
+  if (infantCount !== undefined) result.infantCount = infantCount;
+
+  return result;
 }
 
 export function parseSmartTextOffline(
@@ -861,8 +965,12 @@ export function parseSmartTextOffline(
     const [destCity] = resolveAirportMeta(dest);
     flightUpdates.originCity = origCity;
     flightUpdates.originAirport = airportWithTerminal(orig, findAirportTerminal(raw, orig));
+    flightUpdates.originDepartureTerminal = findAirportTerminal(raw, orig);
+    flightUpdates.originArrivalTerminal = '';
     flightUpdates.destCity = destCity;
     flightUpdates.destAirport = airportWithTerminal(dest, findAirportTerminal(raw, dest));
+    flightUpdates.destDepartureTerminal = '';
+    flightUpdates.destArrivalTerminal = findAirportTerminal(raw, dest);
     filledFieldsCount += 6;
 
     routeType =
@@ -1156,6 +1264,20 @@ export function parseSmartTextOffline(
       pricingUpdates.serviceFee = formatCurrency(feeVal);
       filledFieldsCount += 1;
     }
+  }
+
+  const paxCounts = extractPassengerCountsFromText(raw);
+  if (paxCounts.adultCount !== undefined) {
+    pricingUpdates.adultCount = paxCounts.adultCount;
+    filledFieldsCount += 1;
+  }
+  if (paxCounts.childCount !== undefined) {
+    pricingUpdates.childCount = paxCounts.childCount;
+    filledFieldsCount += 1;
+  }
+  if (paxCounts.infantCount !== undefined) {
+    pricingUpdates.infantCount = paxCounts.infantCount;
+    filledFieldsCount += 1;
   }
 
   // 9. Passenger count & details
@@ -1452,6 +1574,10 @@ interface GeminiRawResponse {
     originAirport?: string;
     destAirport?: string;
     aircraft?: string;
+    originDepartureTerminal?: string;
+    originArrivalTerminal?: string;
+    destDepartureTerminal?: string;
+    destArrivalTerminal?: string;
   }>;
   passengers?: Array<{
     name?: string;
@@ -1469,6 +1595,9 @@ interface GeminiRawResponse {
     promoCode?: string;
     discountType?: string;
     discountVal?: number;
+    adultCount?: number;
+    childCount?: number;
+    infantCount?: number;
   };
 }
 
@@ -1492,10 +1621,13 @@ function normalizeGeminiPayload(
   const rawSegments = Array.isArray(raw.segments) ? raw.segments : [];
   const f = { ...raw.flight, ...rawSegments[0] };
   const geminiSegments: FlightSegment[] = rawSegments
+    .filter(
+      (segment): segment is typeof rawSegments[number] =>
+        Boolean(segment.originCode?.trim() && segment.destCode?.trim()),
+    )
     .map((segment) => {
-      const originCode = segment.originCode?.trim().toUpperCase();
-      const destCode = segment.destCode?.trim().toUpperCase();
-      if (!originCode || !destCode) return null;
+      const originCode = segment.originCode!.trim().toUpperCase();
+      const destCode = segment.destCode!.trim().toUpperCase();
       const depTime = segment.depTime?.trim() || '';
       const arrTime = segment.arrTime?.trim() || '';
       const legSource = sourceForSegment(sourceText, segment.flightNo);
@@ -1520,14 +1652,17 @@ function normalizeGeminiPayload(
         flightNo: segment.flightNo?.trim().toUpperCase().replace(/\s+/g, '') || '',
         originAirport: sanitizeAirportField(originCode, segment.originAirport, legSource),
         destAirport: sanitizeAirportField(destCode, segment.destAirport, legSource),
+        originDepartureTerminal: segment.originDepartureTerminal?.trim() || '',
+        originArrivalTerminal: segment.originArrivalTerminal?.trim() || '',
+        destDepartureTerminal: segment.destDepartureTerminal?.trim() || '',
+        destArrivalTerminal: segment.destArrivalTerminal?.trim() || '',
         aircraft: segment.aircraft?.trim() || cfg.fleet[0] || '',
         cabin: segment.cabin?.trim() || preset.cabin,
         baggageChecked: normalizeBaggageText(segment.baggageChecked || raw.flight?.baggageChecked, effectiveAirline, 'checked', preset.checked) || preset.checked,
         baggageCarry: normalizeBaggageText(segment.baggageCarry || raw.flight?.baggageCarry, effectiveAirline, 'carry', preset.carry) || preset.carry,
         ...explicitBaggage(legSource),
       } satisfies FlightSegment;
-    })
-    .filter((segment): segment is FlightSegment => Boolean(segment));
+    });
   const hasAnyFlightSignal = Boolean(
     raw.pnr?.trim() ||
       f.originCode?.trim() ||
@@ -1754,6 +1889,38 @@ function normalizeGeminiPayload(
     }
   }
 
+  const textCounts = sourceText ? extractPassengerCountsFromText(sourceText) : {};
+  const isNonNegInt = (v: unknown): v is number =>
+    typeof v === 'number' && Number.isFinite(v) && Number.isInteger(v) && v >= 0;
+  const hasPositiveGeminiCount =
+    (isNonNegInt(pr?.adultCount) && pr.adultCount > 0) ||
+    (isNonNegInt(pr?.childCount) && pr.childCount > 0) ||
+    (isNonNegInt(pr?.infantCount) && pr.infantCount > 0);
+
+  const pickCount = (geminiVal: unknown, textVal: number | undefined): number | undefined => {
+    if (isNonNegInt(geminiVal) && (geminiVal > 0 || (hasPositiveGeminiCount && textVal === undefined))) {
+      return geminiVal;
+    }
+    if (textVal !== undefined) return textVal;
+    return undefined;
+  };
+
+  const adultCount = pickCount(pr?.adultCount, textCounts.adultCount);
+  if (adultCount !== undefined) {
+    pricingUpdates.adultCount = adultCount;
+    filledFieldsCount += 1;
+  }
+  const childCount = pickCount(pr?.childCount, textCounts.childCount);
+  if (childCount !== undefined) {
+    pricingUpdates.childCount = childCount;
+    filledFieldsCount += 1;
+  }
+  const infantCount = pickCount(pr?.infantCount, textCounts.infantCount);
+  if (infantCount !== undefined) {
+    pricingUpdates.infantCount = infantCount;
+    filledFieldsCount += 1;
+  }
+
   const docKind =
     raw.documentKind === 'booking' ||
     raw.documentKind === 'gds' ||
@@ -1844,4 +2011,312 @@ export async function runSmartQuickFillParse(
     }
   }
   return offlineResult;
+}
+
+function padTwo(n: number): string {
+  return String(n).padStart(2, '0');
+}
+
+/** Validate a DD/MM/YYYY (or D/M/YYYY / DD-MM-YYYY) calendar date. */
+export function isValidCalendarSlashDate(raw?: string): boolean {
+  if (!raw) return false;
+  const trimmed = raw.trim();
+  const match = trimmed.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);
+  if (!match) return false;
+  const day = parseInt(match[1], 10);
+  const month = parseInt(match[2], 10);
+  const year = parseInt(match[3], 10);
+  if (year < 1900 || year > 2100 || month < 1 || month > 12 || day < 1 || day > 31) {
+    return false;
+  }
+  const date = new Date(year, month - 1, day);
+  return (
+    date.getFullYear() === year &&
+    date.getMonth() === month - 1 &&
+    date.getDate() === day
+  );
+}
+
+/** Normalize D/M/YYYY or DD-MM-YYYY into DD/MM/YYYY if valid, else return trimmed input. */
+export function normalizeSlashDate(raw?: string): string {
+  if (!raw) return '';
+  const trimmed = raw.trim();
+  const match = trimmed.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);
+  if (!match) return trimmed;
+  return `${padTwo(parseInt(match[1], 10))}/${padTwo(parseInt(match[2], 10))}/${match[3]}`;
+}
+
+/** Validate passenger fields for Address Book / bulk import; returns Vietnamese error messages. */
+export function validateBulkPassengerFields(pax: {
+  name?: string;
+  dob?: string;
+  passportExpiry?: string;
+  idNumber?: string;
+  passportNumber?: string;
+  phone?: string;
+}): string[] {
+  const errors: string[] = [];
+  if (!pax.name || !pax.name.trim()) {
+    errors.push('Thiếu họ tên');
+  }
+  const dob = pax.dob?.trim() || '';
+  if (dob) {
+    if (!isValidCalendarSlashDate(dob)) {
+      errors.push('Ngày sinh không hợp lệ (DD/MM/YYYY)');
+    } else {
+      const year = parseInt(dob.split(/[/-]/)[2], 10);
+      if (year > new Date().getFullYear()) {
+        errors.push('Năm sinh không thể ở tương lai');
+      }
+    }
+  }
+  const exp = pax.passportExpiry?.trim() || '';
+  if (exp && !isValidCalendarSlashDate(exp)) {
+    errors.push('Hạn hộ chiếu không hợp lệ (DD/MM/YYYY)');
+  }
+  const idDigits = (pax.idNumber || '').replace(/\s+/g, '');
+  if (idDigits && !/^(?:\d{9}|\d{12})$/.test(idDigits)) {
+    errors.push('CCCD/CMND phải gồm 9 hoặc 12 chữ số');
+  }
+  const passport = (pax.passportNumber || '').trim();
+  if (passport && !/^[A-Za-z0-9]{6,12}$/.test(passport)) {
+    errors.push('Số hộ chiếu không hợp lệ');
+  }
+  const rawPhone = (pax.phone || '').trim();
+  if (rawPhone) {
+    const cleanPhone = rawPhone.replace(/[\s.-]/g, '').replace(/^\+84/, '0');
+    if (!/^0[35789]\d{8}$/.test(cleanPhone) && !/^\+?\d{8,15}$/.test(rawPhone.replace(/[\s.-]/g, ''))) {
+      errors.push('Số điện thoại không hợp lệ');
+    }
+  }
+  return errors;
+}
+
+/** Determine passenger type (adult/child/infant) accurately from DOB or note keywords. */
+export function resolveBulkPassengerType(
+  dob?: string,
+  noteOrLine?: string,
+  now = new Date(),
+): BulkPassengerType {
+  if (dob && isValidCalendarSlashDate(dob)) {
+    const [dStr, mStr, yStr] = dob.trim().split(/[/-]/);
+    const day = parseInt(dStr, 10);
+    const month = parseInt(mStr, 10) - 1;
+    const year = parseInt(yStr, 10);
+    const secondBirthday = new Date(year + 2, month, day);
+    if (now < secondBirthday) return 'infant';
+    const twelfthBirthday = new Date(year + 12, month, day);
+    if (now < twelfthBirthday) return 'child';
+    return 'adult';
+  }
+  return inferBulkPassengerTypeFromNote(noteOrLine);
+}
+
+/** Extract note / frequent-flyer card text from a passenger line without swallowing adjacent fields. */
+export function extractAddressBookNote(line: string): string | undefined {
+  const stopFieldPattern =
+    /\s*(?:[,;|]\s*|\s+(?=(?:cccd|cmnd|căn\s*cước|can\s*cuoc|hộ\s*chiếu|ho\s*chieu|passport|hc|hết\s*hạn|het\s*han|hsd|sinh|ngày\s*sinh|ngay\s*sinh|dob|sđt|sdt|đt|phone|zalo)\b))/i;
+
+  const explicitMatch = line.match(
+    /(?:^|[\s,;|])(?:ghi\s*chú|ghi\s*chu|note)\s*[:\-–]?\s*([^\n]+)$/i,
+  );
+  if (explicitMatch) {
+    const val = explicitMatch[1].split(stopFieldPattern)[0]?.trim();
+    if (val && val.length >= 2) return val.slice(0, 80);
+  }
+
+  const cardMatch = line.match(
+    /(?:^|[\s,;|])(?:thẻ\s*hội\s*viên|the\s*hoi\s*vien)\s*[:\-–]?\s*([^,;\n|]+)/i,
+  );
+  if (cardMatch) {
+    const val = cardMatch[1].split(stopFieldPattern)[0]?.trim();
+    if (val && val.length >= 2) return val.slice(0, 80);
+  }
+
+  const loyaltyMatch = line.match(
+    /(?:^|[\s,;|])(lotusmiles[^,;\n|]*|bông\s*sen[^,;\n|]*|bong\s*sen[^,;\n|]*|skyjoy[^,;\n|]*|bamboo\s*club[^,;\n|]*|khách\s*vip[^,;\n|]*|khach\s*vip[^,;\n|]*|vip\b[^,;\n|]*)/i,
+  );
+  if (loyaltyMatch) {
+    const val = loyaltyMatch[1].split(stopFieldPattern)[0]?.trim();
+    if (val && val.length >= 2) return val.slice(0, 80);
+  }
+
+  return undefined;
+}
+
+/** Extract standalone gender token from a line when present. */
+function detectExplicitGenderInLine(line: string): 'Nam' | 'Nữ' | undefined {
+  const femaleMatch = line.match(/(?:^|[\s,;|(\-/])(nữ|nu|female|mrs\.?|ms\.?|miss)(?=$|[\s,;|)\-/])/i);
+  if (femaleMatch) return 'Nữ';
+  const maleMatch = line.match(/(?:^|[\s,;|(\-/])(nam|male|mr\.?)(?=$|[\s,;|)\-/])/i);
+  if (maleMatch) return 'Nam';
+  return undefined;
+}
+
+/** Parse a single passenger line (used both for single-line quick fill and bulk multi-line import). */
+export function parseSinglePassengerLine(
+  rawLine: string,
+  fallbackAirline: AirlineCode,
+  now = new Date(),
+): {
+  passenger: SmartParsedPassenger;
+  passengerType: BulkPassengerType;
+  errors: string[];
+} {
+  const cleanLine = rawLine.trim().replace(/^\s*(?:\d+[.)]\s*|[-•*]\s+)/, '');
+  const parsed = parseSmartTextOffline(cleanLine, fallbackAirline);
+  const basePax: SmartParsedPassenger = parsed.passengers[0] ?? {};
+
+  // Fallback name extraction for Title Case lines after stripped numbering or dash/pipe delimiters
+  let name = basePax.name?.trim() || '';
+  if (!name) {
+    const leadingSegment = cleanLine
+      .split(/\s*[,;|]\s*|\s+[-–]\s+|\s+(?=(?:nam|nữ|nu|mr|mrs|ms|miss|cccd|cmnd|căn\s*cước|hc|passport|hộ\s*chiếu|ho\s*chieu|ns|sinh|ngày\s*sinh|dob|sđt|sdt|đt|phone|zalo|ghi\s*chú|ghi\s*chu|thẻ\s*hội\s*viên|\d)\b)/i)[0]
+      ?.trim();
+    if (leadingSegment && /^[A-Za-zÀ-ỹ\s'.]{3,60}$/.test(leadingSegment)) {
+      const candidate = stripNameFillers(toUnsignedUpperName(leadingSegment));
+      const wordCount = candidate.split(' ').filter(Boolean).length;
+      if (wordCount >= 2 && wordCount <= 6) {
+        name = candidate;
+      }
+    }
+  }
+
+  const explicitGender = detectExplicitGenderInLine(cleanLine);
+  const gender: 'Nam' | 'Nữ' = explicitGender || basePax.gender || 'Nam';
+
+  // Preserve malformed dates/IDs/phones when explicitly labeled so validation can flag them
+  const rawExpMatch = cleanLine.match(/(?:hết\s*hạn|het\s*han|hsd|exp(?:ire|iry)?)[:\s#-]*([^\s,;]+)/i);
+  const passportExpiry = basePax.passportExpiry
+    ? normalizeSlashDate(basePax.passportExpiry)
+    : rawExpMatch?.[1] && /\d/.test(rawExpMatch[1])
+      ? normalizeSlashDate(rawExpMatch[1])
+      : undefined;
+
+  const rawDobMatch = cleanLine.match(/(?:ns|sinh|ngày\s*sinh|ngay\s*sinh|dob)[:\s#-]*([^\s,;]+)/i);
+  let dob = basePax.dob ? normalizeSlashDate(basePax.dob) : undefined;
+  if (!dob && rawDobMatch?.[1] && /\d/.test(rawDobMatch[1])) {
+    dob = normalizeSlashDate(rawDobMatch[1]);
+  }
+  if (!dob) {
+    const expNorm = passportExpiry ? normalizeSlashDate(passportExpiry) : '';
+    const dateCandidates = Array.from(cleanLine.matchAll(/\b(\d{1,2}[/-]\d{1,2}[/-]\d{4})\b/g)).map((m) =>
+      normalizeSlashDate(m[1]),
+    );
+    const validDob = dateCandidates.find((d) => {
+      if (d === expNorm || !isValidCalendarSlashDate(d)) return false;
+      const year = parseInt(d.split('/')[2], 10);
+      return year >= 1900 && year <= now.getFullYear();
+    });
+    if (validDob) dob = validDob;
+  }
+
+  let idNumber = basePax.idNumber?.trim() || undefined;
+  if (!idNumber) {
+    const labeledId = cleanLine.match(/(?:cccd|cmnd|căn\s*cước|can\s*cuoc)[:\s#-]*(\d{3,15})\b/i);
+    if (labeledId) {
+      idNumber = labeledId[1];
+    } else {
+      const bare12 = cleanLine.match(/(?:^|[\s,;|(\-])(\d{12})(?=$|[\s,;|)\-])/);
+      if (bare12) idNumber = bare12[1];
+    }
+  }
+
+  let phone = basePax.phone?.trim() || undefined;
+  if (!phone) {
+    const labeledPhone = cleanLine.match(/(?:sđt|sdt|đt|phone|zalo)[:\s#-]*([+\d][\d\s.-]{3,16})/i);
+    if (labeledPhone) {
+      phone = labeledPhone[1].trim();
+    }
+  }
+
+  const passportNumber = basePax.passportNumber?.trim()
+    ? basePax.passportNumber.trim().toUpperCase()
+    : undefined;
+  const note = extractAddressBookNote(cleanLine);
+
+  const passenger: SmartParsedPassenger = {
+    name: name || undefined,
+    gender,
+    idNumber,
+    passportNumber,
+    passportExpiry,
+    dob,
+    phone,
+    ticketNumber: basePax.ticketNumber,
+    note,
+  };
+
+  const errors = validateBulkPassengerFields(passenger);
+  const passengerType = resolveBulkPassengerType(dob, note ? `${note} ${cleanLine}` : cleanLine, now);
+
+  return { passenger, passengerType, errors };
+}
+
+/**
+ * Bóc tách nhiều dòng từ đoạn paste trong ô Nhập nhanh.
+ * Mỗi dòng được bóc tách độc lập và trả về trạng thái hợp lệ/lỗi + loại khách.
+ */
+export function parseBulkPassengers(
+  rawInput: string,
+  fallbackAirline: AirlineCode,
+): BulkParseResult {
+  if (hasFlightOrPricingSignals(rawInput)) {
+    return {
+      items: [],
+      total: 0,
+      validCount: 0,
+      warningCount: 0,
+      errorCount: 0,
+    };
+  }
+
+  const lines = rawInput
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0);
+
+  const now = new Date();
+  const items: BulkPassengerItem[] = [];
+
+  lines.forEach((line, idx) => {
+    const lineNumber = idx + 1;
+    const { passenger, passengerType, errors } = parseSinglePassengerLine(line, fallbackAirline, now);
+    const status: BulkPassengerStatus = errors.length > 0 ? 'error' : 'valid';
+
+    items.push({
+      id: `bulk-${Date.now()}-${idx}`,
+      lineNumber,
+      originalLine: line,
+      status,
+      errorMessage: errors.length > 0 ? errors.join(', ') : undefined,
+      passenger,
+      passengerType,
+    });
+  });
+
+  const validCount = items.filter((i) => i.status === 'valid').length;
+  const warningCount = items.filter((i) => i.status === 'warning').length;
+  const errorCount = items.filter((i) => i.status === 'error').length;
+
+  return {
+    items,
+    total: items.length,
+    validCount,
+    warningCount,
+    errorCount,
+  };
+}
+
+/** Trích xuất loại khách từ ghi chú (dùng cho bulk parse) */
+export function inferBulkPassengerTypeFromNote(note?: string): BulkPassengerType {
+  if (!note) return 'adult';
+  const normalized = toUnsignedUpperName(note);
+  if (/(?:^|[\s,;(/\-])(?:EM\s*BE|SO\s*SINH|INFANT|BABY|INF)(?=$|[\s,;)/\-])/.test(normalized)) {
+    return 'infant';
+  }
+  if (/(?:^|[\s,;(/\-])(?:TRE\s*EM|CHILD|CHD)(?=$|[\s,;)/\-])/.test(normalized)) {
+    return 'child';
+  }
+  return 'adult';
 }

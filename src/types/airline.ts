@@ -91,6 +91,11 @@ export interface FlightSegment {
   cabin: string;
   baggageChecked: string;
   baggageCarry: string;
+  // Nhà ga (terminal) gắn đúng sân bay của từng điểm đi / đến; chỉ có khi nguồn ghi rõ.
+  originDepartureTerminal?: string;
+  originArrivalTerminal?: string;
+  destDepartureTerminal?: string;
+  destArrivalTerminal?: string;
 }
 
 export interface FlightInfo {
@@ -115,6 +120,11 @@ export interface FlightInfo {
   cabin: string;
   baggageChecked: string;
   baggageCarry: string;
+  // Nhà ga (terminal) gắn đúng sân bay của điểm đi / đến trên chặng chính.
+  originDepartureTerminal?: string;
+  originArrivalTerminal?: string;
+  destDepartureTerminal?: string;
+  destArrivalTerminal?: string;
   qrCustomData: string;
 }
 
@@ -163,6 +173,10 @@ export interface PricingInfo {
   discountVal: string;
   quoteRecipient?: string;
   addOns: AddOnServiceItem[];
+  // Cơ cấu khách cho báo giá (mỗi vé có đơn giá người lớn = basePrice)
+  adultCount: number; // Người lớn
+  childCount: number; // Trẻ em (70% giá người lớn)
+  infantCount: number; // Em bé (miễn phí)
 }
 
 export interface SavedBooking {
@@ -220,6 +234,33 @@ export interface SmartParsedPassenger {
   dob?: string;
   phone?: string;
   ticketNumber?: string;
+  note?: string;
+}
+
+/** Trạng thái của một hành khách trong luồng nhập nhiều dòng */
+export type BulkPassengerStatus = 'valid' | 'warning' | 'error';
+
+/** Loại khách được tự động nhận diện từ ngày sinh hoặc ghi chú */
+export type BulkPassengerType = 'adult' | 'child' | 'infant';
+
+/** Một dòng đã được bóc tách trong chế độ nhập nhiều dòng */
+export interface BulkPassengerItem {
+  id: string;                     // id tạm thời (line index)
+  lineNumber: number;             // vị trí dòng trong đoạn paste
+  originalLine: string;           // nội dung gốc của dòng
+  status: BulkPassengerStatus;    // valid / warning / error
+  errorMessage?: string;          // lý do lỗi/cảnh báo (nếu có)
+  passenger: SmartParsedPassenger; // thông tin đã bóc tách
+  passengerType: BulkPassengerType; // Người lớn / Trẻ em / Em bé
+}
+
+/** Kết quả bóc tách nhiều dòng */
+export interface BulkParseResult {
+  items: BulkPassengerItem[];
+  total: number;
+  validCount: number;
+  warningCount: number;
+  errorCount: number;
 }
 
 export interface SmartParseNormalizedResult {
@@ -231,7 +272,19 @@ export interface SmartParseNormalizedResult {
   flightUpdates: Partial<FlightInfo>;
   passengers: SmartParsedPassenger[];
   requestedPassengerCount: number;
-  pricingUpdates: Partial<Pick<PricingInfo, 'basePrice' | 'serviceFee' | 'promoCode' | 'discountType' | 'discountVal'>>;
+  pricingUpdates: Partial<
+    Pick<
+      PricingInfo,
+      | 'basePrice'
+      | 'serviceFee'
+      | 'promoCode'
+      | 'discountType'
+      | 'discountVal'
+      | 'adultCount'
+      | 'childCount'
+      | 'infantCount'
+    >
+  >;
   filledFieldsCount: number;
   warning?: string;
 }

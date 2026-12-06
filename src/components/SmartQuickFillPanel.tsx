@@ -13,7 +13,10 @@ import {
   X,
 } from 'lucide-react';
 import { AIRLINE_ORDER, SAMPLE_GDS_TEXT } from '../data/airlines';
-import { AirlineCode, SmartQuickFillSummary } from '../types/airline';
+import {
+  AirlineCode,
+  SmartQuickFillSummary,
+} from '../types/airline';
 import { AccChevron, accHeadClick } from './Accordion';
 
 export interface PastedImageAsset {
@@ -39,6 +42,8 @@ interface SmartQuickFillPanelProps {
   isDetailedFormOpen: boolean;
   onToggleDetailedForm: () => void;
   onGoToPreview: () => void;
+  /** Mã hãng hiện tại */
+  fallbackAirline: AirlineCode;
   compactSummary: {
     airlineName: string;
     pnr: string;

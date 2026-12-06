@@ -85,7 +85,7 @@ Quy tắc trích xuất chính xác:
    - Ngày bay: theo chuẩn Việt Nam DD/MM/YYYY (không đảo tháng lên trước ngày). Nếu văn bản viết tắt như "25/12", bổ sung năm hợp lý (năm 2026 hoặc năm gần nhất trong tương lai) theo định dạng "25/12/2026"; ngày khuyết năm của chặng đi không được lấy năm của chặng về.
    - routeType: nếu chỉ chụp CCCD/Hộ chiếu không có hành trình bay, trả về "". Ngược lại trả về "domestic" nếu cả 2 sân bay đều tại Việt Nam (HAN, SGN, DAD, CXR, PQC, HPH, VII, HUI, DLI, VCA, UIH, THD, VDH, VCL, PXU, BMV, TBB, VCS, DIN), ngược lại là "international".
    - Luôn điền "segments": một chiều có 1 phần tử, khứ hồi có 2, nhiều chặng có đủ tất cả chặng theo thứ tự. Mỗi chặng có số hiệu, ngày, giờ đi/đến, mã sân bay, sân bay, hạng ghế và hành lý riêng. Ví dụ VN260 SGN-HAN và VN243 HAN-SGN phải là 2 phần tử. Không gộp chặng, không lấy nhà ga/giờ/ngày của chặng này gán cho chặng kia. "flight" chỉ để tương thích dữ liệu cũ và phải trùng chặng đầu.
-   - Nhà ga: chỉ ghi nhà ga khi nguồn ghi rõ và gắn đúng sân bay đó (vd "TP Hồ Chí Minh (T3)" -> sân bay đi Tân Sơn Nhất • Nhà ga T3; "Hà Nội" không có nhà ga thì chỉ ghi "Sân bay Nội Bài"). TUYỆT ĐỐI không sao chép nhà ga của sân bay này sang sân bay khác.
+  - Nhà ga: chỉ ghi nhà ga khi nguồn ghi rõ và gắn đúng sân bay đó (vd "TP Hồ Chí Minh (T3)" -> sân bay đi Tân Sơn Nhất • Nhà ga T3; "Hà Nội" không có nhà ga thì chỉ ghi "Sân bay Nội Bài"). TUYỆT ĐỐI không sao chép nhà ga của sân bay này sang sân bay khác. Đối với hành trình khứ hồi, ghi đúng terminal của từng chặng vào các trường originDepartureTerminal/originArrivalTerminal/destDepartureTerminal/destArrivalTerminal.
    - Hành lý: nếu nguồn chỉ ghi chung "đã bao gồm hành lý ký gửi" thì để trống trường baggageChecked (hệ thống tự map theo chuẩn hãng); không trả về chữ "Có".
 3. Hành khách (passengers):
    - Trích xuất ĐẦY ĐỦ tất cả hành khách nhìn thấy trong văn bản hoặc ảnh theo đúng thứ tự, không gộp tên khách này với số vé/CCCD của khách khác.
@@ -102,6 +102,7 @@ Quy tắc trích xuất chính xác:
    - basePrice là TỔNG tiền vé (đã gồm thuế, phí sân bay) cho toàn bộ hành khách trên booking; không cộng trùng serviceFee vào basePrice. Nếu ảnh chỉ ghi đơn giá/khách kèm số lượng khách, nhân thành tổng giá vé.
    - Nếu có "giảm 250k" -> discountType: "amount", discountVal: 250000. Nếu "giảm 10%" hoặc "giảm 12,5%" -> discountType: "percent", discountVal: 10 (hoặc 12.5).
    - Nếu có phí xuất vé / phí dịch vụ -> serviceFee.
+   - Trích xuất cơ cấu số lượng hành khách vào adultCount (người lớn), childCount (trẻ em), infantCount (trẻ sơ sinh) khi đầu vào có ghi rõ (vd: "Vé người lớn x N", "Vé trẻ em x N", "Vé trẻ sơ sinh x N").
    - Chỉ điền các trường thực sự xuất hiện hoặc suy ra chắc chắn từ đầu vào; chuỗi không có thông tin để "". Số không có thông tin để 0.`;
 
 const SMART_PARSE_RESPONSE_SCHEMA = {
@@ -167,6 +168,10 @@ const SMART_PARSE_RESPONSE_SCHEMA = {
           fareLabel: { type: Type.STRING },
           baggageChecked: { type: Type.STRING },
           baggageCarry: { type: Type.STRING },
+          originDepartureTerminal: { type: Type.STRING },
+          originArrivalTerminal: { type: Type.STRING },
+          destDepartureTerminal: { type: Type.STRING },
+          destArrivalTerminal: { type: Type.STRING },
         },
       },
     },
@@ -194,6 +199,9 @@ const SMART_PARSE_RESPONSE_SCHEMA = {
         promoCode: { type: Type.STRING },
         discountType: { type: Type.STRING },
         discountVal: { type: Type.NUMBER },
+        adultCount: { type: Type.INTEGER },
+        childCount: { type: Type.INTEGER },
+        infantCount: { type: Type.INTEGER },
       },
     },
   },

@@ -20,6 +20,9 @@ function pricing(overrides: Partial<PricingInfo> = {}): PricingInfo {
     discountType: 'amount',
     discountVal: '',
     addOns: [],
+    adultCount: 1,
+    childCount: 0,
+    infantCount: 0,
     ...overrides,
   };
 }
@@ -110,6 +113,43 @@ check(
   computeFinalPrice(pricing({ discountType: 'percent', discountVal: '15' })),
   legacy,
 );
+
+// --- passenger breakdown (adult / child / infant) ---------------------------------------
+const adultOnlyBreakdown = computePriceBreakdown(
+  pricing({ serviceFee: '', adultCount: 2, childCount: 0, infantCount: 0 }),
+);
+check('adult-only adultUnitPrice equals base', adultOnlyBreakdown.adultUnitPrice, adultOnlyBreakdown.base);
+check('adult-only adultTotal equals 2 * base', adultOnlyBreakdown.adultTotal, 2 * adultOnlyBreakdown.base);
+check(
+  'adult-only finalPrice divided by adultCount equals base without fee/discount',
+  adultOnlyBreakdown.finalPrice / 2,
+  adultOnlyBreakdown.base,
+);
+check('adult-only childTotal and infantTotal are zero', [adultOnlyBreakdown.childTotal, adultOnlyBreakdown.infantTotal], [0, 0]);
+
+const mixedBreakdown = computePriceBreakdown(
+  pricing({ serviceFee: '', adultCount: 2, childCount: 1, infantCount: 1 }),
+);
+const expectedChildUnit = Math.round(mixedBreakdown.base * 0.7);
+check('mixed quote adultUnitPrice equals base', mixedBreakdown.adultUnitPrice, mixedBreakdown.base);
+check('mixed quote childUnitPrice equals 70% rounded', mixedBreakdown.childUnitPrice, expectedChildUnit);
+check('mixed quote infantTotal is free', mixedBreakdown.infantTotal, 0);
+check(
+  'mixed quote subtotal equals 2 * base + childUnitPrice',
+  mixedBreakdown.subtotal,
+  2 * mixedBreakdown.base + expectedChildUnit,
+);
+check(
+  'mixed quote finalPrice equals subtotal without fee/discount',
+  mixedBreakdown.finalPrice,
+  2 * mixedBreakdown.base + expectedChildUnit,
+);
+
+const childRoundingBreakdown = computePriceBreakdown(
+  pricing({ basePrice: '1.000.001', serviceFee: '', adultCount: 0, childCount: 2, infantCount: 0 }),
+);
+check('child-only childUnitPrice rounds to nearest VND', childRoundingBreakdown.childUnitPrice, 700_001);
+check('child-only childTotal multiplies childUnitPrice', childRoundingBreakdown.childTotal, 1_400_002);
 
 // --- resolvePayment ---------------------------------------------------------------------
 const price = 4_400_000;

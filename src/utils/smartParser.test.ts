@@ -1,14 +1,22 @@
 import {
   parseSmartTextOffline,
+  parseBulkPassengers,
+  parseSinglePassengerLine,
+  resolveBulkPassengerType,
+  inferBulkPassengerTypeFromNote,
+  validateBulkPassengerFields,
   runSmartQuickFillParse,
   stripNameFillers,
   normalizeStatus,
   findRouteFromPlaceNames,
   toUnsignedUpperName,
+  hasFlightOrPricingSignals,
+  extractPassengerCountsFromText,
 } from './smartParser';
+import { findDuplicateContact, saveContactsBulk } from './addressBook';
 import { effectiveSegments, segmentLabel, reconcileFlight, updateSegmentAt, removeSegmentAt, addReturnSegment } from './segments';
 import { AIRLINES } from '../data/airlines';
-import type { FlightInfo } from '../types/airline';
+import type { FlightInfo, SavedContact } from '../types/airline';
 
 // parseVietnameseMoneyToken không được export — kiểm tra thông qua pricingUpdates.basePrice của parseSmartTextOffline.
 
@@ -550,9 +558,314 @@ async function runAsyncChecks() {
       check(`AI Super Lite baggage ${baggageChecked}`, parsed.flightUpdates.baggageChecked, baggageChecked === 'Có' ? '0KG (KHÔNG BAO GỒM)' : baggageChecked);
       check('AI image-only explicit terminal preserved', parsed.flightUpdates.originAirport, multi[0].originAirport);
     }
+
+    // Gemini passenger breakdown mapping + fallback to extractPassengerCountsFromText
+    globalThis.fetch = (async () =>
+      new Response(
+        JSON.stringify({
+          data: {
+            airline: 'VNA',
+            pricing: { basePrice: 5780000, adultCount: 2, childCount: 1, infantCount: 0 },
+          },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      )) as typeof fetch;
+    const geminiCounts = await runSmartQuickFillParse({
+      text: 'VN245 HAN-SGN',
+      fallbackAirline: 'VNA',
+    });
+    check('Gemini maps adultCount', geminiCounts.pricingUpdates.adultCount, 2);
+    check('Gemini maps childCount', geminiCounts.pricingUpdates.childCount, 1);
+    check('Gemini maps infantCount 0', geminiCounts.pricingUpdates.infantCount, 0);
+
+    globalThis.fetch = (async () =>
+      new Response(
+        JSON.stringify({
+          data: {
+            airline: 'VJ',
+            pricing: { basePrice: 4000000, adultCount: 0, childCount: 0, infantCount: 0 },
+          },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      )) as typeof fetch;
+    const geminiCountsFallback = await runSmartQuickFillParse({
+      text: 'Vietjet VJ132\nVé người lớn x 2\nVé trẻ em x 1\nVé trẻ sơ sinh x 1',
+      fallbackAirline: 'VJ',
+    });
+    check('Gemini fallback adultCount from text', geminiCountsFallback.pricingUpdates.adultCount, 2);
+    check('Gemini fallback childCount from text', geminiCountsFallback.pricingUpdates.childCount, 1);
+    check('Gemini fallback infantCount from text', geminiCountsFallback.pricingUpdates.infantCount, 1);
   } finally {
     globalThis.fetch = originalFetch;
   }
+
+  // hasFlightOrPricingSignals
+  check('signal flight code VN245', hasFlightOrPricingSignals('VN245 HAN-SGN'), true);
+  check('signal flight code VJ 132', hasFlightOrPricingSignals('VJ 132'), true);
+  check('signal airline Vietnam Airlines', hasFlightOrPricingSignals('Vietnam Airlines'), true);
+  check('signal airline Vietjet', hasFlightOrPricingSignals('Bay Vietjet chiều nay'), true);
+  check('signal airline Bamboo', hasFlightOrPricingSignals('Hãng Bamboo Airways'), true);
+  check('signal airline Vietravel', hasFlightOrPricingSignals('Vietravel Airlines'), true);
+  check('signal airline Pacific', hasFlightOrPricingSignals('Pacific Airlines'), true);
+  check('signal airline Sun PhuQuoc', hasFlightOrPricingSignals('Sun PhuQuoc Airways'), true);
+  check('signal time range', hasFlightOrPricingSignals('08:30 - 10:40'), true);
+  check('signal aircraft Airbus', hasFlightOrPricingSignals('Airbus A321'), true);
+  check('signal aircraft Boeing B787', hasFlightOrPricingSignals('Boeing B787'), true);
+  check('signal aircraft A350', hasFlightOrPricingSignals('Khai thác A350'), true);
+  check('signal terminal Nha ga', hasFlightOrPricingSignals('Nhà ga hành khách'), true);
+  check('signal terminal T1/T2/T3', hasFlightOrPricingSignals('Khởi hành T3'), true);
+  check('signal pricing Vé người lớn', hasFlightOrPricingSignals('Vé người lớn x 2'), true);
+  check('signal pricing Thuế + phí', hasFlightOrPricingSignals('Thuế + phí: 650.000đ'), true);
+  check('signal pricing Tổng giá vé', hasFlightOrPricingSignals('Tổng giá vé: 5.200.000đ'), true);
+  check('signal pricing Tổng tiền', hasFlightOrPricingSignals('Tổng tiền: 3.000.000đ'), true);
+  check('signal pricing Giá vé', hasFlightOrPricingSignals('Giá vé: 2.890.000đ'), true);
+  check(
+    'no signal for plain passenger lines',
+    hasFlightOrPricingSignals(
+      '1. Nguyễn Văn An, nam, CCCD 001090012345, thẻ hội viên VN123456, Lotusmiles Gold\n2. Trần Thị Bích, nữ, sinh 15/03/2018',
+    ),
+    false,
+  );
+  check(
+    'parseBulkPassengers rejects flight/pricing quote',
+    parseBulkPassengers('Vietnam Airlines VN245\n08:30 - 10:40\nVé người lớn x 2\nTổng giá vé: 5.780.000đ', 'VNA').total,
+    0,
+  );
+
+  // extractPassengerCountsFromText & parseSmartTextOffline passenger breakdown
+  check(
+    'extractPassengerCountsFromText multiline x',
+    extractPassengerCountsFromText('Vé người lớn x 2\nVé trẻ em x 1\nVé trẻ sơ sinh x 1'),
+    { adultCount: 2, childCount: 1, infantCount: 1 },
+  );
+  check(
+    'extractPassengerCountsFromText unicode × and explicit 0',
+    extractPassengerCountsFromText('Vé người lớn ×2\nVé trẻ em ×1\nVé trẻ sơ sinh ×0'),
+    { adultCount: 2, childCount: 1, infantCount: 0 },
+  );
+  check(
+    'extractPassengerCountsFromText colon without infant',
+    extractPassengerCountsFromText('Vé người lớn: 2, Vé trẻ em: 1'),
+    { adultCount: 2, childCount: 1 },
+  );
+  check(
+    'extractPassengerCountsFromText NL/TE/INF and ADT/CHD/INF',
+    extractPassengerCountsFromText('2 NL, 1 TE, 1 INF'),
+    { adultCount: 2, childCount: 1, infantCount: 1 },
+  );
+  check(
+    'extractPassengerCountsFromText ADT/CHD/INF',
+    extractPassengerCountsFromText('3 ADT 2 CHD 1 INF'),
+    { adultCount: 3, childCount: 2, infantCount: 1 },
+  );
+  check(
+    'extractPassengerCountsFromText Vietnamese inline counts',
+    extractPassengerCountsFromText('2 người lớn, 1 trẻ em, 1 em bé'),
+    { adultCount: 2, childCount: 1, infantCount: 1 },
+  );
+  check(
+    'extractPassengerCountsFromText ignores price before x 2 and does not cross newline',
+    extractPassengerCountsFromText('Vé người lớn: 2.890.000 VNĐ\nVé trẻ em x 1'),
+    { childCount: 1 },
+  );
+  check(
+    'extractPassengerCountsFromText price then x 2 on same line',
+    extractPassengerCountsFromText('Vé người lớn: 2.890.000đ x 2\nVé trẻ em: 2.023.000đ x 1'),
+    { adultCount: 2, childCount: 1 },
+  );
+
+  const offlineBreakdown = parseSmartTextOffline(
+    'Vietnam Airlines VN245 HAN-SGN 08:30-10:40 25/12/2026\nVé người lớn x 2\nVé trẻ em x 1\nVé trẻ sơ sinh x 1\nTổng giá vé: 7.800.000 VND',
+    'VNA',
+  );
+  check('offline pricingUpdates.adultCount', offlineBreakdown.pricingUpdates.adultCount, 2);
+  check('offline pricingUpdates.childCount', offlineBreakdown.pricingUpdates.childCount, 1);
+  check('offline pricingUpdates.infantCount', offlineBreakdown.pricingUpdates.infantCount, 1);
+
+  // Multi-line bulk passenger parsing & address book helpers
+  const bulkInput = [
+    '',
+    '  1. Nguyễn Văn An, nam, CCCD 001090012345, HC C9123456 hết hạn 15/08/2033, sinh 12/05/1988, SĐT 0912345678, Lotusmiles Gold  ',
+    '2. Trần Thị Bích, nữ, sinh 15/03/2018, SĐT 0909123456, ghi chú Trẻ em',
+    '  Lê Minh Anh, 01/06/2025, Em bé  ',
+    '   ',
+    'CCCD 079199001122 SĐT 0938666512',
+    'NGUYEN ANH TU, Nữ, sinh 32/13/1990',
+  ].join('\n');
+
+  const bulkResult = parseBulkPassengers(bulkInput, 'VNA');
+  check('Bulk parse ignores empty lines', bulkResult.total, 5);
+  check('Bulk parse valid count', bulkResult.validCount, 3);
+  check('Bulk parse error count (missing name + invalid dob)', bulkResult.errorCount, 2);
+
+  const line1 = bulkResult.items[0];
+  check('Bulk line 1 name', line1.passenger.name, 'NGUYEN VAN AN');
+  check('Bulk line 1 gender', line1.passenger.gender, 'Nam');
+  check('Bulk line 1 idNumber', line1.passenger.idNumber, '001090012345');
+  check('Bulk line 1 passportNumber', line1.passenger.passportNumber, 'C9123456');
+  check('Bulk line 1 passportExpiry', line1.passenger.passportExpiry, '15/08/2033');
+  check('Bulk line 1 dob', line1.passenger.dob, '12/05/1988');
+  check('Bulk line 1 phone', line1.passenger.phone, '0912345678');
+  check('Bulk line 1 note', line1.passenger.note, 'Lotusmiles Gold');
+  check('Bulk line 1 type', line1.passengerType, 'adult');
+  check('Bulk line 1 status', line1.status, 'valid');
+
+  const line2 = bulkResult.items[1];
+  check('Bulk line 2 name', line2.passenger.name, 'TRAN THI BICH');
+  check('Bulk line 2 gender', line2.passenger.gender, 'Nữ');
+  check('Bulk line 2 dob', line2.passenger.dob, '15/03/2018');
+  check('Bulk line 2 type child', line2.passengerType, 'child');
+  check('Bulk line 2 note', line2.passenger.note, 'Trẻ em');
+
+  const line3 = bulkResult.items[2];
+  check('Bulk line 3 name', line3.passenger.name, 'LE MINH ANH');
+  check('Bulk line 3 dob 2025', line3.passenger.dob, '01/06/2025');
+  check('Bulk line 3 type infant', line3.passengerType, 'infant');
+
+  const line4 = bulkResult.items[3];
+  check('Bulk line 4 missing name status', line4.status, 'error');
+  check('Bulk line 4 error message', line4.errorMessage, 'Thiếu họ tên');
+
+  const line5 = bulkResult.items[4];
+  check('Bulk line 5 standalone female hint', line5.passenger.gender, 'Nữ');
+  check('Bulk line 5 invalid dob status', line5.status, 'error');
+
+  check('inferBulkPassengerTypeFromNote Trẻ em -> child', inferBulkPassengerTypeFromNote('Trẻ em'), 'child');
+  check('inferBulkPassengerTypeFromNote Em bé -> infant', inferBulkPassengerTypeFromNote('Em bé'), 'infant');
+  check(
+    'resolveBulkPassengerType age < 2 -> infant',
+    resolveBulkPassengerType('10/10/2025', '', new Date(2026, 11, 7)),
+    'infant',
+  );
+  check(
+    'resolveBulkPassengerType age 5 -> child',
+    resolveBulkPassengerType('10/10/2021', '', new Date(2026, 11, 7)),
+    'child',
+  );
+  check(
+    'validateBulkPassengerFields short CCCD flagged',
+    validateBulkPassengerFields({ name: 'NGUYEN A', idNumber: '12345' }).length,
+    1,
+  );
+  check(
+    'parseSinglePassengerLine keeps member card note',
+    parseSinglePassengerLine('NGUYEN VAN AN, thẻ hội viên VN123456', 'VNA').passenger.note,
+    'VN123456',
+  );
+
+  // Duplicate matching & bulk save in Address Book
+  const existingContacts: SavedContact[] = [
+    {
+      id: 'c1',
+      name: 'NGUYEN MINH QUAN',
+      gender: 'Nam',
+      idNumber: '001085024681',
+      passportNumber: 'C8821450',
+      passportExpiry: '12/06/2032',
+      dob: '14/04/1985',
+      phone: '0904 222 888',
+      note: 'Lotusmiles Gold',
+      updatedAt: 1000,
+    },
+    {
+      id: 'c2',
+      name: 'TRAN THI HOA',
+      gender: 'Nữ',
+      idNumber: '',
+      passportNumber: '',
+      passportExpiry: '',
+      dob: '05/06/1995',
+      phone: '0911111111',
+      note: '',
+      updatedAt: 1000,
+    },
+  ];
+
+  check(
+    'Duplicate match prioritizes CCCD',
+    findDuplicateContact({ name: 'OTHER NAME', idNumber: '001085024681' }, existingContacts)?.id,
+    'c1',
+  );
+  check(
+    'Duplicate match by Passport when CCCD differs/absent',
+    findDuplicateContact({ name: 'OTHER NAME', passportNumber: 'c8821450' }, existingContacts)?.id,
+    'c1',
+  );
+  check(
+    'Duplicate match by Name + DOB when no ID/Passport',
+    findDuplicateContact({ name: 'Trần Thị Hoa', dob: '5/6/1995' }, existingContacts)?.id,
+    'c2',
+  );
+  check(
+    'No false duplicate by Name + DOB when different CCCD provided',
+    findDuplicateContact(
+      { name: 'TRAN THI HOA', dob: '05/06/1995', idNumber: '079195009999' },
+      existingContacts,
+    ),
+    undefined,
+  );
+
+  const bulkSaveOut = saveContactsBulk(existingContacts, [
+    {
+      contact: {
+        name: 'NGUYEN MINH QUAN',
+        gender: 'Nam',
+        idNumber: '001085024681',
+        passportNumber: '',
+        passportExpiry: '',
+        dob: '14/04/1985',
+        phone: '0904 999 999',
+        note: '',
+      },
+      duplicateAction: 'overwrite',
+    },
+    {
+      contact: {
+        name: 'TRAN THI HOA',
+        gender: 'Nữ',
+        idNumber: '',
+        passportNumber: '',
+        passportExpiry: '',
+        dob: '05/06/1995',
+        phone: '0922222222',
+        note: '',
+      },
+      duplicateAction: 'skip',
+    },
+    {
+      contact: {
+        name: 'PHAM VAN BINH',
+        gender: 'Nam',
+        idNumber: '001092001234',
+        passportNumber: '',
+        passportExpiry: '',
+        dob: '20/10/1992',
+        phone: '0988777666',
+        note: 'VIP',
+      },
+      duplicateAction: 'skip',
+    },
+  ]);
+
+  check('saveContactsBulk addedCount', bulkSaveOut.addedCount, 1);
+  check('saveContactsBulk updatedCount', bulkSaveOut.updatedCount, 1);
+  check('saveContactsBulk skippedCount', bulkSaveOut.skippedCount, 1);
+  check('saveContactsBulk total contacts', bulkSaveOut.contacts.length, 3);
+  check(
+    'saveContactsBulk overwrite preserves existing note when incoming note empty',
+    bulkSaveOut.contacts.find((c) => c.id === 'c1')?.note,
+    'Lotusmiles Gold',
+  );
+  check(
+    'saveContactsBulk overwrite updates phone',
+    bulkSaveOut.contacts.find((c) => c.id === 'c1')?.phone,
+    '0904 999 999',
+  );
+  check(
+    'saveContactsBulk skip keeps old phone',
+    bulkSaveOut.contacts.find((c) => c.id === 'c2')?.phone,
+    '0911111111',
+  );
 }
 
 runAsyncChecks().then(() => {

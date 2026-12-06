@@ -311,6 +311,9 @@ export const INITIAL_PRICING: PricingInfo = {
   discountVal: '0',
   quoteRecipient: '',
   addOns: DEFAULT_ADD_ON_SERVICES,
+  adultCount: 1,
+  childCount: 0,
+  infantCount: 0,
 };
 
 export const INITIAL_PASSENGERS: Passenger[] = [

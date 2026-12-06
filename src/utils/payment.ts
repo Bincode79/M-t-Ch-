@@ -11,6 +11,16 @@ export interface PriceBreakdown {
   discount: number;
   /** subtotal - discount, floored at 0. */
   finalPrice: number;
+  /** Tổng tiền vé người lớn (adultCount × adultUnitPrice). */
+  adultTotal: number;
+  /** Tổng tiền vé trẻ em (childCount × 70% adultUnitPrice). */
+  childTotal: number;
+  /** Tổng tiền vé em bé (luôn 0 - miễn phí). */
+  infantTotal: number;
+  /** Đơn giá người lớn (basePrice). */
+  adultUnitPrice: number;
+  /** Đơn giá trẻ em (70% đơn giá người lớn). */
+  childUnitPrice: number;
 }
 
 /**
@@ -24,7 +34,19 @@ export function computePriceBreakdown(pricing: PricingInfo): PriceBreakdown {
   const addOns = pricing.addOns
     .filter((item) => item.selected && item.quantity > 0)
     .reduce((sum, item) => sum + parseCurrency(item.unitPrice) * item.quantity, 0);
-  const subtotal = base + serviceFee + addOns;
+
+  // Cơ cấu khách: người lớn / trẻ em (70%) / em bé (miễn phí)
+  const adultCount = Math.max(0, pricing.adultCount || 0);
+  const childCount = Math.max(0, pricing.childCount || 0);
+  const infantCount = Math.max(0, pricing.infantCount || 0);
+
+  const adultUnitPrice = base;
+  const childUnitPrice = Math.round(base * 0.7);
+  const adultTotal = adultCount * adultUnitPrice;
+  const childTotal = childCount * childUnitPrice;
+  const infantTotal = 0;
+
+  const subtotal = adultTotal + childTotal + infantTotal + serviceFee + addOns;
 
   let discount = 0;
   if (pricing.discountType === 'amount') {
@@ -41,6 +63,11 @@ export function computePriceBreakdown(pricing: PricingInfo): PriceBreakdown {
     subtotal,
     discount,
     finalPrice: Math.max(0, subtotal - discount),
+    adultTotal,
+    childTotal,
+    infantTotal,
+    adultUnitPrice,
+    childUnitPrice,
   };
 }
 

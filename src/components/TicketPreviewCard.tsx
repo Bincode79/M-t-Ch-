@@ -778,8 +778,8 @@ const BoardingPassCard: React.FC<BoardingCardProps> = ({
             <BpField label="Hạng ghế" value={classCode || cabinShort} mono />
             <BpField label="PNR" value={pnr} mono />
             {visibility.baggage ? <BpField label="Hành lý" value={bagSummary} /> : null}
-            {visibility.terminalInfo ? <BpField label="Sân bay đi" value={flight.originAirport} /> : null}
-            {visibility.terminalInfo ? <BpField label="Sân bay đến" value={flight.destAirport} /> : null}
+            {visibility.terminalInfo ? <BpField label="Sân bay đi" value={airportFieldValue(flight.originAirport)} /> : null}
+            {visibility.terminalInfo ? <BpField label="Sân bay đến" value={airportFieldValue(flight.destAirport)} /> : null}
             {boardingGroup ? <BpField label="Nhóm lên tàu" value={boardingGroup} mono /> : null}
             {checkInCounter ? <BpField label="Quầy thủ tục" value={checkInCounter} mono /> : null}
             {visibility.ticketNumber && passenger.ticketNumber?.trim() ? (
@@ -826,6 +826,11 @@ const BoardingPassCard: React.FC<BoardingCardProps> = ({
   );
 };
 
+function airportFieldValue(raw: string): string {
+  const { airport, terminal } = splitAirportTerminal(raw);
+  return terminal ? `${airport} • Nhà ga ${terminal}` : airport || '—';
+}
+
 function tearNotchStyle(position: React.CSSProperties): React.CSSProperties {
   return {
     position: 'absolute',
@@ -839,12 +844,23 @@ function tearNotchStyle(position: React.CSSProperties): React.CSSProperties {
 }
 
 
+function passengerScope(pricing: PricingInfo, totalPassengers: number): string {
+  const { adultCount = 1, childCount = 0, infantCount = 0 } = pricing;
+  const parts: string[] = [];
+  if (adultCount > 0) parts.push(`${adultCount} Người lớn`);
+  if (childCount > 0) parts.push(`${childCount} Trẻ em`);
+  if (infantCount > 0) parts.push(`${infantCount} Em bé`);
+  return parts.length ? parts.join(', ') : `${totalPassengers} hành khách`;
+}
+
 function splitAirportTerminal(raw: string): { airport: string; terminal: string } {
   const trimmed = raw.trim();
   if (!trimmed) return { airport: '', terminal: '' };
   const parts = trimmed.split(/\s*[•·]\s*/).filter(Boolean);
   if (parts.length <= 1) return { airport: trimmed, terminal: '' };
-  return { airport: parts[0], terminal: parts.slice(1).join(' · ') };
+  // Terminal value chỉ là mã (vd "T3"), bỏ chữ "Nhà ga" nếu nguồn đã ghi kèm.
+  const terminal = parts.slice(1).join(' · ').replace(/^Nhà ga\s*/i, '').trim();
+  return { airport: parts[0], terminal };
 }
 
 interface FlightCouponProps {
@@ -932,7 +948,7 @@ const FlightCoupon: React.FC<FlightCouponProps> = ({
           {showTerminal ? (
             <div className="text-scale-base font-normal break-words">
               {origMeta.airport || '—'}
-              {origMeta.terminal ? ` · ${origMeta.terminal}` : ''}
+              {origMeta.terminal ? ` · Nhà ga ${origMeta.terminal}` : ''}
             </div>
           ) : null}
           <div className={`${timeClass} mt-2`} style={{ color: '#1C1917' }}>{segment.depTime}</div>
@@ -948,7 +964,7 @@ const FlightCoupon: React.FC<FlightCouponProps> = ({
           {showTerminal ? (
             <div className="text-scale-base font-normal break-words">
               {destMeta.airport || '—'}
-              {destMeta.terminal ? ` · ${destMeta.terminal}` : ''}
+              {destMeta.terminal ? ` · Nhà ga ${destMeta.terminal}` : ''}
             </div>
           ) : null}
           <div className={`${timeClass} mt-2`} style={{ color: '#1C1917' }}>{segment.arrTime}</div>
@@ -998,7 +1014,11 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
   const selectedAddOns = pricing.addOns.filter((item) => item.selected && item.quantity > 0);
   // One formula for the whole app: see computePriceBreakdown in utils/payment.ts.
   const {
-    base: basePrice,
+    adultUnitPrice,
+    childUnitPrice,
+    adultTotal,
+    childTotal,
+    infantTotal,
     serviceFee,
     addOns: addOnsTotal,
     subtotal,
@@ -1006,6 +1026,11 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
     finalPrice,
   } = computePriceBreakdown(pricing);
   const rawPromoCode = pricing.promoCode.trim().toUpperCase();
+  const adultCount = Math.max(0, pricing.adultCount || 0);
+  const childCount = Math.max(0, pricing.childCount || 0);
+  const infantCount = Math.max(0, pricing.infantCount || 0);
+  const totalQuotePax = adultCount + childCount + infantCount;
+  const isAdultOnlyQuote = adultCount > 0 && childCount === 0 && infantCount === 0;
 
   const { status: payStatus, paid: paidNum, remaining: remainingNum } = resolvePayment(payment, mode, finalPrice);
   const PAY_PALETTE = {
@@ -1138,13 +1163,28 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
             <div>
               <span className="font-semibold">Phạm vi báo giá: </span>
               <span className="font-normal">
-                {passengers.length} hành khách · Hành trình {isIntl ? 'Quốc tế' : 'Nội địa'}{multiSegment ? ' (Khứ hồi)' : ''}
+                {passengerScope(pricing, passengers.length)} · Hành trình {isIntl ? 'Quốc tế' : 'Nội địa'}{multiSegment ? ' (Khứ hồi)' : ''}
               </span>
             </div>
-            {pricing.showPrice && finalPrice > 0 && passengers.length > 1 ? (
-              <div className="font-tabular font-bold">
-                {formatCurrency(Math.round(finalPrice / passengers.length))} VNĐ / Khách
-              </div>
+            {pricing.showPrice && adultUnitPrice > 0 && totalQuotePax > 0 ? (
+              isAdultOnlyQuote ? (
+                <div className="font-tabular font-bold" style={{ color: '#1C1917' }}>
+                  {formatCurrency(adultUnitPrice)} VNĐ / Người lớn
+                </div>
+              ) : (
+                <div style={{ color: '#1C1917' }}>
+                  <span className="font-semibold">Đơn giá: </span>
+                  <span className="font-tabular font-bold">
+                    {[
+                      adultCount > 0 ? `${formatCurrency(adultUnitPrice)} VNĐ / Người lớn` : '',
+                      childCount > 0 ? `${formatCurrency(childUnitPrice)} VNĐ / Trẻ em` : '',
+                      infantCount > 0 ? 'Em bé: Miễn phí' : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </span>
+                </div>
+              )
             ) : null}
           </div>
         )}
@@ -1616,15 +1656,59 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
             </div>
 
             <div className="space-y-2 text-scale-base">
-              <div className="flex items-baseline justify-between gap-3">
-                <span className="font-semibold" style={{ color: '#1C1917' }}>
-                  Giá vé (đã gồm thuế, phí sân bay{isInvoice && passengers.length > 0 ? ` · ${passengers.length} vé` : ''}):
-                </span>
-                <span className="font-tabular font-normal shrink-0" style={{ color: '#1C1917' }}>
-                  {formatCurrency(basePrice)} VNĐ
-                </span>
-              </div>
-              {isInvoice && passengers.length > 1 && basePrice > 0 && (
+              {adultCount > 0 && (
+                <div className="flex items-baseline justify-between gap-3">
+                  <span className="font-normal" style={{ color: '#1C1917' }}>
+                    • Người lớn ×{adultCount}
+                  </span>
+                  <span className="font-tabular font-normal shrink-0" style={{ color: '#1C1917' }}>
+                    {formatCurrency(adultTotal)} VNĐ
+                  </span>
+                </div>
+              )}
+              {childCount > 0 && (
+                <div className="flex items-baseline justify-between gap-3">
+                  <span className="font-normal" style={{ color: '#1C1917' }}>
+                    • Trẻ em ×{childCount} (70%)
+                  </span>
+                  <span className="font-tabular font-normal shrink-0" style={{ color: '#1C1917' }}>
+                    {formatCurrency(childTotal)} VNĐ
+                  </span>
+                </div>
+              )}
+              {infantCount > 0 && (
+                <div className="flex items-baseline justify-between gap-3">
+                  <span className="font-normal" style={{ color: '#1C1917' }}>
+                    • Em bé ×{infantCount} (Miễn phí)
+                  </span>
+                  <span className="font-tabular font-normal shrink-0" style={{ color: '#1C1917' }}>
+                    {formatCurrency(infantTotal)} VNĐ
+                  </span>
+                </div>
+              )}
+              {adultUnitPrice > 0 && (
+                <div className="flex items-baseline justify-between gap-3">
+                  <span className="font-semibold" style={{ color: '#1C1917' }}>
+                    Giá vé (đã gồm thuế, phí sân bay{isInvoice && passengers.length > 0 ? ` · ${passengers.length} vé` : ''}):
+                  </span>
+                  <span className="font-tabular font-normal shrink-0" style={{ color: '#1C1917' }}>
+                    {adultCount === 0 && childCount > 0
+                      ? `${formatCurrency(childUnitPrice)} VNĐ / Trẻ em`
+                      : `${formatCurrency(adultUnitPrice)} VNĐ / Người lớn`}
+                  </span>
+                </div>
+              )}
+              {childCount > 0 && childUnitPrice > 0 && adultCount > 0 && (
+                <div className="flex items-baseline justify-between gap-3">
+                  <span className="font-normal" style={{ color: '#1C1917' }}>
+                    • Đơn giá trẻ em (70%):
+                  </span>
+                  <span className="font-tabular font-normal shrink-0" style={{ color: '#1C1917' }}>
+                    {formatCurrency(childUnitPrice)} VNĐ / Trẻ em
+                  </span>
+                </div>
+              )}
+              {isInvoice && passengers.length > 1 && adultUnitPrice > 0 && childCount === 0 && infantCount === 0 && (
                 <div className="flex items-baseline justify-between gap-3 text-scale-base" style={{ color: '#1C1917' }}>
                   <span className="font-normal">• Bình quân mỗi hành khách:</span>
                   <span className="font-tabular font-normal shrink-0">
