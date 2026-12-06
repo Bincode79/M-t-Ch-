@@ -2042,18 +2042,20 @@ export default function App() {
               </button>
             </div>
             <div className="flex flex-wrap items-center gap-1.5">
-              {Object.entries(sectionVisibility).map(([key, visible]) => (
-                <button
-                  key={key}
-                  type="button"
-                  onClick={() => toggleSection(key)}
-                  className={`btn btn-sm ${visible ? 'btn-chip-on' : 'btn-secondary'}`}
-                >
-                  {visible ? <ChevronUp className="w-3 h-3 mr-1" /> : <ChevronDown className="w-3 h-3 mr-1" />}
-                  {SECTION_LABELS[key] ?? key}
-                </button>
-              ))}
-            </div>
+              {Object.entries(sectionVisibility)
+                .filter(([key]) => mode !== 'quote' || ['quickFill', 'airline', 'flight', 'pricing', 'addOns'].includes(key))
+                .map(([key, visible]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => toggleSection(key)}
+                    className={`btn btn-sm ${visible ? 'btn-chip-on' : 'btn-secondary'}`}
+                  >
+                    {visible ? <ChevronUp className="w-3 h-3 mr-1" /> : <ChevronDown className="w-3 h-3 mr-1" />}
+                    {SECTION_LABELS[key] ?? key}
+                  </button>
+                ))}
+          </div>
           </div>
 
           {sectionVisibility.quickFill && (
@@ -2084,7 +2086,7 @@ export default function App() {
                 onGoToPreview={handleGoToPreview}
                 compactSummary={{
                   airlineName: airline.name,
-                  pnr: flight.pnr.trim().toUpperCase() || 'CHƯA CÓ',
+                  pnr: isQuote ? '' : flight.pnr.trim().toUpperCase() || 'CHƯA CÓ',
                   routeLabel: `${flight.originCode.toUpperCase()}-${flight.destCode.toUpperCase()}`,
                   passengerCount: passengers.length,
                   totalFormatted: `${formatCurrency(grandTotal)}đ`,
@@ -3311,7 +3313,7 @@ export default function App() {
             <div className="grid grid-cols-1 @min-[440px]:grid-cols-3 gap-2.5">
               <div>
                   <label className="block text-xs font-medium text-slate-900 mb-1">
-                  Giá vé gốc hãng (VNĐ)
+                  Giá vé gốc hãng — Tổng (VNĐ)
                 </label>
                 <input
                   type="text"
@@ -3373,18 +3375,18 @@ export default function App() {
               </div>
               <div className="flex flex-wrap gap-1.5">
                 {[
-                  { code: 'KM1', val: '10' },
-                  { code: 'KM2', val: '20' },
-                  { code: 'KM3', val: '30' },
+                  { code: 'KM1', type: 'amount' as const, val: '50.000', label: 'KM1 (-50k)' },
+                  { code: 'KM2', type: 'amount' as const, val: '100.000', label: 'KM2 (-100k)' },
+                  { code: 'KM3', type: 'percent' as const, val: '5', label: 'KM3 (-5%)' },
                 ].map((preset) => (
                   <button
                     key={preset.code}
                     type="button"
-                    onClick={() => applyQuickPromo(preset.code, 'percent', preset.val)}
-                    title={`Giảm ${preset.val}%`}
+                    onClick={() => applyQuickPromo(preset.code, preset.type, preset.val)}
+                    title={preset.label}
                     className="flex-1 py-2 px-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-bold text-slate-900 transition-colors whitespace-nowrap cursor-pointer"
                   >
-                    {preset.code}
+                    {preset.label}
                   </button>
                 ))}
               </div>

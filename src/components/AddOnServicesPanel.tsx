@@ -128,85 +128,83 @@ export const AddOnServicesPanel: React.FC<AddOnServicesPanelProps> = ({
           const unitNum = parseCurrency(item.unitPrice);
           const lineTotal = unitNum * item.quantity;
 
-          return (
-            <div
-              key={item.id}
-              className="rounded-[6px] border border-[#E4DFD4] bg-white p-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
-            >
-              <label className="flex items-center gap-2.5 min-w-0 flex-1 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={item.selected}
-                  onChange={() => onToggleAddOn(item.id)}
-                  className="w-4 h-4 rounded-[6px] shrink-0 cursor-pointer"
-                />
-                <span
-                  className={`w-7 h-7 rounded-[6px] flex items-center justify-center shrink-0 ${
-                    item.selected ? 'surface-brand text-white' : 'bg-white border border-[#E4DFD4] text-[#1C1917]'
-                  }`}
-                >
-                  <IconComponent className="w-3.5 h-3.5" />
-                </span>
-                <div className="min-w-0">
-                  <div className="text-xs font-normal text-[#1C1917] truncate">{item.name}</div>
-                  <div className="text-xs text-[#1C1917] font-tabular">
-                    {item.selected
-                      ? `Thành tiền: +${formatCurrency(lineTotal)} đ`
-                      : `Đơn giá gợi ý: ${formatCurrency(unitNum)} đ`}
-                  </div>
-                </div>
-              </label>
-
-              <div className="flex items-center justify-end gap-2 shrink-0 pl-6 sm:pl-0">
-                {/* Đơn giá (VNĐ) */}
-                <div className="flex items-center gap-1">
+            return (
+              <div key={item.id} className="rounded-[6px] border border-[#E4DFD4] bg-white p-2.5 grid grid-cols-1 sm:grid-cols-2 gap-2 items-start">
+                {/* Hàng 1: Checkbox + Icon + Tên (trái) | Đơn giá gợi ý (phải) */}
+                <div className="sm:col-span-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2 min-w-0">
+                <label className="flex items-center gap-2.5 min-w-0 flex-1 cursor-pointer">
                   <input
-                    type="text"
-                    aria-label={`Đơn giá ${item.name}`}
-                    value={item.unitPrice}
-                    onChange={(e) =>
-                      onUpdateAddOnPrice(item.id, formatCurrency(parseCurrency(e.target.value)))
-                    }
-                    className="w-24 rounded-[6px] border border-[#E4DFD4] bg-white px-2 py-1 text-right text-xs font-tabular font-normal text-[#1C1917]"
+                    type="checkbox"
+                    checked={item.selected}
+                    onChange={() => onToggleAddOn(item.id)}
+                    className="w-4 h-4 rounded-[6px] shrink-0 cursor-pointer"
                   />
-                  <span className="text-xs font-normal text-[#1C1917]">đ</span>
-                </div>
-
-                {/* Bộ tăng giảm số lượng */}
-                <div className="flex items-center rounded-[6px] border border-[#E4DFD4] bg-white overflow-hidden">
-                  <button
-                    type="button"
-                    aria-label={`Giảm số lượng ${item.name}`}
-                    onClick={() => onUpdateAddOnQuantity(item.id, Math.max(1, item.quantity - 1))}
-                    disabled={item.quantity <= 1}
-                    className="px-1.5 py-1 text-[#1C1917] disabled:opacity-40 cursor-pointer"
+                  <span
+                    className={`w-7 h-7 rounded-[6px] flex items-center justify-center shrink-0 ${
+                      item.selected ? 'surface-brand text-white' : 'bg-white border border-[#E4DFD4] text-[#1C1917]'
+                    }`}
                   >
-                    <Minus className="w-3 h-3" />
-                  </button>
-                  <span className="px-2 text-xs font-tabular font-normal text-[#1C1917] min-w-[24px] text-center">
-                    {item.quantity}
+                    <IconComponent className="w-3.5 h-3.5" />
                   </span>
-                  <button
-                    type="button"
-                    aria-label={`Tăng số lượng ${item.name}`}
-                    onClick={() => onUpdateAddOnQuantity(item.id, item.quantity + 1)}
-                    className="px-1.5 py-1 text-[#1C1917] cursor-pointer"
-                  >
-                    <Plus className="w-3 h-3" />
-                  </button>
+                  <div className="min-w-0">
+                    <div className="text-xs font-normal text-[#1C1917] truncate">{item.name}</div>
+                  </div>
+                </label>
+                <div className="text-xs text-[#1C1917] font-tabular text-right sm:text-left">
+                  {item.selected
+                    ? `Thành tiền: +${formatCurrency(lineTotal)} đ`
+                    : `Đơn giá gợi ý: ${formatCurrency(unitNum)} đ`}
                 </div>
-
-                {item.isCustom && (
-                  <button
-                    type="button"
-                    aria-label={`Xóa dịch vụ ${item.name}`}
-                    onClick={() => onRemoveCustomAddOn(item.id)}
-                    className="p-1.5 rounded-[6px] border border-[#E4DFD4] bg-white text-[#1C1917] cursor-pointer"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                )}
               </div>
+
+              {/* Hàng 2 trái: Ô nhập đơn giá + đ */}
+              <div className="flex items-center gap-1 min-w-0">
+                <input
+                  type="text"
+                  aria-label={`Đơn giá ${item.name}`}
+                  value={item.unitPrice}
+                  onChange={(e) =>
+                    onUpdateAddOnPrice(item.id, formatCurrency(parseCurrency(e.target.value)))
+                  }
+                  className="w-24 rounded-[6px] border border-[#E4DFD4] bg-white px-2 py-1 text-right text-xs font-tabular font-normal text-[#1C1917]"
+                />
+                <span className="text-xs font-normal text-[#1C1917]">đ</span>
+              </div>
+
+              {/* Hàng 2 phải: Bộ đếm số lượng - 1 + */}
+              <div className="flex items-center rounded-[6px] border border-[#E4DFD4] bg-white overflow-hidden ml-auto sm:ml-0">
+                <button
+                  type="button"
+                  aria-label={`Giảm số lượng ${item.name}`}
+                  onClick={() => onUpdateAddOnQuantity(item.id, Math.max(1, item.quantity - 1))}
+                  disabled={item.quantity <= 1}
+                  className="px-1.5 py-1 text-[#1C1917] disabled:opacity-40 cursor-pointer"
+                >
+                  <Minus className="w-3 h-3" />
+                </button>
+                <span className="px-2 text-xs font-tabular font-normal text-[#1C1917] min-w-[24px] text-center">
+                  {item.quantity}
+                </span>
+                <button
+                  type="button"
+                  aria-label={`Tăng số lượng ${item.name}`}
+                  onClick={() => onUpdateAddOnQuantity(item.id, item.quantity + 1)}
+                  className="px-1.5 py-1 text-[#1C1917] cursor-pointer"
+                >
+                  <Plus className="w-3 h-3" />
+                </button>
+              </div>
+
+              {item.isCustom && (
+                <button
+                  type="button"
+                  aria-label={`Xóa dịch vụ ${item.name}`}
+                  onClick={() => onRemoveCustomAddOn(item.id)}
+                  className="p-1.5 rounded-[6px] border border-[#E4DFD4] bg-white text-[#1C1917] cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              )}
             </div>
           );
         })}

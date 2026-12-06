@@ -397,7 +397,7 @@ const BankTransferBlock: React.FC<BankTransferBlockProps> = ({
                       <BpField label="Số tài khoản" value={account} mono />
                       <BpField
                         label="Số tiền"
-                        value={amountDue > 0 ? `${formatCurrency(amountDue)} VND` : '—'}
+                        value={amountDue > 0 ? `${formatCurrency(amountDue)} VNĐ` : '—'}
                         tabular
                       />
                       <BpField label="Nội dung chuyển khoản" value={transferNote} />
@@ -959,7 +959,7 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
             {pricing.showPrice && finalPrice > 0 && passengers.length > 1 && (
               <div className="text-left @min-[520px]:text-right shrink-0">
                 <div className="text-scale-base font-tabular font-bold">
-                  {formatCurrency(Math.round(finalPrice / passengers.length))} VND / Khách
+                  {formatCurrency(Math.round(finalPrice / passengers.length))} VNĐ / Khách
                 </div>
               </div>
             )}
@@ -1018,7 +1018,7 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
                         style={{ color: '#1C1917' }}
                       >
                         {PAY_PALETTE.text}
-                        {payStatus === 'partial' && payment?.paidAmount ? ` · đã trả ${payment.paidAmount} VND` : ''}
+                        {payStatus === 'partial' && payment?.paidAmount ? ` · đã trả ${payment.paidAmount} VNĐ` : ''}
                         {payMethod ? ` · ${payMethod}` : ''}
                       </span>
                     </div>
@@ -1699,14 +1699,14 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
                   Giá vé (đã gồm thuế, phí sân bay{isInvoice && passengers.length > 0 ? ` · ${passengers.length} vé` : ''}):
                 </span>
                 <span className="font-tabular font-normal shrink-0" style={{ color: '#1C1917' }}>
-                  {formatCurrency(basePrice)} VND
+                  {formatCurrency(basePrice)} VNĐ
                 </span>
               </div>
               {isInvoice && passengers.length > 1 && basePrice > 0 && (
                 <div className="flex items-baseline justify-between gap-3 text-scale-base" style={{ color: '#1C1917' }}>
                   <span className="font-normal">• Bình quân mỗi hành khách:</span>
                   <span className="font-tabular font-normal shrink-0">
-                    khoảng {formatCurrency(Math.round(finalPrice / passengers.length))} VND/khách
+                    khoảng {formatCurrency(Math.round(finalPrice / passengers.length))} VNĐ/khách
                   </span>
                 </div>
               )}
@@ -1715,7 +1715,7 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
                 <div className="flex items-baseline justify-between gap-3">
                   <span className="font-semibold" style={{ color: '#1C1917' }}>Phí dịch vụ xuất vé:</span>
                   <span className="font-tabular font-normal shrink-0" style={{ color: '#1C1917' }}>
-                    + {formatCurrency(serviceFee)} VND
+                    + {formatCurrency(serviceFee)} VNĐ
                   </span>
                 </div>
               )}
@@ -1727,7 +1727,7 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
                       Dịch vụ gia tăng ({selectedAddOns.length}):
                     </span>
                     <span className="font-tabular font-normal shrink-0" style={{ color: '#1C1917' }}>
-                      + {formatCurrency(addOnsTotal)} VND
+                      + {formatCurrency(addOnsTotal)} VNĐ
                     </span>
                   </div>
                   {selectedAddOns.map((item) => {
@@ -1743,7 +1743,7 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
                           {item.quantity > 1 ? ` (×${item.quantity})` : ''}
                         </span>
                         <span className="font-tabular font-normal shrink-0" style={{ color: '#1C1917' }}>
-                          + {formatCurrency(lineTotal)} VND
+                          + {formatCurrency(lineTotal)} VNĐ
                         </span>
                       </div>
                     );
@@ -1760,7 +1760,7 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
                     className="font-tabular font-normal shrink-0"
                     style={{ color: '#1C1917' }}
                   >
-                    - {formatCurrency(discountAmount)} VND
+                    - {formatCurrency(discountAmount)} VNĐ
                   </span>
                 </div>
               )}
@@ -1790,14 +1790,14 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
                     className="text-scale-base font-tabular line-through leading-tight"
                     style={{ color: '#1C1917', opacity: 0.7 }}
                   >
-                    {formatCurrency(subtotal)} VND
+                    {formatCurrency(subtotal)} VNĐ
                   </div>
                 )}
                 <div
                   className="text-[22px] font-tabular font-bold leading-tight mt-0.5"
                   style={{ color: airline.primary }}
                 >
-                  {formatCurrency(finalPrice)} VND
+                  {formatCurrency(finalPrice)} VNĐ
                 </div>
               </div>
             </div>
@@ -1838,12 +1838,12 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
                 <>
                   <div className="flex items-baseline justify-between text-scale-base">
                     <span className="font-semibold" style={{ color: '#1C1917' }}>Tổng giá trị hóa đơn</span>
-                    <span className="font-tabular font-normal">{formatCurrency(finalPrice)} VND</span>
+                    <span className="font-tabular font-normal">{formatCurrency(finalPrice)} VNĐ</span>
                   </div>
                   <div className="flex items-baseline justify-between text-scale-base">
                     <span className="font-semibold" style={{ color: '#1C1917' }}>Đã thanh toán{payMethod ? ` (${payMethod})` : ''}</span>
                     <span className="font-tabular font-normal">
-                      {formatCurrency(paidNum)} VND
+                      {formatCurrency(paidNum)} VNĐ
                     </span>
                   </div>
                   {payment?.gatewayResponseCode === '00' && payment.gatewayTransactionNo ? (
@@ -1865,7 +1865,7 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
                   className="font-tabular font-bold"
                   style={{ fontSize: '22px', color: '#1C1917' }}
                 >
-                  {formatCurrency(remainingNum)} VND
+                  {formatCurrency(remainingNum)} VNĐ
                 </span>
               </div>
               {visibility.amountInWords && (

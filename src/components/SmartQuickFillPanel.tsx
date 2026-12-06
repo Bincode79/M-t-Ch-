@@ -464,10 +464,12 @@ export const SmartQuickFillPanel: React.FC<SmartQuickFillPanelProps> = ({
         <div className="min-w-0 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[#1C1917]">
           <span className="font-bold text-[#1C1917]">{compactSummary.airlineName}</span>
           <span className="text-[#1C1917]">·</span>
-          <span>
-            PNR <span className="font-mono-num font-bold text-[#1C1917]">{compactSummary.pnr}</span>
-          </span>
-          <span className="text-[#1C1917]">·</span>
+          {compactSummary.pnr ? (
+            <>
+              <span>PNR <span className="font-mono-num font-bold text-[#1C1917]">{compactSummary.pnr}</span></span>
+              <span className="text-[#1C1917]">·</span>
+            </>
+          ) : null}
           <span className="font-mono-num font-normal">{compactSummary.routeLabel}</span>
           <span className="text-[#1C1917]">·</span>
           <span className="font-tabular">{compactSummary.passengerCount} hành khách</span>
