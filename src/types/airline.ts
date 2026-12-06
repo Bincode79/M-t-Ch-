@@ -177,6 +177,8 @@ export interface PricingInfo {
   adultCount: number; // Người lớn
   childCount: number; // Trẻ em (70% giá người lớn)
   infantCount: number; // Em bé (miễn phí)
+  /** Tổng giá vé trọn gói của cả đoàn đọc từ nguồn. Không phải đơn giá; chỉ dùng đối chiếu tổng tiền. */
+  totalFare?: string;
 }
 
 export interface SavedBooking {
@@ -283,6 +285,7 @@ export interface SmartParseNormalizedResult {
       | 'adultCount'
       | 'childCount'
       | 'infantCount'
+      | 'totalFare'
     >
   >;
   filledFieldsCount: number;

@@ -99,7 +99,11 @@ Quy tắc trích xuất chính xác:
    - requestedPassengerCount: nếu văn bản nói "đặt 2 vé", "3 khách", "2 người lớn"..., điền tổng số khách tương ứng vào trường này; nếu không rõ, đặt bằng số lượng hành khách tìm được (hoặc 0 nếu không có thông tin khách).
 4. Giá vé (pricing):
    - Quy đổi tiếng lóng tiền Việt sang số nguyên VNĐ: "4tr250" / "4.25tr" -> 4250000; "250k" -> 250000; "1.500.000" -> 1500000.
-   - basePrice là TỔNG tiền vé (đã gồm thuế, phí sân bay) cho toàn bộ hành khách trên booking; không cộng trùng serviceFee vào basePrice. Nếu ảnh chỉ ghi đơn giá/khách kèm số lượng khách, nhân thành tổng giá vé.
+   - totalFare là TỔNG giá vé trọn gói của TẤT CẢ hành khách trong booking (ví dụ dòng "Tổng giá vé: 11,620,000 đ"). adultUnitPrice là đơn giá trọn gói của MỘT người lớn (ví dụ "Người lớn: 4,300,000 đ/khách" hoặc "Giá vé: 4,300,000"). TUYỆT ĐỐI KHÔNG gán totalFare vào adultUnitPrice khi booking có từ 2 khách trở lên.
+   - Nếu nguồn chỉ ghi tổng giá vé cả đoàn: điền totalFare, để trống adultUnitPrice, KHÔNG tự chia (hệ thống suy ngược theo cơ cấu khách).
+   - Nếu nguồn chỉ ghi đơn giá mỗi khách: điền adultUnitPrice và để trống totalFare, trừ khi nguồn ghi rõ tổng thì điền cả hai.
+   - totalFare và adultUnitPrice KHÔNG gồm serviceFee (phí xuất vé/dịch vụ) và không trừ giảm giá.
+   - basePrice chỉ dùng khi chỉ xác định được một con số và không rõ là tổng hay đơn giá; không đặt tổng cả đoàn vào basePrice.
    - Nếu có "giảm 250k" -> discountType: "amount", discountVal: 250000. Nếu "giảm 10%" hoặc "giảm 12,5%" -> discountType: "percent", discountVal: 10 (hoặc 12.5).
    - Nếu có phí xuất vé / phí dịch vụ -> serviceFee.
    - Trích xuất cơ cấu số lượng hành khách vào adultCount (người lớn), childCount (trẻ em), infantCount (trẻ sơ sinh) khi đầu vào có ghi rõ (vd: "Vé người lớn x N", "Vé trẻ em x N", "Vé trẻ sơ sinh x N").
@@ -194,6 +198,10 @@ const SMART_PARSE_RESPONSE_SCHEMA = {
     pricing: {
       type: Type.OBJECT,
       properties: {
+        /** Đơn giá trọn gói của một người lớn. */
+        adultUnitPrice: { type: Type.INTEGER },
+        /** Tổng giá vé trọn gói của cả đoàn, không phải đơn giá. */
+        totalFare: { type: Type.INTEGER },
         basePrice: { type: Type.INTEGER },
         serviceFee: { type: Type.INTEGER },
         promoCode: { type: Type.STRING },

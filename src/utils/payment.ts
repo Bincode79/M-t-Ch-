@@ -40,10 +40,27 @@ export function computePriceBreakdown(pricing: PricingInfo): PriceBreakdown {
   const childCount = Math.max(0, pricing.childCount || 0);
   const infantCount = Math.max(0, pricing.infantCount || 0);
 
-  const adultUnitPrice = base;
-  const childUnitPrice = Math.round(base * 0.7);
-  const adultTotal = adultCount * adultUnitPrice;
-  const childTotal = childCount * childUnitPrice;
+  // "Tổng giá vé cả đoàn" must never be used as a unit price: doing so multiplies the group
+  // total by the passenger weight (2 người lớn + 1 trẻ em turned 11.620.000 into 31.374.000).
+  const totalFare = parseCurrency(pricing.totalFare || '');
+  const groupWeight = adultCount + childCount * 0.7;
+
+  let adultUnitPrice = base;
+  let childUnitPrice = Math.round(base * 0.7);
+  let adultTotal = adultCount * adultUnitPrice;
+  let childTotal = childCount * childUnitPrice;
+
+  if (totalFare > 0 && groupWeight > 0) {
+    adultUnitPrice = Math.round(totalFare / groupWeight);
+    childUnitPrice = Math.round(adultUnitPrice * 0.7);
+    adultTotal = adultCount * adultUnitPrice;
+    childTotal = childCount * childUnitPrice;
+    // Absorb the few hundred đồng of rounding so the fare lines add up to the source total.
+    const rounding = totalFare - (adultTotal + childTotal);
+    if (adultCount > 0) adultTotal += rounding;
+    else childTotal += rounding;
+  }
+
   const infantTotal = 0;
 
   const subtotal = adultTotal + childTotal + infantTotal + serviceFee + addOns;

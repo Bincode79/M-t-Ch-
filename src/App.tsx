@@ -1059,6 +1059,7 @@ export default function App() {
                 promoCode: '',
                 discountType: 'amount',
                 discountVal: '0',
+                totalFare: '',
                 adultCount: resolvedAdultCount,
                 childCount: resolvedChildCount,
                 infantCount: resolvedInfantCount,
@@ -1073,6 +1074,7 @@ export default function App() {
               promoCode: result.pricingUpdates.promoCode ?? '',
               discountType: result.pricingUpdates.discountType ?? 'amount',
               discountVal: result.pricingUpdates.discountVal ?? '0',
+              totalFare: result.pricingUpdates.totalFare ?? '',
               adultCount: resolvedAdultCount,
               childCount: resolvedChildCount,
               infantCount: resolvedInfantCount,
@@ -1563,7 +1565,12 @@ export default function App() {
   // Pricing handlers
   const handleCurrencyFieldChange = (field: 'basePrice' | 'serviceFee', rawVal: string) => {
     const num = parseCurrency(rawVal);
-    setPricing((prev) => ({ ...prev, [field]: formatCurrency(num) }));
+    setPricing((prev) => ({
+      ...prev,
+      [field]: formatCurrency(num),
+      // Sửa tay đơn giá thì bỏ tổng cả đoàn đã đọc từ nguồn, nếu không tổng đó sẽ đè lại giá vừa nhập.
+      ...(field === 'basePrice' ? { totalFare: '' } : {}),
+    }));
   };
 
   const handleDiscountTypeChange = (nextType: DiscountType) => {
@@ -3397,7 +3404,7 @@ export default function App() {
             <div className="grid grid-cols-1 @min-[440px]:grid-cols-3 gap-2.5">
               <div>
                   <label className="block text-xs font-medium text-slate-900 mb-1">
-                  Giá vé gốc hãng — Tổng (VNĐ)
+                  Giá vé gốc hãng — 1 người lớn (VNĐ)
                 </label>
                 <input
                   type="text"

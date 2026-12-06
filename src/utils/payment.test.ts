@@ -151,6 +151,26 @@ const childRoundingBreakdown = computePriceBreakdown(
 check('child-only childUnitPrice rounds to nearest VND', childRoundingBreakdown.childUnitPrice, 700_001);
 check('child-only childTotal multiplies childUnitPrice', childRoundingBreakdown.childTotal, 1_400_002);
 
+// --- group total fare (never treated as one adult's price) -------------------------------
+const groupTotal = computePriceBreakdown(
+  pricing({ totalFare: '11.620.000', adultCount: 2, childCount: 1, infantCount: 0, serviceFee: '', discountVal: '0' }),
+);
+check('group total is not multiplied by passenger weight', groupTotal.adultTotal + groupTotal.childTotal, 11_620_000);
+check('group total keeps grand total equal to totalFare', groupTotal.finalPrice, 11_620_000);
+check('group total derives one adult unit price', groupTotal.adultUnitPrice, 4_303_704);
+check('group total derives child unit price at 70%', groupTotal.childUnitPrice, 3_012_593);
+
+const groupRounding = computePriceBreakdown(
+  pricing({ totalFare: '1.000.001', adultCount: 2, childCount: 1, serviceFee: '', discountVal: '0' }),
+);
+check('group rounding difference is absorbed into the adult line', groupRounding.adultTotal + groupRounding.childTotal, 1_000_001);
+check('group rounding keeps grand total exact', groupRounding.finalPrice, 1_000_001);
+
+const unitPriceOnly = computePriceBreakdown(
+  pricing({ basePrice: '4.300.000', adultCount: 2, childCount: 1, serviceFee: '', discountVal: '0' }),
+);
+check('adult unit price still multiplies without a totalFare', unitPriceOnly.finalPrice, 2 * 4_300_000 + Math.round(4_300_000 * 0.7));
+
 // --- resolvePayment ---------------------------------------------------------------------
 const price = 4_400_000;
 for (const mode of ['quote', 'confirm', 'pnr', 'eticket', 'boarding', 'invoice'] as const) {

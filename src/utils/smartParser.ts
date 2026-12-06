@@ -1234,6 +1234,9 @@ export function parseSmartTextOffline(
   const genericPriceRegex =
     /(?:^|[\s,|])(\d+(?:[.,]\d+)?\s*(?:triệu|trieu|tr)(?:\s*\d{1,3})?|\d{1,3}(?:[.,]\d{3})+\s*k|\b\d{3,4}\s*k|\d{1,3}(?:[.,]\d{3}){2,3})(?:\s*(?:VNĐ|VND|Đ))?/gi;
   let priceToken = basePriceExplicit?.[1];
+  let priceTokenIndex = basePriceExplicit
+    ? (basePriceExplicit.index ?? 0) + basePriceExplicit[0].indexOf(basePriceExplicit[1])
+    : -1;
   if (!priceToken) {
     for (const m of raw.matchAll(genericPriceRegex)) {
       const matchIdx = m.index ?? 0;
@@ -1243,14 +1246,27 @@ export function parseSmartTextOffline(
       }
       if (parseVietnameseMoneyToken(m[1]) >= 100_000) {
         priceToken = m[1];
+        priceTokenIndex = matchIdx + m[0].indexOf(m[1]);
         break;
       }
     }
   }
+
+  const paxCounts = extractPassengerCountsFromText(raw);
+  const groupWeight = (paxCounts.adultCount ?? 0) + (paxCounts.childCount ?? 0) * 0.7;
+
   if (priceToken) {
     const val = parseVietnameseMoneyToken(priceToken);
     if (val >= 100_000) {
-      pricingUpdates.basePrice = formatCurrency(val);
+      const priceLabel =
+        priceTokenIndex >= 0 ? raw.slice(Math.max(0, priceTokenIndex - 24), priceTokenIndex).toLowerCase() : '';
+      // "Tổng giá vé: 11.620.000" is the whole group's fare, not one adult's price.
+      if (/(?:tổng|tong)/.test(priceLabel) && groupWeight > 0) {
+        pricingUpdates.totalFare = formatCurrency(val);
+        pricingUpdates.basePrice = formatCurrency(Math.round(val / groupWeight));
+      } else {
+        pricingUpdates.basePrice = formatCurrency(val);
+      }
       filledFieldsCount += 1;
     }
   }
@@ -1266,7 +1282,6 @@ export function parseSmartTextOffline(
     }
   }
 
-  const paxCounts = extractPassengerCountsFromText(raw);
   if (paxCounts.adultCount !== undefined) {
     pricingUpdates.adultCount = paxCounts.adultCount;
     filledFieldsCount += 1;
@@ -1590,6 +1605,10 @@ interface GeminiRawResponse {
     ticketNumber?: string;
   }>;
   pricing?: {
+    /** Đơn giá trọn gói của 1 người lớn. */
+    adultUnitPrice?: number;
+    /** Tổng giá vé của cả đoàn (adult + child + infant), không phải đơn giá. */
+    totalFare?: number;
     basePrice?: number;
     serviceFee?: number;
     promoCode?: string;
@@ -1865,9 +1884,12 @@ function normalizeGeminiPayload(
 
   const pricingUpdates: SmartParseNormalizedResult['pricingUpdates'] = {};
   const pr = raw.pricing;
+  const isPositiveMoney = (v: unknown): v is number =>
+    typeof v === 'number' && Number.isFinite(v) && v > 0;
   if (pr) {
-    if (typeof pr.basePrice === 'number' && pr.basePrice > 0) {
-      pricingUpdates.basePrice = formatCurrency(pr.basePrice);
+    if (isPositiveMoney(pr.totalFare)) {
+      // "Tổng giá vé cả đoàn": kept for the price reconciliation, never used as a unit price.
+      pricingUpdates.totalFare = formatCurrency(pr.totalFare);
       filledFieldsCount += 1;
     }
     if (typeof pr.serviceFee === 'number' && pr.serviceFee > 0) {
@@ -1918,6 +1940,24 @@ function normalizeGeminiPayload(
   const infantCount = pickCount(pr?.infantCount, textCounts.infantCount);
   if (infantCount !== undefined) {
     pricingUpdates.infantCount = infantCount;
+    filledFieldsCount += 1;
+  }
+
+  // Đơn giá 1 người lớn: never copy a group total into it. When the source gives the group total,
+  // spread it back by passenger weight (adult 1, child 0.7, infant free) so the ticket total stays
+  // equal to the document instead of being multiplied by the group size.
+  const groupWeight = (adultCount ?? 0) + (childCount ?? 0) * 0.7;
+  const totalFareValue = isPositiveMoney(pr?.totalFare)
+    ? pr.totalFare
+    : parseCurrency(pricingUpdates.totalFare || '');
+  if (totalFareValue > 0 && groupWeight > 0) {
+    pricingUpdates.basePrice = formatCurrency(Math.round(totalFareValue / groupWeight));
+    filledFieldsCount += 1;
+  } else if (isPositiveMoney(pr?.adultUnitPrice)) {
+    pricingUpdates.basePrice = formatCurrency(pr.adultUnitPrice);
+    filledFieldsCount += 1;
+  } else if (isPositiveMoney(pr?.basePrice)) {
+    pricingUpdates.basePrice = formatCurrency(pr.basePrice);
     filledFieldsCount += 1;
   }
 

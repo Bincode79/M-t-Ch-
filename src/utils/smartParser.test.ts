@@ -57,6 +57,19 @@ function discountOf(raw: string) {
 check('discount 10%', discountOf('Giảm 10%'), { discountType: 'percent', discountVal: '10' });
 check('discount 250k amount', discountOf('Giảm 250k'), { discountType: 'amount', discountVal: '250.000' });
 
+// 3b. Tổng giá vé cả đoàn không được dùng làm đơn giá 1 người lớn
+const groupTotalText = parseSmartTextOffline(
+  'VN245 SGN-HAN 25/12/2026\n2 người lớn, 1 trẻ em\nTổng giá vé: 11.620.000 đ',
+  'VNA',
+);
+check('text group total is kept as totalFare', groupTotalText.pricingUpdates.totalFare, '11.620.000');
+check('text group total derives one adult unit price', groupTotalText.pricingUpdates.basePrice, '4.303.704');
+check(
+  'text group counts stay from the source',
+  [groupTotalText.pricingUpdates.adultCount, groupTotalText.pricingUpdates.childCount],
+  [2, 1],
+);
+
 // 4. Phân tích chuyến bay nội địa
 const vnDomestic = parseSmartTextOffline(
   'Vietnam Airlines VN245 | Economy Lite | PNR: K8M9P2 | HAN - SGN | 08:30 - 10:40 | 25/12/2026 | Giá vé: 2.890.000 VND',
@@ -517,6 +530,32 @@ async function runAsyncChecks() {
     check('Gemini TPE resolves city', geminiFlight.flightUpdates.destCity, 'Đài Bắc');
     check('Gemini ISO date converts to Ngày DD/MM/YYYY', geminiFlight.flightUpdates.date, 'Ngày 25/12/2026');
     check('Gemini decimal discount preserves 12.5', geminiFlight.pricingUpdates.discountVal, '12.5');
+
+    globalThis.fetch = (async () =>
+      new Response(
+        JSON.stringify({
+          source: 'gemini',
+          data: {
+            documentKind: 'booking',
+            airline: 'VNA',
+            pricing: { totalFare: 11620000, adultCount: 2, childCount: 1, infantCount: 0 },
+            passengers: [{ name: 'NGUYEN VAN A', gender: 'Nam' }],
+          },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )) as typeof fetch;
+
+    const geminiGroup = await runSmartQuickFillParse({
+      text: '',
+      image: { mimeType: 'image/png', data: 'AAAA' },
+      fallbackAirline: 'VNA',
+    });
+    check('Gemini group total is kept as totalFare', geminiGroup.pricingUpdates.totalFare, '11.620.000');
+    check(
+      'Gemini group total is never used as one adult price',
+      geminiGroup.pricingUpdates.basePrice,
+      '4.303.704',
+    );
 
     globalThis.fetch = (async () =>
       new Response(
