@@ -1434,8 +1434,8 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
             }}
           >
             {segments.map((segment, index) => {
-              const checkedBag = parseBaggageAllowance(segment.baggageChecked);
-              const carryBag = parseBaggageAllowance(segment.baggageCarry);
+              const checkedBag = parseBaggageAllowance(segment.baggageChecked || '1 KIỆN / 23KG');
+              const carryBag = parseBaggageAllowance(segment.baggageCarry || '1 KIỆN / 10KG');
               return (
               <React.Fragment key={index}>
                 {multiSegment && (
