@@ -41,7 +41,7 @@ export const AIRLINES: Record<AirlineCode, AirlineConfig> = {
     accentRgb: '226, 176, 7',
     theme: { titleFont: 'serif', band: 'solid', radius: 6, topStripe: 7, accentStripe: 3, accentRule: true },
     defaultBaggageChecked: '1 KIỆN / 23KG',
-    defaultBaggageCarry: '1 KIỆN / 12KG',
+    defaultBaggageCarry: '1 KIỆN / 10KG',
   },
   VJ: {
     code: 'VJ',
@@ -89,7 +89,7 @@ export const AIRLINES: Record<AirlineCode, AirlineConfig> = {
       '• Sun PhuQuoc Airways: Vui lòng kiểm tra điều kiện vé, hành lý và giờ làm thủ tục theo thông tin xác nhận chính thức của hãng.',
     fareClasses: [
       { label: 'Saver Max', cabin: 'Economy Saver Max', checked: '0KG (MUA THÊM)', carry: '7KG XÁCH TAY' },
-      { label: 'Saver / Smart', cabin: 'Economy Smart', checked: '20KG KÝ GỬI', carry: '7KG XÁCH TAY' },
+      { label: 'Saver / Smart', cabin: 'Economy Smart', checked: '1 KIỆN / 23KG', carry: '7KG XÁCH TAY' },
       { label: 'Economy Flex', cabin: 'Economy Flex', checked: '25KG KÝ GỬI', carry: '7KG XÁCH TAY' },
       { label: 'Business', cabin: 'Business Smart', checked: '30KG KÝ GỬI', carry: '14KG XÁCH TAY' },
     ],
@@ -104,7 +104,7 @@ export const AIRLINES: Record<AirlineCode, AirlineConfig> = {
     secondaryRgb: '143, 24, 37',
     accentRgb: '233, 184, 32',
     theme: { titleFont: 'sans', band: 'tint', radius: 12, topStripe: 6, accentStripe: 0, accentRule: false },
-    defaultBaggageChecked: '20KG KÝ GỬI',
+    defaultBaggageChecked: '1 KIỆN / 23KG',
     defaultBaggageCarry: '7KG XÁCH TAY',
   },
   VU: {
@@ -121,7 +121,7 @@ export const AIRLINES: Record<AirlineCode, AirlineConfig> = {
       '• Vietravel Airlines: Quầy làm thủ tục đóng trước 40 phút (nội địa) / 50 phút (quốc tế). Hỗ trợ check-in online qua vietravelairlines.com.',
     fareClasses: [
       { label: 'Phổ thông Eco', cabin: 'Phổ thông (Eco)', checked: '0KG (MUA THÊM)', carry: '7KG XÁCH TAY' },
-      { label: 'Tiêu chuẩn', cabin: 'Phổ thông Tiêu chuẩn', checked: '20KG KÝ GỬI', carry: '7KG XÁCH TAY' },
+      { label: 'Tiêu chuẩn', cabin: 'Phổ thông Tiêu chuẩn', checked: '23KG KÝ GỬI', carry: '7KG XÁCH TAY' },
       { label: 'Linh hoạt', cabin: 'Phổ thông Linh hoạt', checked: '25KG KÝ GỬI', carry: '12KG XÁCH TAY' },
     ],
     primary: '#0E2A4A',
@@ -135,7 +135,7 @@ export const AIRLINES: Record<AirlineCode, AirlineConfig> = {
     secondaryRgb: '8, 26, 48',
     accentRgb: '245, 183, 0',
     theme: { titleFont: 'serif', band: 'solid', radius: 2, topStripe: 6, accentStripe: 2, accentRule: true },
-    defaultBaggageChecked: '20KG KÝ GỬI',
+    defaultBaggageChecked: '23KG KÝ GỬI',
     defaultBaggageCarry: '7KG XÁCH TAY',
   },
   BL: {
@@ -227,7 +227,7 @@ const INITIAL_SEGMENT: FlightSegment = {
   aircraft: 'Airbus A321',
   cabin: 'Economy Lite (NOXAS)',
     baggageChecked: '1 KIỆN / 23KG',
-    baggageCarry: '1 KIỆN / 12KG',
+    baggageCarry: '1 KIỆN / 10KG',
 };
 
 export const INITIAL_FLIGHT_INFO: FlightInfo = {
@@ -249,7 +249,7 @@ export const INITIAL_FLIGHT_INFO: FlightInfo = {
   aircraft: 'Airbus A321',
   cabin: 'Economy Lite (NOXAS)',
   baggageChecked: '1 KIỆN / 23KG',
-  baggageCarry: '1 KIỆN / 12KG',
+  baggageCarry: '1 KIỆN / 10KG',
   qrCustomData: '',
 };
 

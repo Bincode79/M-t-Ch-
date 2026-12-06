@@ -12,6 +12,7 @@ napas.png ("napas 247")
   Source: https://napas.com.vn
   Asset: https://minisiteb.qltns.mediacdn.vn/minisite/napas/assets/image/service-logo-1.png
 
-banks/970436.png (Vietcombank, file name = bank BIN used by bankBinFromName)
-  Source: https://vietqr.net (NAPAS VietQR portal bank list)
-  Asset: https://vietqr.net/portal-service/resources/icons/VCB.png
+banks/{bin}.png (file name = NAPAS BIN from bankBinFromName)
+  Source: https://vietqr.net portal icons
+  970436 VCB, 970415 ICB, 970418 BIDV, 970405 VBA, 970407 TCB, 970422 MB,
+  970416 ACB, 970432 VPB, 970423 TPB, 970403 STB, 970441 VIB, 970443 SHB, 970448 OCB

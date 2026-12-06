@@ -110,7 +110,7 @@ export function addReturnSegment(flight: FlightInfo, airlineCode?: AirlineCode):
     aircraft: last.aircraft,
     cabin: last.cabin,
     baggageChecked: last.baggageChecked || defaults.baggageChecked || '1 KIỆN / 23KG',
-    baggageCarry: last.baggageCarry || defaults.baggageCarry || '1 KIỆN / 12KG',
+    baggageCarry: last.baggageCarry || defaults.baggageCarry || '1 KIỆN / 10KG',
   };
   return { ...flight, segments: [...list, next] };
 }

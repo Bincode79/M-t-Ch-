@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { BookUser, Check, Pencil, Plus, Search, Trash2, UserPlus, X } from 'lucide-react';
+import { BookUser, Check, Pencil, Plus, Search, Sparkles, Trash2, UserPlus, X } from 'lucide-react';
 import { RouteType, SavedContact } from '../types/airline';
+import { parseSmartTextOffline } from '../utils/smartParser';
 
 interface AddressBookModalProps {
   isOpen: boolean;
@@ -41,6 +42,8 @@ export const AddressBookModal: React.FC<AddressBookModalProps> = ({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [formData, setFormData] = useState<Omit<SavedContact, 'id' | 'updatedAt'>>(EMPTY_FORM);
   const [formError, setFormError] = useState<string | null>(null);
+  const [quickText, setQuickText] = useState('');
+  const [quickHint, setQuickHint] = useState<string | null>(null);
 
   useEffect(() => {
     if (isOpen) {
@@ -50,6 +53,8 @@ export const AddressBookModal: React.FC<AddressBookModalProps> = ({
       setEditingId(null);
       setFormData(EMPTY_FORM);
       setFormError(null);
+      setQuickText('');
+      setQuickHint(null);
     }
   }, [isOpen]);
 
@@ -82,7 +87,46 @@ export const AddressBookModal: React.FC<AddressBookModalProps> = ({
     setEditingId(null);
     setFormData(EMPTY_FORM);
     setFormError(null);
+    setQuickText('');
+    setQuickHint(null);
     setShowEditor(true);
+  };
+
+  const applyQuickFill = (raw: string) => {
+    const text = raw.trim();
+    if (!text) {
+      setFormError('Dán họ tên, CCCD, hộ chiếu hoặc số điện thoại rồi bấm Điền nhanh.');
+      setQuickHint(null);
+      return;
+    }
+    const parsed = parseSmartTextOffline(text, 'VNA');
+    const pax = parsed.passengers[0];
+    const hasIdentity = Boolean(
+      pax?.name || pax?.idNumber || pax?.passportNumber || pax?.phone || pax?.dob,
+    );
+    if (!pax || !hasIdentity) {
+      setFormError(
+        'Chưa nhận ra thông tin. Thử: NGUYEN VAN AN nam, CCCD 001090012345, HC C9123456 hết hạn 15/08/2033, sinh 12/05/1988, SĐT 0912345678.',
+      );
+      setQuickHint(null);
+      return;
+    }
+    const noteMatch = text.match(
+      /(?:ghi\s*chú|ghi\s*chu|thẻ\s*hội\s*viên|the\s*hoi\s*vien|lotusmiles|bông\s*sen)\s*[:\-–]?\s*([^\n]{2,80})/i,
+    );
+    setFormData((prev) => ({
+      ...prev,
+      name: pax.name?.trim() ? pax.name.trim().toUpperCase() : prev.name,
+      gender: pax.gender || prev.gender,
+      idNumber: pax.idNumber || prev.idNumber,
+      passportNumber: (pax.passportNumber || prev.passportNumber).toUpperCase(),
+      passportExpiry: pax.passportExpiry || prev.passportExpiry,
+      dob: pax.dob || prev.dob,
+      phone: pax.phone || prev.phone,
+      note: noteMatch?.[1]?.trim() || prev.note,
+    }));
+    setFormError(null);
+    setQuickHint('Đã điền các ô nhận ra được. Kiểm tra lại trước khi lưu vào sổ.');
   };
 
   const openEditForm = (contact: SavedContact) => {
@@ -213,6 +257,39 @@ export const AddressBookModal: React.FC<AddressBookModalProps> = ({
                   {formError}
                 </div>
               )}
+
+              <div className="rounded-[6px] border border-[#E4DFD4] bg-[#F7F4EC] p-3 space-y-2">
+                <label htmlFor="address-book-quick-fill" className="block text-xs font-semibold text-[#1C1917]">
+                  Nhập nhanh
+                </label>
+                <textarea
+                  id="address-book-quick-fill"
+                  value={quickText}
+                  onChange={(e) => setQuickText(e.target.value)}
+                  onPaste={(e) => {
+                    const pasted = e.clipboardData.getData('text');
+                    if (!pasted.trim()) return;
+                    e.preventDefault();
+                    setQuickText(pasted);
+                    applyQuickFill(pasted);
+                  }}
+                  rows={3}
+                  placeholder="Dán một dòng: NGUYEN VAN AN nam, CCCD 001090012345, hộ chiếu C9123456 hết hạn 15/08/2033, sinh 12/05/1988, SĐT 0912345678, thẻ hội viên VN123456"
+                  className="w-full rounded-[6px] border border-[#E4DFD4] bg-white px-2.5 py-2 text-xs text-[#1C1917] leading-snug"
+                  style={{ minHeight: '72px' }}
+                />
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => applyQuickFill(quickText)}
+                    className="btn btn-sm btn-primary"
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    Điền nhanh
+                  </button>
+                  {quickHint && <span className="text-xs text-[#047857]">{quickHint}</span>}
+                </div>
+              </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                 <div className="sm:col-span-2">

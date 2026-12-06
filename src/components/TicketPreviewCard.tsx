@@ -1,5 +1,4 @@
-import React, { useLayoutEffect } from 'react';
-import { Plane } from 'lucide-react';
+import React, { useEffect, useLayoutEffect, useState } from 'react';
 import QRCode from 'qrcode';
 import {
   AgencyConfig,
@@ -7,6 +6,7 @@ import {
   AppMode,
   BoardingPassInfo,
   FlightInfo,
+  FlightSegment,
   Passenger,
   PassengerPrivacyConfig,
   PaymentInfo,
@@ -24,11 +24,13 @@ import {
 } from '../utils/formatters';
 import { effectiveSegments, segmentLabel } from '../utils/segments';
 import { parseBaggageAllowance } from '../utils/baggage';
-import { buildVietQrPayload } from '../utils/vietqr';
+import { bankBinFromName, buildVietQrPayload, officialBankLabel } from '../utils/vietqr';
+import { formatPaymentCountdown, parsePaymentDeadline } from '../utils/paymentDeadline';
 import { computePriceBreakdown, resolvePayment } from '../utils/payment';
 import { code128Width, encodeCode128B } from '../utils/code128';
 import {
   buildDocNumber,
+  buildInternalRef,
   buildTransferNote,
   formatDateTimeVN,
   formatDateVN,
@@ -193,28 +195,65 @@ const TicketQrCodeSvg: React.FC<{ payload: string; px?: number }> = ({ payload, 
   );
 };
 
-// Section band look differs per airline (solid / outline / tint) — see AirlineConfig.theme.
-function bandStyle(airline: AirlineConfig): React.CSSProperties {
-  return { ...bandBase(airline), minHeight: '38px', boxSizing: 'border-box' };
-}
-
-function bandBase(airline: AirlineConfig): React.CSSProperties {
-  const t = airline.theme;
+// Section bands follow AirlineConfig.theme: solid brand bar, tinted bar, or outline.
+function bandStyle(airline: AirlineConfig, flush = false): React.CSSProperties {
+  const theme = airline.theme;
+  const radius = flush ? '0' : `${theme.radius}px`;
+  const shared = {
+    borderRadius: radius,
+    minHeight: '38px',
+    boxSizing: 'border-box' as const,
+  };
+  if (theme.band === 'solid') {
+    return {
+      ...shared,
+      backgroundColor: airline.primary,
+      color: '#FFFFFF',
+      '--band-fg': '#FFFFFF',
+      '--band-pill-bg': 'rgba(255,255,255,0.16)',
+      '--band-pill-fg': '#FFFFFF',
+      '--band-pill-bd': 'rgba(255,255,255,0.5)',
+    } as React.CSSProperties;
+  }
+  if (theme.band === 'tint') {
+    return {
+      ...shared,
+      backgroundColor: airline.soft,
+      color: '#1C1917',
+      borderLeft: `4px solid ${airline.accent}`,
+      '--band-fg': '#1C1917',
+      '--band-pill-bg': '#FFFFFF',
+      '--band-pill-fg': '#1C1917',
+      '--band-pill-bd': airline.border,
+    } as React.CSSProperties;
+  }
   return {
+    ...shared,
     backgroundColor: '#FFFFFF',
     color: '#1C1917',
-    borderBottom: `2px solid ${airline.primary}`,
-    borderLeft: `3px solid ${airline.accent}`,
-    borderRadius: '0',
+    border: `1px solid ${airline.primary}`,
     '--band-fg': '#1C1917',
-    '--band-pill-bg': '#FFFFFF',
+    '--band-pill-bg': airline.soft,
     '--band-pill-fg': '#1C1917',
-    '--band-pill-bd': '#D6D3D1',
+    '--band-pill-bd': airline.border,
   } as React.CSSProperties;
 }
 
 function titleFontStyle(airline: AirlineConfig): React.CSSProperties {
-  return { fontFamily: 'Arial, "Helvetica Neue", sans-serif', fontWeight: 700 };
+  if (airline.theme.titleFont === 'serif') {
+    return { fontFamily: '"Source Serif 4", Georgia, serif', fontWeight: 700 };
+  }
+  return { fontFamily: '"Be Vietnam Pro", Arial, "Helvetica Neue", sans-serif', fontWeight: 700 };
+}
+
+function ruledSheet(radiusPx = 0): React.CSSProperties {
+  return {
+    border: '1px solid #1C1917',
+    borderRadius: radiusPx,
+    backgroundColor: '#FFFFFF',
+    color: '#1C1917',
+    overflow: 'hidden',
+  };
 }
 
 const BandPill: React.FC<{ children: React.ReactNode }> = ({ children }) => (
@@ -315,6 +354,66 @@ const VietQrMark: React.FC<{ height?: number }> = ({ height = 16 }) => {
   );
 };
 
+const napasLogoFiles = import.meta.glob('../assets/logos/napas.png', {
+  eager: true,
+  import: 'default',
+  query: '?url',
+}) as Record<string, string>;
+const napasLogoUrl = Object.values(napasLogoFiles)[0];
+
+const NapasMark: React.FC<{ height?: number }> = ({ height = 16 }) =>
+  napasLogoUrl ? (
+    <img src={napasLogoUrl} alt="NAPAS 247" style={{ height: `${height}px`, width: 'auto', display: 'block' }} />
+  ) : null;
+
+const bankBinLogoFiles = import.meta.glob('../assets/logos/banks/*.png', {
+  eager: true,
+  import: 'default',
+  query: '?url',
+}) as Record<string, string>;
+
+function bankBinLogoUrl(bin: string): string | undefined {
+  if (!bin) return undefined;
+  return Object.entries(bankBinLogoFiles).find(([path]) => path.endsWith(`/${bin}.png`))?.[1];
+}
+
+const BankMark: React.FC<{ bin: string; name: string; height?: number }> = ({ bin, name, height = 18 }) => {
+  const url = bankBinLogoUrl(bin);
+  if (!url) return null;
+  return (
+    <img
+      src={url}
+      alt={name}
+      style={{ height: `${height}px`, width: 'auto', maxWidth: '88px', objectFit: 'contain', display: 'block' }}
+    />
+  );
+};
+
+const PaymentCountdown: React.FC<{ deadlineMs: number | null }> = ({ deadlineMs }) => {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (deadlineMs == null) return undefined;
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [deadlineMs]);
+  if (deadlineMs == null) return null;
+  const remaining = deadlineMs - now;
+  const urgent = remaining <= 60 * 60 * 1000;
+  return (
+    <div className="min-w-0">
+      <div className="text-scale-base font-semibold leading-tight" style={{ color: '#1C1917' }}>
+        Thời gian thanh toán
+      </div>
+      <div
+        className="font-tabular text-scale-base font-normal leading-snug"
+        style={{ color: urgent ? '#B91C1C' : '#1C1917' }}
+      >
+        {formatPaymentCountdown(remaining)}
+      </div>
+    </div>
+  );
+};
+
 // Account number that shipped as sample data; a QR built from it must say it is not for real transfers.
 const SAMPLE_BANK_ACCOUNT_DIGITS = '0071001234567';
 
@@ -331,6 +430,8 @@ interface BankTransferBlockProps {
   showBankTransfer: boolean;
   showOnlinePayment: boolean;
   payment?: PaymentInfo;
+  payStatus: 'unpaid' | 'partial' | 'paid';
+  deadlineText: string;
 }
 
 // Bank transfer details + static VietQR from the receiving bank account (and VNPAY status when present).
@@ -342,10 +443,13 @@ const BankTransferBlock: React.FC<BankTransferBlockProps> = ({
   showBankTransfer,
   showOnlinePayment,
   payment,
+  payStatus,
+  deadlineText,
 }) => {
   const gatewayUrl = payment?.gatewayUrl?.trim() || '';
-  const hasLink = showOnlinePayment && Boolean(gatewayUrl) && payment?.gatewayAmount === amountDue && amountDue > 0;
-  // Only claim the gateway verified the payment when a signed callback came back successful.
+  const isVnpay = /vnpay/i.test(payment?.method || '');
+  const gatewayReady = Boolean(gatewayUrl) && payment?.gatewayAmount === amountDue && amountDue > 0;
+  const hasLink = showOnlinePayment && gatewayReady;
   const gatewayVerified = payment?.gatewayResponseCode === '00';
   const gatewayExpiry = formatGatewayExpiry(payment?.gatewayExpires);
   if (!showBankTransfer && !hasLink) return null;
@@ -353,32 +457,44 @@ const BankTransferBlock: React.FC<BankTransferBlockProps> = ({
   const account = agency.bankAccountNumber.trim();
   const holder = agency.bankAccountHolder.trim();
   const hasBank = Boolean(bankName && account);
+  const bankBin = bankBinFromName(bankName);
   const qrPayload = hasBank ? buildVietQrPayload(bankName, account) : '';
   const isSample = account.replace(/\D/g, '') === SAMPLE_BANK_ACCOUNT_DIGITS;
-  const activeQrPayload = qrPayload || (hasLink ? gatewayUrl : '');
-  const usesGatewayQr = !qrPayload && hasLink;
+  const activeQrPayload = hasLink ? gatewayUrl : qrPayload;
+  const usesGatewayQr = hasLink;
   const showQrColumn = (showBankTransfer && hasBank) || hasLink;
+  const showVnpayChannel = isVnpay || hasLink;
+  const deadlineMs = parsePaymentDeadline([payment?.gatewayExpires, deadlineText]);
+  const statusTone =
+    gatewayVerified || payStatus === 'paid'
+      ? { dot: '#059669', text: gatewayVerified ? 'Đã được VNPAY xác thực' : 'Đã thanh toán' }
+      : payStatus === 'partial'
+        ? { dot: '#D97706', text: 'Thanh toán một phần' }
+        : payment?.gatewayResponseCode
+          ? { dot: '#DC2626', text: 'Thanh toán VNPay chưa thành công' }
+          : showVnpayChannel
+            ? { dot: '#D97706', text: 'Chờ thanh toán qua VNPay' }
+            : { dot: '#D97706', text: 'Chờ thanh toán' };
 
   return (
     <div className="space-y-2">
       <div className="flex items-center justify-between gap-2 px-3.5 py-2 rounded-md" style={bandStyle(airline)}>
         <SectionTitle color={airline.primary}>Thông tin thanh toán</SectionTitle>
-        <span className="flex items-center gap-2 px-2.5 py-1 rounded-md shrink-0" style={{ backgroundColor: '#FFFFFF' }}>
-          {hasLink ? <VnpayMark height={20} /> : null}
-          {hasLink && showBankTransfer ? <span style={{ width: '1px', height: '18px', backgroundColor: '#D4CFC3' }} /> : null}
-          {showBankTransfer ? <VietQrMark height={18} /> : null}
-        </span>
       </div>
       <div
         className="px-4 py-3.5"
-        style={{ border: '1px solid #E4DFD4', borderRadius: '8px', backgroundColor: '#FFFFFF' }}
+        style={ruledSheet()}
       >
         <div className="flex flex-col @min-[520px]:flex-row items-stretch justify-between gap-4">
           <div className="min-w-0 w-full @min-[520px]:flex-1 flex flex-col justify-between gap-3">
             <div className="space-y-3">
-              <div className="flex flex-wrap items-center gap-2 text-scale-base font-bold" style={{ color: '#1C1917' }}>
-                <span>CỔNG THANH TOÁN TỰ ĐỘNG</span>
-                {hasLink ? <VnpayMark height={24} /> : null}
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-scale-base font-bold shrink-0" style={{ color: '#1C1917' }}>
+                  CỔNG THANH TOÁN TỰ ĐỘNG
+                </span>
+                <span className="flex items-center gap-2 min-w-0">
+                  <VnpayMark height={18} />
+                </span>
               </div>
 
               {showBankTransfer && !hasBank && (
@@ -393,7 +509,17 @@ const BankTransferBlock: React.FC<BankTransferBlockProps> = ({
                   {showBankTransfer && hasBank && (
                     <>
                       {holder ? <BpField label="Chủ tài khoản" value={holder} /> : null}
-                      <BpField label="Ngân hàng thụ hưởng" value={bankName} />
+                      <div className="min-w-0">
+                        <div className="text-scale-base font-semibold leading-tight" style={{ color: '#1C1917' }}>
+                          Ngân hàng thụ hưởng
+                        </div>
+                        <div className="flex items-center gap-2 min-w-0">
+                          {bankBin ? <BankMark bin={bankBin} name={officialBankLabel(bankName)} height={18} /> : null}
+                          <span className="text-scale-base font-semibold leading-snug break-words" style={{ color: '#1C1917' }}>
+                            {officialBankLabel(bankName)}
+                          </span>
+                        </div>
+                      </div>
                       <BpField label="Số tài khoản" value={account} mono />
                       <BpField
                         label="Số tiền"
@@ -403,31 +529,26 @@ const BankTransferBlock: React.FC<BankTransferBlockProps> = ({
                       <BpField label="Nội dung chuyển khoản" value={transferNote} />
                     </>
                   )}
+                  <div className="min-w-0">
+                    <div className="text-scale-base font-semibold leading-tight" style={{ color: '#1C1917' }}>
+                      Trạng thái thanh toán
+                    </div>
+                    <div
+                      className="inline-flex items-center gap-1.5 text-scale-base font-normal leading-snug break-words"
+                      style={{ color: '#1C1917' }}
+                    >
+                      <span
+                        aria-hidden="true"
+                        className="shrink-0 rounded-full"
+                        style={{ width: '8px', height: '8px', backgroundColor: statusTone.dot }}
+                      />
+                      <span>{statusTone.text}</span>
+                    </div>
+                  </div>
+                  <PaymentCountdown deadlineMs={payStatus === 'paid' || gatewayVerified ? null : deadlineMs} />
                   {hasLink && (() => {
-                    const gatewayFailed = Boolean(payment?.gatewayResponseCode) && !gatewayVerified;
-                    const gwTone = gatewayVerified
-                      ? { dot: '#059669', text: 'Đã được VNPAY xác thực' }
-                      : gatewayFailed
-                        ? { dot: '#DC2626', text: 'Thanh toán VNPAY chưa thành công' }
-                        : { dot: '#D97706', text: 'Chờ thanh toán qua VNPAY' };
                     return (
                       <>
-                        <div className="min-w-0">
-                          <div className="text-scale-base font-semibold leading-tight" style={{ color: '#1C1917' }}>
-                            Trạng thái giao dịch
-                          </div>
-                          <div
-                            className="inline-flex items-center gap-1.5 text-scale-base font-normal leading-snug break-words"
-                            style={{ color: '#1C1917' }}
-                          >
-                            <span
-                              aria-hidden="true"
-                              className="shrink-0 rounded-full"
-                              style={{ width: '8px', height: '8px', backgroundColor: gwTone.dot }}
-                            />
-                            <span>{gwTone.text}</span>
-                          </div>
-                        </div>
                         {gatewayExpiry ? <BpField label="Link thanh toán hiệu lực đến" value={gatewayExpiry} tabular /> : null}
                         {payment?.gatewayTxnRef ? <BpField label="Mã giao dịch VNPAY" value={payment.gatewayTxnRef} mono /> : null}
                       </>
@@ -437,14 +558,14 @@ const BankTransferBlock: React.FC<BankTransferBlockProps> = ({
               )}
             </div>
 
-            {hasLink && (
-              <div className="space-y-2 pt-2.5" style={{ borderTop: '1px solid #E4DFD4' }}>
+            {showVnpayChannel && (
+              <div className="space-y-2 pt-2.5" style={{ borderTop: '1px solid #1C1917' }}>
                 <div className="flex flex-wrap items-center gap-1.5">
                   {['Thẻ ATM nội địa', 'QR ngân hàng', 'Visa / Master / JCB'].map((m) => (
                     <span
                       key={m}
-                      className="text-scale-base font-semibold px-2 py-0.5 rounded-full"
-                      style={{ color: '#1C1917', backgroundColor: '#FAFAFA', border: '1px solid #E4DFD4' }}
+                      className="text-scale-base font-semibold px-2 py-0.5"
+                      style={{ color: '#1C1917', backgroundColor: '#FFFFFF', border: '1px solid #1C1917' }}
                     >
                       {m}
                     </span>
@@ -452,10 +573,12 @@ const BankTransferBlock: React.FC<BankTransferBlockProps> = ({
                 </div>
                 <p className="text-scale-base leading-snug" style={{ color: '#1C1917' }}>
                   {gatewayVerified
-                    ? 'Giao dịch đã được VNPAY xác thực thành công; vé được xuất sau khi đại lý kiểm tra lại.'
+                    ? 'Giao dịch đã được VNPay xác thực thành công; vé được xuất sau khi đại lý kiểm tra lại.'
                     : payment?.gatewayResponseCode
                       ? `Giao dịch chưa thành công (${payment.gatewayResponseCode}${payment.gatewayMessage ? ` - ${payment.gatewayMessage}` : ''}). Vui lòng thanh toán lại hoặc liên hệ đại lý.`
-                      : 'Quét mã QR bên cạnh hoặc mở link VNPAY để thanh toán; sau khi hoàn tất, đại lý kiểm tra giao dịch và xuất vé cho quý khách.'}
+                      : hasLink
+                        ? 'Quét mã QR VNPay bên cạnh. Sau khi thanh toán thành công, đại lý kiểm tra giao dịch và xuất vé.'
+                        : 'Thanh toán tự động qua VNPay. Bấm “Tạo link thanh toán VNPay” để hiện mã QR cổng thanh toán; khách cũng có thể chuyển khoản theo số tài khoản bên trên.'}
                 </p>
               </div>
             )}
@@ -465,39 +588,38 @@ const BankTransferBlock: React.FC<BankTransferBlockProps> = ({
             <div
               className={`shrink-0 w-full flex flex-col items-center justify-center gap-2 p-3 ${usesGatewayQr ? '@min-[520px]:w-[232px]' : '@min-[520px]:w-[196px]'}`}
               style={{
-                backgroundColor: '#FAFAFA',
-                border: '1px solid #E4DFD4',
+                backgroundColor: '#FFFFFF',
+                border: '1px solid #1C1917',
                 borderTop: `3px solid ${airline.primary}`,
-                borderRadius: '10px',
               }}
             >
               <span className="text-scale-base font-bold text-center leading-tight" style={{ color: '#1C1917' }}>
-                {hasLink ? 'Quét để thanh toán' : 'QR chuyển khoản'}
+                {hasLink ? 'Quét VNPay để thanh toán' : 'QR chuyển khoản'}
               </span>
               {activeQrPayload ? (
                 <div
                   className={usesGatewayQr ? 'p-1.5' : 'p-2'}
-                  style={{ border: '1px solid #D4CFC3', borderRadius: '8px', backgroundColor: '#FFFFFF' }}
+                  style={{ border: '1px solid #1C1917', backgroundColor: '#FFFFFF' }}
                 >
                   <TicketQrCodeSvg payload={activeQrPayload} px={usesGatewayQr ? 196 : 148} />
                 </div>
               ) : (
                 <div
                   className="flex items-center justify-center px-3 py-3 text-center text-scale-base leading-snug"
-                  style={{ width: '156px', minHeight: '148px', border: '1px dashed #D4CFC3', borderRadius: '8px', backgroundColor: '#FFFFFF', color: '#1C1917' }}
+                  style={{ width: '156px', minHeight: '148px', border: '1px dashed #1C1917', backgroundColor: '#FFFFFF', color: '#1C1917' }}
                 >
                   Chưa nhận diện được ngân hàng. Kiểm tra tên ngân hàng trong &quot;Hồ sơ đại lý&quot;.
                 </div>
               )}
-              <span className="text-scale-base font-normal text-center leading-tight" style={{ color: '#1C1917' }}>
-                Mở App Ngân hàng
+              <span className="flex items-center justify-center gap-1.5">
+                <VietQrMark height={14} />
+                <NapasMark height={14} />
               </span>
               {isSample && qrPayload ? (
                 <span className="text-scale-base font-bold text-center leading-tight" style={{ color: '#B91C1C' }}>
                   QR mẫu, không dùng để chuyển khoản
                 </span>
               ) : null}
-              {hasLink ? <VnpayMark height={20} /> : null}
             </div>
           )}
         </div>
@@ -567,185 +689,154 @@ const BoardingPassCard: React.FC<BoardingCardProps> = ({
   const barcodeValue = `${pnr || 'PENDING'}-${flight.originCode.toUpperCase()}${flight.destCode.toUpperCase()}-${flightNo}${seat ? `-${seat}` : ''}`;
 
   return (
-    <div
-      className="@container overflow-hidden"
-      style={{ border: '1px solid #D4CFC3', borderRadius: '10px', backgroundColor: '#FFFFFF' }}
-    >
-      <div className="grid grid-cols-1 @min-[640px]:grid-cols-[1fr_236px]">
-        {/* Main body */}
+    <div style={{ border: '1px solid #1C1917', backgroundColor: '#FFFFFF', color: '#1C1917' }}>
+      <div
+        className="flex items-center justify-between gap-3 px-3 py-2"
+        style={{ backgroundColor: airline.primary, color: '#FFFFFF' }}
+      >
+        <div className="flex items-center gap-2 min-w-0">
+          <span style={{ backgroundColor: '#FFFFFF', padding: '2px', lineHeight: 0 }}>
+            <AirlineLogoMini airline={airline.code} size={22} />
+          </span>
+          <span className="text-scale-base font-semibold truncate" style={{ color: '#FFFFFF' }}>
+            {airline.name}
+          </span>
+        </div>
+        <span className="text-scale-base font-semibold shrink-0" style={{ color: '#FFFFFF' }}>
+          Thẻ lên máy bay
+        </span>
+      </div>
+      <div className="grid grid-cols-1 @min-[640px]:grid-cols-[1fr_200px]">
         <div className="p-4 space-y-3 min-w-0">
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2 min-w-0">
-              <AirlineLogoMini airline={airline.code} size={24} />
-              <AirlineLogoCompact airline={airline.code} height={24} />
-            </div>
-            <div className="hidden @min-[520px]:block text-center leading-tight whitespace-nowrap">
-              <div className="text-scale-base font-semibold" style={{ color: airline.primary }}>
-                Thẻ lên máy bay
-              </div>
-            </div>
-            <div
-              className="text-right leading-tight whitespace-nowrap shrink-0 text-[15px] @min-[520px]:text-[19px]"
-              style={{ ...titleFontStyle(airline), color: '#1C1917' }}
-            >
-              {cabinShort}
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 @min-[520px]:grid-cols-[1fr_auto] gap-3 items-baseline">
-            <BpField label="Họ và tên / Name" value={fullName} />
-            <BpField label="Số thứ tự / SEQ" value={seqNo} tabular />
-          </div>
-
-          <div
-            className="grid grid-cols-1 @min-[520px]:grid-cols-3 gap-2.5 p-3"
-            style={{
-              backgroundColor: '#FAFAFA',
-              border: '1px solid #D4CFC3',
-              borderLeft: '1px solid #D6D3D1',
-              borderRadius: '8px',
-            }}
-          >
+          <div className="flex items-end justify-between gap-3">
             <div className="min-w-0">
-              <div className="text-scale-base font-semibold leading-tight whitespace-nowrap" style={{ color: '#1C1917' }}>
-                Ghế / Seat
-              </div>
+              <div className="text-scale-base font-semibold" style={{ color: '#1C1917' }}>Hành khách</div>
               <div
-                className={`${seat ? 'font-mono-num' : 'font-tabular'} font-bold leading-tight mt-0.5 text-[18px] @min-[520px]:text-[20px]`}
-                style={{ color: '#1C1917' }}
+                className="font-bold leading-tight break-words"
+                style={{ ...titleFontStyle(airline), fontSize: '22px', color: '#1C1917' }}
               >
-                {seat || BP_SEAT_PENDING}
+                {fullName}
               </div>
             </div>
-            <div className="min-w-0">
-              <div className="text-scale-base font-semibold leading-tight whitespace-nowrap" style={{ color: '#1C1917' }}>
-                Cửa / Gate
-              </div>
-              <div
-                className={`${gate ? 'font-mono-num' : 'font-tabular'} font-bold leading-tight mt-0.5 text-[18px] @min-[520px]:text-[20px]`}
-                style={{ color: '#1C1917' }}
-              >
-                {gate || BP_GATE_PENDING}
-              </div>
-            </div>
-            <div className="min-w-0">
-              <div className="text-scale-base font-semibold leading-tight whitespace-nowrap" style={{ color: '#1C1917' }}>
-                Lên tàu / Boarding
-              </div>
-              <div
-                className="font-tabular font-bold leading-tight mt-0.5 text-[18px] @min-[520px]:text-[20px]"
-                style={{ color: '#1C1917' }}
-              >
-                {boardingTime || BP_BOARDING_PENDING}
+            <div className="text-right shrink-0">
+              <div className="text-scale-base font-semibold" style={{ color: '#1C1917' }}>SEQ</div>
+              <div className="font-tabular font-bold leading-none" style={{ fontSize: '18px', color: '#1C1917' }}>
+                {seqNo}
               </div>
             </div>
           </div>
 
-          <div
-            className="grid grid-cols-2 @min-[520px]:grid-cols-4 gap-x-4 gap-y-3 px-3 py-2.5"
-            style={{ backgroundColor: airline.soft, borderRadius: '6px' }}
-          >
-            <BpField label="Nơi đi / From" value={`${flight.originCity} (${flight.originCode.toUpperCase()})`} />
-            <BpField label="Nơi đến / To" value={`${flight.destCity} (${flight.destCode.toUpperCase()})`} />
-            <BpField label="Ngày / Date" value={shortDate} />
-            <BpField label="Chuyến bay / Flight" value={flightNo} mono />
+          <div className="grid grid-cols-3" style={{ borderTop: '1px solid #1C1917', borderBottom: '1px solid #1C1917' }}>
+            {[
+              { label: 'Ghế', value: seat || BP_SEAT_PENDING, mono: Boolean(seat) },
+              { label: 'Cửa', value: gate || BP_GATE_PENDING, mono: Boolean(gate) },
+              { label: 'Lên tàu', value: boardingTime || BP_BOARDING_PENDING, mono: false },
+            ].map((cell, cellIndex) => (
+              <div
+                key={cell.label}
+                className="min-w-0 px-2 py-2"
+                style={{ borderLeft: cellIndex === 0 ? undefined : '1px solid #1C1917' }}
+              >
+                <div className="text-scale-base font-semibold leading-tight" style={{ color: '#1C1917' }}>
+                  {cell.label}
+                </div>
+                <div
+                  className={`${cell.mono ? 'font-mono-num' : 'font-tabular'} font-bold leading-tight mt-0.5 text-[18px] @min-[520px]:text-[22px]`}
+                  style={{ color: '#1C1917' }}
+                >
+                  {cell.value}
+                </div>
+              </div>
+            ))}
           </div>
 
-          <div className="grid grid-cols-2 @min-[520px]:grid-cols-4 gap-x-4 gap-y-3">
-            <BpField label="Giờ khởi hành / Dep" value={flight.depTime} tabular />
-            <BpField label="Giờ hạ cánh / Arr" value={flight.arrTime} tabular />
-            <BpField label="Hạng ghế / Class" value={classCode || cabinShort} mono />
+          <div className="grid grid-cols-[1fr_auto_1fr] items-start gap-2">
+            <div className="min-w-0">
+              <div className="text-scale-base font-semibold" style={{ color: '#1C1917' }}>Nơi đi</div>
+              <div className="font-mono-num font-bold leading-none text-[28px] @min-[520px]:text-[34px]" style={{ color: '#1C1917' }}>
+                {flight.originCode.toUpperCase()}
+              </div>
+              <div className="text-scale-base font-semibold mt-1 break-words" style={{ color: '#1C1917' }}>{flight.originCity}</div>
+              <div className="font-tabular font-bold text-2xl leading-none mt-1" style={{ color: '#1C1917' }}>{flight.depTime}</div>
+            </div>
+            <div className="shrink-0 text-center pt-4" style={{ width: '76px' }}>
+              <div className="font-mono-num font-bold text-scale-base" style={{ color: '#1C1917' }}>{flightNo}</div>
+              <div style={{ height: 0, borderTop: `2px solid ${airline.accent}`, margin: '6px 0' }} />
+              <div className="text-scale-base font-normal leading-tight" style={{ color: '#1C1917' }}>{shortDate}</div>
+            </div>
+            <div className="min-w-0 text-right">
+              <div className="text-scale-base font-semibold" style={{ color: '#1C1917' }}>Nơi đến</div>
+              <div className="font-mono-num font-bold leading-none text-[28px] @min-[520px]:text-[34px]" style={{ color: '#1C1917' }}>
+                {flight.destCode.toUpperCase()}
+              </div>
+              <div className="text-scale-base font-semibold mt-1 break-words" style={{ color: '#1C1917' }}>{flight.destCity}</div>
+              <div className="font-tabular font-bold text-2xl leading-none mt-1" style={{ color: '#1C1917' }}>{flight.arrTime}</div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 @min-[520px]:grid-cols-3 gap-x-4 gap-y-2">
+            <BpField label="Hạng ghế" value={classCode || cabinShort} mono />
             <BpField label="PNR" value={pnr} mono />
+            {visibility.baggage ? <BpField label="Hành lý" value={bagSummary} /> : null}
+            {visibility.terminalInfo ? <BpField label="Sân bay đi" value={flight.originAirport} /> : null}
+            {visibility.terminalInfo ? <BpField label="Sân bay đến" value={flight.destAirport} /> : null}
+            {boardingGroup ? <BpField label="Nhóm lên tàu" value={boardingGroup} mono /> : null}
+            {checkInCounter ? <BpField label="Quầy thủ tục" value={checkInCounter} mono /> : null}
+            {visibility.ticketNumber && passenger.ticketNumber?.trim() ? (
+              <BpField label="Số vé" value={passenger.ticketNumber} mono />
+            ) : null}
           </div>
 
-          {(visibility.terminalInfo || visibility.baggage || visibility.ticketNumber || boardingGroup || checkInCounter) && (
-            <div
-              className="grid grid-cols-1 @min-[520px]:grid-cols-3 gap-x-4 gap-y-2.5 pt-2.5"
-              style={{ borderTop: '1px solid #E4DFD4' }}
-            >
-              {visibility.terminalInfo && (
-                <>
-                  <BpField label="Sân bay đi" value={flight.originAirport} />
-                  <BpField label="Sân bay đến & Nhà ga" value={flight.destAirport} />
-                </>
-              )}
-              {visibility.baggage && (
-                <BpField label="Hành lý / Baggage" value={bagSummary} />
-              )}
-              {boardingGroup && (
-                <BpField label="Nhóm lên tàu / Zone" value={boardingGroup} mono />
-              )}
-              {checkInCounter && (
-                <BpField label="Quầy thủ tục / Check-in" value={checkInCounter} mono />
-              )}
-              {visibility.ticketNumber && (
-                <BpField label="Số vé / E-Ticket" value={passenger.ticketNumber} mono />
-              )}
-            </div>
-          )}
-
-          <div className="flex flex-col @min-[520px]:flex-row items-start @min-[520px]:items-center gap-3 pt-1">
-            <div className="shrink-0" style={{ width: '210px' }}>
-              <Code128Barcode value={barcodeValue} height={48} />
+          <div className="flex flex-col @min-[520px]:flex-row items-center gap-3">
+            <div className="min-w-0 w-full @min-[520px]:flex-1">
+              <Code128Barcode value={barcodeValue} height={52} />
             </div>
             {visibility.qr && (
-              <div
-                className="shrink-0 p-1"
-                style={{ backgroundColor: '#FFFFFF', border: '1px solid #D4CFC3', borderRadius: '6px' }}
-              >
+              <div className="shrink-0 p-1" style={{ backgroundColor: '#FFFFFF', border: '1px solid #1C1917' }}>
                 <TicketQrCodeSvg payload={qrPayload} px={74} />
               </div>
             )}
-            <p className="text-scale-base leading-snug" style={{ color: '#1C1917' }}>
-              <span className="font-semibold">Cửa ra máy bay đóng 15 phút trước giờ khởi hành.</span> Hành khách đến
-              muộn có thể không được vận chuyển.
-            </p>
           </div>
+          <p className="text-scale-base leading-snug" style={{ color: '#1C1917' }}>
+            <span className="font-semibold">Cửa ra máy bay đóng 15 phút trước giờ khởi hành.</span> Hành khách đến
+            muộn có thể không được vận chuyển.
+          </p>
         </div>
 
-        {/* Tear-off stub — horizontal dashed rule below 640px, vertical dashed rule from 640px up */}
         <div
-          className="p-4 space-y-2.5 min-w-0 relative border-t-2 @min-[640px]:border-t-0 @min-[640px]:border-l-2 border-dashed"
-          style={{ backgroundColor: '#FAFAFA', borderColor: '#C9C3B6' }}
+          className="relative p-4 space-y-2.5 min-w-0 border-t-2 border-dashed @min-[640px]:border-t-0 @min-[640px]:border-l-2"
+          style={{ borderColor: '#1C1917', backgroundColor: '#FFFFFF' }}
         >
-          <div className="@min-[640px]:hidden text-scale-base text-center" style={{ color: '#1C1917', marginTop: '-6px' }}>
-            ✂ cắt tại đây / tear here
+          <div aria-hidden="true" className="@min-[640px]:hidden" style={tearNotchStyle({ left: -9, top: -9 })} />
+          <div aria-hidden="true" className="@min-[640px]:hidden" style={tearNotchStyle({ right: -9, top: -9 })} />
+          <div aria-hidden="true" className="hidden @min-[640px]:block" style={tearNotchStyle({ left: -9, top: -9 })} />
+          <div aria-hidden="true" className="hidden @min-[640px]:block" style={tearNotchStyle({ left: -9, bottom: -9 })} />
+          <div className="@min-[640px]:hidden text-center text-scale-base font-semibold" style={{ color: '#1C1917' }}>
+            Cắt tại đây
           </div>
-          <div className="flex items-center justify-between gap-2">
-            <AirlineLogoMini airline={airline.code} size={26} />
-            <span className="text-scale-base font-semibold" style={{ color: airline.primary }}>
-              Thẻ lên máy bay
-            </span>
-          </div>
-          <BpField label="Tên / Name" value={fullName} />
-          <div className="grid grid-cols-2 gap-x-3 gap-y-2.5">
-            <div className="col-span-2">
-              <BpField label="Chặng / From-To" value={route} mono />
-            </div>
-            <BpField label="Chuyến bay" value={flightNo} mono />
-            <BpField label="Ghế / Seat" value={seat || BP_SEAT_PENDING} mono={Boolean(seat)} />
-            <BpField label="Ngày / Date" value={shortDate} />
-            <BpField label="Giờ bay" value={flight.depTime} tabular />
-            <BpField label="Boarding" value={boardingTime || BP_BOARDING_PENDING} tabular />
-            <BpField label="Cửa / Gate" value={gate || BP_GATE_PENDING} mono={Boolean(gate)} />
-            <BpField label="PNR" value={pnr} mono />
-            <BpField label="SEQ" value={seqNo} tabular />
-            {boardingGroup && <BpField label="Zone" value={boardingGroup} mono />}
-            {checkInCounter && <BpField label="Quầy" value={checkInCounter} mono />}
-            {visibility.ticketNumber && passenger.ticketNumber?.trim() && (
-              <div className="col-span-2">
-                <BpField label="Số vé / E-Ticket" value={passenger.ticketNumber} mono />
-              </div>
-            )}
-          </div>
-          <div>
-            <Code128Barcode value={barcodeValue} height={40} />
-          </div>
+          <AirlineLogoMini airline={airline.code} size={22} />
+          <BpField label="Tên" value={fullName} />
+          <BpField label="Chặng" value={route} mono />
+          <BpField label="Ghế" value={seat || BP_SEAT_PENDING} mono={Boolean(seat)} />
+          <BpField label="Giờ bay" value={flight.depTime} tabular />
+          <BpField label="Lên tàu" value={boardingTime || BP_BOARDING_PENDING} tabular />
         </div>
       </div>
     </div>
   );
 };
+
+function tearNotchStyle(position: React.CSSProperties): React.CSSProperties {
+  return {
+    position: 'absolute',
+    width: 16,
+    height: 16,
+    borderRadius: '50%',
+    backgroundColor: '#FFFFFF',
+    border: '1px solid #1C1917',
+    ...position,
+  };
+}
 
 
 function splitAirportTerminal(raw: string): { airport: string; terminal: string } {
@@ -755,6 +846,129 @@ function splitAirportTerminal(raw: string): { airport: string; terminal: string 
   if (parts.length <= 1) return { airport: trimmed, terminal: '' };
   return { airport: parts[0], terminal: parts.slice(1).join(' · ') };
 }
+
+interface FlightCouponProps {
+  airline: AirlineConfig;
+  segment: FlightSegment;
+  index: number;
+  segmentCount: number;
+  placeStatus: string;
+  showTerminal: boolean;
+  showBaggage: boolean;
+  aircraft: string;
+  checkInLine?: string;
+}
+
+const FlightCoupon: React.FC<FlightCouponProps> = ({
+  airline,
+  segment,
+  index,
+  segmentCount,
+  placeStatus,
+  showTerminal,
+  showBaggage,
+  aircraft,
+  checkInLine,
+}) => {
+  const checkedBag = parseBaggageAllowance(segment.baggageChecked || '1 KIỆN / 23KG');
+  const carryBag = parseBaggageAllowance(segment.baggageCarry || '1 KIỆN / 10KG');
+  const origMeta = splitAirportTerminal(segment.originAirport);
+  const destMeta = splitAirportTerminal(segment.destAirport);
+  const flightNo = segment.flightNo.toUpperCase();
+  const leg = segmentCount > 1 ? segmentLabel(index, segmentCount) : '';
+  const codeClass = 'font-mono-num font-bold leading-none text-[26px] @min-[640px]:text-[32px]';
+  const timeClass = 'font-tabular font-bold leading-none text-2xl @min-[640px]:text-3xl';
+  const cells: Array<{ label: string; value?: string; baggage?: boolean }> = [
+    { label: 'Ngày', value: segment.date || '—' },
+    { label: 'Hạng ghế', value: segment.cabin || '—' },
+    { label: 'Trạng thái chỗ', value: placeStatus || '—' },
+  ];
+  if (showBaggage) cells.push({ label: 'Hành lý', baggage: true });
+
+  const renderCells = (wide: boolean) => (
+    <div
+      className={wide ? 'hidden @min-[520px]:grid grid-cols-4' : 'grid grid-cols-2 @min-[520px]:hidden'}
+      style={{ borderTop: '1px solid #1C1917' }}
+    >
+      {cells.map((cell, cellIndex) => (
+        <div
+          key={cell.label}
+          className="min-w-0 px-3 py-2"
+          style={{
+            color: '#1C1917',
+            borderLeft: (wide ? cellIndex > 0 : cellIndex % 2 === 1) ? `1px solid ${airline.border}` : undefined,
+            borderTop: !wide && cellIndex >= 2 ? `1px solid ${airline.border}` : undefined,
+          }}
+        >
+          <div className="text-scale-base font-semibold leading-tight">{cell.label}</div>
+          {cell.baggage ? (
+            <div className="text-scale-base font-normal leading-snug">
+              <div className="flex items-center gap-1.5">
+                <CarryOnBagSvg color={airline.primary} size={16} excluded={!carryBag.included} />
+                <span>Xách tay: {segment.baggageCarry}</span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <CheckedLuggageSvg color={airline.primary} size={16} excluded={!checkedBag.included} />
+                <span>Ký gửi: {segment.baggageChecked}</span>
+              </div>
+            </div>
+          ) : (
+            <div className="text-scale-base font-normal leading-snug break-words">{cell.value}</div>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+
+  return (
+    <div style={{ borderTop: index > 0 ? '1px dashed #1C1917' : undefined, backgroundColor: '#FFFFFF', color: '#1C1917' }}>
+      {leg ? (
+        <div className="px-3.5 pt-2.5 text-scale-base font-semibold" style={{ color: '#1C1917' }}>{leg}</div>
+      ) : null}
+      <div className="px-3.5 py-3 flex items-start gap-2 @min-[520px]:gap-3">
+        <div className="min-w-0 flex-1">
+          <div className={codeClass} style={{ color: '#1C1917' }}>{segment.originCode.toUpperCase()}</div>
+          <div className="text-scale-base font-semibold mt-1 break-words">{segment.originCity}</div>
+          {showTerminal ? (
+            <div className="text-scale-base font-normal break-words">
+              {origMeta.airport || '—'}
+              {origMeta.terminal ? ` · ${origMeta.terminal}` : ''}
+            </div>
+          ) : null}
+          <div className={`${timeClass} mt-2`} style={{ color: '#1C1917' }}>{segment.depTime}</div>
+        </div>
+        <div className="shrink-0 flex flex-col items-center text-center pt-0.5" style={{ width: '108px' }}>
+          <div className="font-mono-num font-bold text-scale-base" style={{ color: '#1C1917' }}>{flightNo || '—'}</div>
+          <div className="my-1"><AirlineRouteAccent code={airline.code} /></div>
+          <div className="text-scale-base font-normal leading-tight">{segment.duration}</div>
+        </div>
+        <div className="min-w-0 flex-1 text-right">
+          <div className={codeClass} style={{ color: '#1C1917' }}>{segment.destCode.toUpperCase()}</div>
+          <div className="text-scale-base font-semibold mt-1 break-words">{segment.destCity}</div>
+          {showTerminal ? (
+            <div className="text-scale-base font-normal break-words">
+              {destMeta.airport || '—'}
+              {destMeta.terminal ? ` · ${destMeta.terminal}` : ''}
+            </div>
+          ) : null}
+          <div className={`${timeClass} mt-2`} style={{ color: '#1C1917' }}>{segment.arrTime}</div>
+        </div>
+      </div>
+      {renderCells(false)}
+      {renderCells(true)}
+      {(showTerminal && aircraft) || checkInLine ? (
+        <div className="px-3.5 py-2 text-scale-base space-y-0.5" style={{ borderTop: `1px solid ${airline.border}`, color: '#1C1917' }}>
+          {showTerminal && aircraft ? (
+            <div><span className="font-semibold">Tàu bay: </span><span className="font-normal">{aircraft}</span></div>
+          ) : null}
+          {checkInLine ? (
+            <div><span className="font-semibold">Check-in: </span><span className="font-normal">{checkInLine}</span></div>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  );
+};
 
 export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
   captureRef,
@@ -806,6 +1020,7 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
   const issueDate = formatDateVN(issuedNow);
   const issuedAt = formatDateTimeVN(issuedNow);
   const docNumber = buildDocNumber(mode, flight.pnr, issuedNow);
+  const internalRef = buildInternalRef(issuedNow);
   const invoiceNo = docNumber;
   const validityHours = agency.quoteValidityHours || 24;
   const quoteValidUntil = formatDateTimeVN(new Date(issuedNow.getTime() + validityHours * 60 * 60 * 1000));
@@ -836,10 +1051,12 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
 
   return (
     <div id="ticket-capture-area" ref={captureRef} className="w-full tk-bg-white tk-text-ink @container">
-      <div className="w-full" style={{ height: '5px', backgroundColor: airline.primary }} />
-      {/* Airline identity header: white ground preserves the full-colour logo in captures. */}
+      <div className="w-full" style={{ height: airline.theme.topStripe, backgroundColor: airline.primary }} />
+      {airline.theme.accentStripe > 0 ? (
+        <div className="w-full" style={{ height: airline.theme.accentStripe, backgroundColor: airline.accent }} />
+      ) : null}
       <div
-          className="px-4 pt-3 lg:px-5 lg:pt-4 flex items-center justify-between gap-3 lg:gap-4"
+        className="px-4 pt-3 lg:px-5 lg:pt-4 flex items-start justify-between gap-3 lg:gap-4"
         style={{
           backgroundColor: '#FFFFFF',
           color: '#1C1917',
@@ -848,16 +1065,12 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
           paddingTop: 'var(--space-3)',
         }}
       >
-        <div className="flex items-center min-w-0">
-          {isBoarding ? (
-            <div className="text-scale-base font-semibold" style={{ color: '#1C1917' }}>
-              {airline.iata} · {airline.name}
-            </div>
-          ) : (
-          <AirlineLogoFull airline={airline.code} />
-          )}
+        <div className="flex items-center min-w-0 flex-1">
+          <div className="max-w-[250px] @max-[520px]:max-w-[190px]">
+            <AirlineLogoFull airline={airline.code} />
+          </div>
         </div>
-        <div className="text-right min-w-0 max-w-[56%] leading-snug">
+        <div className="text-right shrink-0 max-w-[48%] leading-snug">
           {showAgency && agency.logo && (
             <img
               src={agency.logo}
@@ -866,14 +1079,7 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
             />
           )}
           {showAgency && (
-            <div
-              className="text-scale-base font-serif break-words"
-              style={{
-                color: '#1C1917',
-                fontFamily: '"Source Serif 4", Georgia, serif',
-                fontWeight: 600,
-              }}
-            >
+            <div className="text-scale-base font-semibold break-words" style={{ color: '#1C1917' }}>
               {agency.name}
             </div>
           )}
@@ -883,12 +1089,14 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
             </div>
           )}
           <div className="text-scale-base font-tabular" style={{ color: '#1C1917' }}>
+            Mã nội bộ: <b style={{ color: '#1C1917' }}>{internalRef}</b>
+          </div>
+          <div className="text-scale-base font-tabular" style={{ color: '#1C1917' }}>
             Lập lúc {issuedAt}
           </div>
         </div>
       </div>
 
-      {/* Document title centred beneath the identity row — the ticket's primary heading */}
       <div
         className="px-4 pb-2 lg:px-5 lg:pb-2.5 text-center"
         style={{
@@ -904,7 +1112,7 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
           style={{
             ...titleFontStyle(airline),
             fontSize: '23px',
-            color: '#1C1917',
+            color: airline.primary,
             lineHeight: 1.25,
             letterSpacing: '0',
             margin: 0,
@@ -916,74 +1124,53 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
           aria-hidden="true"
           style={{
             width: '52px',
-            height: '1px',
+            height: airline.theme.accentRule ? '2px' : '1px',
             margin: 'var(--space-2) auto 0',
-            backgroundColor: airline.border,
-            borderRadius: '0',
+            backgroundColor: airline.theme.accentRule ? airline.accent : airline.primary,
           }}
         />
+        {isQuote && visibility.quoteRecipient && (
+          <div className="mt-3 text-left text-scale-base space-y-0.5" style={{ color: '#1C1917' }}>
+            <div>
+              <span className="font-semibold">Kính gửi: </span>
+              <span className="font-bold">{pricing.quoteRecipient?.trim() || 'Quý khách hàng'}</span>
+            </div>
+            <div>
+              <span className="font-semibold">Phạm vi báo giá: </span>
+              <span className="font-normal">
+                {passengers.length} hành khách · Hành trình {isIntl ? 'Quốc tế' : 'Nội địa'}{multiSegment ? ' (Khứ hồi)' : ''}
+              </span>
+            </div>
+            {pricing.showPrice && finalPrice > 0 && passengers.length > 1 ? (
+              <div className="font-tabular font-bold">
+                {formatCurrency(Math.round(finalPrice / passengers.length))} VNĐ / Khách
+              </div>
+            ) : null}
+          </div>
+        )}
       </div>
 
       {/* Main white ticket body (strict dark ink on crisp white) */}
       <div className="p-4 space-y-3 lg:p-5 lg:space-y-4" style={{
         backgroundColor: '#FFFFFF',
         color: '#1C1917',
-        padding: 'var(--space-2) var(--space-5) var(--space-5)',
+        padding: 'var(--space-4) var(--space-5) var(--space-5)',
       }}>
-        {/* Quote recipient & passenger count summary */}
-        {isQuote && visibility.quoteRecipient && (
-          <div
-            className="px-3 py-2 flex flex-col @min-[520px]:flex-row @min-[520px]:items-center justify-between gap-2"
-            style={{
-              border: '1px solid #E4DFD4',
-              borderLeft: '1px solid #D6D3D1',
-              borderRadius: '8px',
-              backgroundColor: '#FAFAFA',
-              color: '#1C1917',
-            }}
-          >
-            <div className="space-y-0.5 min-w-0">
-              <div className="text-scale-base">
-                <span className="font-semibold">Kính gửi: </span>
-                <span className="font-bold">
-                  {pricing.quoteRecipient?.trim() || 'Quý khách hàng'}
-                </span>
-              </div>
-              <div className="text-scale-base">
-                <span className="font-semibold">Phạm vi báo giá: </span>
-                <span className="font-normal">
-                  {passengers.length} hành khách · Hành trình {isIntl ? 'Quốc tế' : 'Nội địa'}{multiSegment ? ' (Khứ hồi)' : ''}
-                </span>
-              </div>
-            </div>
-            {pricing.showPrice && finalPrice > 0 && passengers.length > 1 && (
-              <div className="text-left @min-[520px]:text-right shrink-0">
-                <div className="text-scale-base font-tabular font-bold">
-                  {formatCurrency(Math.round(finalPrice / passengers.length))} VNĐ / Khách
-                </div>
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* Booking panel: PNR, status, deadline/issue date and lookup QR (Confirm / PNR / E-Ticket) */}
-        {!isQuote && !isBoarding && !isInvoice && (() => {
+        {/* Booking panel: PNR, status, deadline/issue date and lookup QR (PNR / E-Ticket only) */}
+        {(isPnr || isEticket) && (() => {
           const cleanPnr = flight.pnr.trim().toUpperCase();
           const defaultVerifyUrl = buildAirlineVerifyUrl(airline.code, cleanPnr);
           const customData = flight.qrCustomData.trim();
           const effectivePayload = customData || defaultVerifyUrl;
           const isUrlPayload = /^https?:\/\//i.test(effectivePayload);
-          const statusOk = /xuất vé|đã xác nhận|confirmed|issued/i.test(String(flight.status));
           const labelStyle = { color: '#1C1917', letterSpacing: '0' } as const;
 
           return (
             <div
               className="px-3 py-3 @min-[520px]:px-4 flex flex-col @min-[520px]:flex-row items-start @min-[520px]:items-center justify-between gap-3 @min-[520px]:gap-4"
               style={{
-                border: '1px solid #E4DFD4',
-                borderLeft: '1px solid #D6D3D1',
-                borderRadius: '8px',
-                backgroundColor: '#FAFAFA',
+                border: '1px solid #1C1917',
+                backgroundColor: '#FFFFFF',
               }}
             >
               <div className="min-w-0 flex-1 space-y-2">
@@ -1053,8 +1240,7 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
                     className="p-1.5"
                     style={{
                       backgroundColor: '#FFFFFF',
-                      border: '1px solid #D4CFC3',
-                      borderRadius: '8px',
+                      border: '1px solid #1C1917',
                     }}
                   >
                     <TicketQrCodeSvg payload={effectivePayload} px={104} />
@@ -1068,153 +1254,106 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
           );
         })()}
 
-        {/* Invoice header: number, date, customer and itinerary summary */}
+        {/* Invoice sheet: booking facts in the same rows an airline payment slip uses */}
         {isInvoice && (
-          <div className="space-y-4">
+          <div className="space-y-3">
             <div
-              className="px-5 py-4 space-y-2"
-              style={{
-                border: '1px solid #E4DFD4',
-                borderLeft: '1px solid #D6D3D1',
-                borderRadius: '8px',
-                backgroundColor: '#FAFAFA',
-              }}
+              style={ruledSheet()}
             >
-              {/* Number on the left, payment stamp pinned top-right so it never wraps under the details */}
-              <div className="flex items-start justify-between gap-3">
+              <div className="flex items-start justify-between gap-3 px-4 py-3" style={{ borderBottom: '1px solid #1C1917', backgroundColor: '#FFFFFF' }}>
                 <div className="min-w-0">
-                  <div className="text-scale-base font-semibold uppercase" style={{ color: '#1C1917', letterSpacing: '0' }}>
-                    Số hóa đơn
-                  </div>
-                  <div className="font-mono-num font-bold leading-tight text-[15px] @min-[520px]:text-[22px]" style={{ color: '#1C1917', letterSpacing: '0.02em' }}>
-                    {invoiceNo}
-                  </div>
+                  <div className="text-scale-base font-semibold leading-tight" style={{ color: '#1C1917' }}>Số hóa đơn</div>
+                  <div className="font-mono-num font-bold leading-tight text-[18px]" style={{ color: '#1C1917' }}>{invoiceNo}</div>
                 </div>
                 {visibility.invoiceStamp && (
                   <div
-                    className="shrink-0 text-center px-3 py-1.5 @min-[520px]:px-4 @min-[520px]:py-2"
-                    style={{ border: `2px solid ${PAY_PALETTE.fg}`, borderRadius: '8px', color: PAY_PALETTE.fg, backgroundColor: PAY_PALETTE.bg }}
+                    className="shrink-0 text-center px-3 py-1.5"
+                    style={{ border: `2px solid ${PAY_PALETTE.fg}`, color: PAY_PALETTE.fg, backgroundColor: PAY_PALETTE.bg }}
                   >
-                    <div className="font-bold uppercase text-scale-base whitespace-nowrap" style={{ letterSpacing: '0.04em', color: PAY_PALETTE.fg }}>
-                      {PAY_PALETTE.text}
-                    </div>
-                    {payMethod ? <div className="text-scale-base font-semibold" style={{ color: PAY_PALETTE.fg }}>{payMethod}</div> : null}
+                    <div className="font-bold uppercase text-scale-base whitespace-nowrap" style={{ color: PAY_PALETTE.fg }}>{PAY_PALETTE.text}</div>
+                    <div className="text-scale-base font-semibold" style={{ color: PAY_PALETTE.fg }}>{payMethod || 'VNPay'}</div>
                   </div>
                 )}
               </div>
-              <div className="flex flex-wrap gap-x-5 gap-y-1 text-scale-base" style={{ color: '#1C1917' }}>
-                <span>
-                  Ngày lập: <b className="font-tabular text-scale-base" style={{ color: '#1C1917' }}>{issueDate}</b>
-                </span>
-                <span>
-                  Mã đặt chỗ:{' '}
-                  <b className="font-mono-num text-scale-base" style={{ color: '#1C1917' }}>
-                    {flight.pnr.trim().toUpperCase() || '---'}
-                  </b>
-                </span>
-                {invoiceDueDate ? (
-                  <span>
-                    Hạn thanh toán: <b className="font-tabular text-scale-base" style={{ color: '#1C1917' }}>{invoiceDueDate}</b>
-                  </span>
-                ) : null}
+              <div className="grid grid-cols-1 @min-[520px]:grid-cols-2 gap-x-5 gap-y-3 px-4 py-3">
+                <BpField label="Ngày lập" value={issueDate} tabular />
+                <BpField label="Mã đặt chỗ" value={flight.pnr.trim().toUpperCase() || '—'} mono />
+                <BpField label="Hãng khai thác" value={`${airline.iata} · ${airline.name}`} />
+                <BpField label="Hình thức thanh toán" value={payMethod || 'VNPay'} />
+                <BpField label="Hạn thanh toán" value={invoiceDueDate || 'Theo xác nhận hãng'} tabular />
+                <BpField label="Hành trình" value={multiSegment ? 'Khứ hồi' : 'Một chiều'} />
               </div>
             </div>
 
-            {visibility.buyerInfo && (
+            {visibility.buyerInfo &&
+              (payment?.buyerName?.trim() || payment?.buyerTaxCode?.trim() || payment?.buyerAddress?.trim() || payment?.buyerEmail?.trim()) && (
               <div className="space-y-2">
-                <div
-                  className="flex items-center justify-between px-3.5 py-2 rounded-md"
-                  style={bandStyle(airline)}
-                >
-                  <SectionTitle color={airline.primary}>Thông tin bên mua / Xuất hóa đơn</SectionTitle>
+                <div className="flex items-center justify-between px-3.5 py-2 rounded-md" style={bandStyle(airline)}>
+                  <SectionTitle color={airline.primary}>Bên mua hàng</SectionTitle>
                 </div>
-                {payment?.buyerName?.trim() ||
-                payment?.buyerTaxCode?.trim() ||
-                payment?.buyerAddress?.trim() ||
-                payment?.buyerEmail?.trim() ? (
-                  <div
-                    className="px-4 py-3 grid grid-cols-1 @min-[520px]:grid-cols-2 gap-x-5 gap-y-2 text-scale-base"
-                    style={{ border: '1px solid #E4DFD4', borderRadius: '8px', backgroundColor: '#FFFFFF' }}
-                  >
-                    {payment?.buyerName?.trim() ? (
-                      <BpField label="Đơn vị / Người mua" value={payment.buyerName.trim()} />
-                    ) : null}
-                    {payment?.buyerTaxCode?.trim() ? (
-                      <BpField label="Mã số thuế" value={payment.buyerTaxCode.trim()} mono />
-                    ) : null}
-                    {payment?.buyerAddress?.trim() ? (
-                      <BpField label="Địa chỉ đơn vị" value={payment.buyerAddress.trim()} />
-                    ) : null}
-                    {payment?.buyerEmail?.trim() ? (
-                      <BpField label="Email nhận hóa đơn" value={payment.buyerEmail.trim()} />
-                    ) : null}
-                  </div>
-                ) : (
-                  <div className="px-1 text-scale-base" style={{ color: '#1C1917' }}>
-                    Quý khách cần xuất Hóa đơn GTGT điện tử vui lòng cung cấp Tên đơn vị, Mã số thuế và Email kế toán trong ngày.
-                  </div>
-                )}
+                <div
+                  className="px-4 py-3 grid grid-cols-1 @min-[520px]:grid-cols-2 gap-x-5 gap-y-2"
+                  style={ruledSheet()}
+                >
+                  {payment?.buyerName?.trim() ? <BpField label="Đơn vị / Người mua" value={payment.buyerName.trim()} /> : null}
+                  {payment?.buyerTaxCode?.trim() ? <BpField label="Mã số thuế" value={payment.buyerTaxCode.trim()} mono /> : null}
+                  {payment?.buyerAddress?.trim() ? <BpField label="Địa chỉ" value={payment.buyerAddress.trim()} /> : null}
+                  {payment?.buyerEmail?.trim() ? <BpField label="Email nhận hóa đơn" value={payment.buyerEmail.trim()} /> : null}
+                </div>
               </div>
             )}
 
-            <div className="space-y-2">
+            <div style={ruledSheet()}>
               <div
-                className="flex items-center justify-between px-3.5 py-2 rounded-md"
-                style={bandStyle(airline)}
+                className="grid grid-cols-[1.4fr_1fr] gap-3 px-4 py-2 text-scale-base font-semibold"
+                style={{ backgroundColor: '#FFFFFF', borderBottom: '1px solid #1C1917', color: '#1C1917' }}
               >
-                <SectionTitle color={airline.primary}>Khách hàng & Vé áp dụng</SectionTitle>
-                <BandPill>{passengers.length} hành khách</BandPill>
+                <span>Hành khách</span>
+                <span>Số vé</span>
               </div>
-              <div className="px-1 space-y-1 text-scale-base">
-                {passengers.map((p, idx) => (
-                  <div key={p.id} className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
-                    <span className="font-bold">
-                      {idx + 1}. {p.gender === 'Nam' ? 'MR' : 'MS'} {p.name.toUpperCase()}
-                    </span>
-                    {visibility.ticketNumber && p.ticketNumber?.trim() ? (
-                      <span style={{ color: '#1C1917' }}>
-                        <b className="font-semibold">Số vé:</b>{' '}
-                        <span className="font-mono-num">{p.ticketNumber.trim()}</span>
-                      </span>
-                    ) : null}
-                  </div>
-                ))}
-                {passengerPrivacy.showPhone && passengers[0]?.phone ? (
-                  <div className="pt-1" style={{ color: '#1C1917' }}>
-                    <b className="font-semibold">Điện thoại liên hệ:</b>{' '}
-                    <span className="font-tabular">
-                      {passengerPrivacy.maskSensitive ? maskPhoneNumber(passengers[0].phone) : passengers[0].phone}
-                    </span>
-                  </div>
-                ) : null}
-              </div>
+              {passengers.map((p) => (
+                <div
+                  key={p.id}
+                  className="grid grid-cols-[1.4fr_1fr] gap-3 px-4 py-2 text-scale-base"
+                  style={{ borderTop: '1px solid #1C1917', color: '#1C1917' }}
+                >
+                  <span className="font-semibold break-words">
+                    {p.gender === 'Nam' ? 'MR' : 'MS'} {p.name.toUpperCase()}
+                  </span>
+                  <span className="font-mono-num font-normal break-all">
+                    {visibility.ticketNumber && p.ticketNumber?.trim() ? p.ticketNumber.trim() : '—'}
+                  </span>
+                </div>
+              ))}
+              {passengerPrivacy.showPhone && passengers[0]?.phone ? (
+                <div className="px-4 py-2 text-scale-base" style={{ borderTop: '1px solid #1C1917', color: '#1C1917' }}>
+                  <span className="font-semibold">Điện thoại: </span>
+                  <span className="font-tabular">
+                    {passengerPrivacy.maskSensitive ? maskPhoneNumber(passengers[0].phone) : passengers[0].phone}
+                  </span>
+                </div>
+              ) : null}
             </div>
 
             <div className="space-y-2">
-              <div
-                className="flex items-center justify-between px-3.5 py-2 rounded-md"
-                style={bandStyle(airline)}
-              >
-                <SectionTitle color={airline.primary}>Hành trình</SectionTitle>
+              <div className="flex items-center justify-between px-3.5 py-2" style={bandStyle(airline)}>
+                <SectionTitle color={airline.primary}>Thông tin chuyến bay</SectionTitle>
                 <BandPill>{multiSegment ? 'Khứ Hồi' : 'Một Chiều'}</BandPill>
               </div>
-              <div className="px-1 text-scale-base space-y-0.5">
-                <div className="font-bold">
-                  {flight.flightNo.toUpperCase()} · {flight.originCity} ({flight.originCode.toUpperCase()}) → {flight.destCity} ({flight.destCode.toUpperCase()})
-                </div>
-                <div style={{ color: '#1C1917' }}>
-                  {flight.date} · {flight.depTime} – {flight.arrTime} · {flight.cabin}
-                </div>
-                {visibility.terminalInfo && (
-                  <div style={{ color: '#1C1917' }}>
-                    {flight.originAirport} → {flight.destAirport} · Tàu bay {flight.aircraft}
-                  </div>
-                )}
-                {visibility.baggage && (
-                  <div style={{ color: '#1C1917' }}>
-                    Hành lý: Ký gửi {flight.baggageChecked} · Xách tay {flight.baggageCarry}
-                  </div>
-                )}
+              <div style={ruledSheet()}>
+                {segments.map((segment, index) => (
+                  <FlightCoupon
+                    key={`${segment.flightNo}-${index}`}
+                    airline={airline}
+                    segment={segment}
+                    index={index}
+                    segmentCount={segments.length}
+                    placeStatus={flight.status === 'Giữ chỗ' ? 'Giữ ghế' : flight.status}
+                    showTerminal={visibility.terminalInfo}
+                    showBaggage={visibility.baggage}
+                    aircraft={segment.aircraft || flight.aircraft}
+                  />
+                ))}
               </div>
             </div>
           </div>
@@ -1239,10 +1378,8 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
               <div
                 className="px-4 py-3 text-scale-base leading-snug"
                 style={{
-                  border: '1px solid #E4DFD4',
-                  borderLeft: '1px solid #D6D3D1',
-                  borderRadius: '8px',
-                  backgroundColor: '#FAFAFA',
+                  border: '1px solid #1C1917',
+                  backgroundColor: '#FFFFFF',
                   color: '#1C1917',
                 }}
               >
@@ -1319,27 +1456,21 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
                     key={p.id}
                     className="p-3 text-scale-base space-y-2"
                     style={{
-                      backgroundColor: '#FAFAFA',
-                      border: '1px solid #E4DFD4',
-                      borderRadius: '8px',
+                      backgroundColor: '#FFFFFF',
+                      border: '1px solid #1C1917',
                       color: '#1C1917',
                     }}
                   >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
                       <div className="font-bold text-scale-base" style={{ color: '#1C1917' }}>
                         {idx + 1}. {titlePrefix} {p.name.toUpperCase()}
                       </div>
                       {isEticket && visibility.ticketNumber && p.ticketNumber?.trim() && (
-                        <div
-                          className="px-2.5 py-0.5 text-scale-base font-mono-num font-bold"
-                          style={{
-                            backgroundColor: '#FFFFFF',
-                            border: `1px solid ${airline.border}`,
-                            borderRadius: '6px',
-                            color: '#1C1917',
-                          }}
-                        >
-                          Số vé: {p.ticketNumber.trim()}
+                        <div className="mt-1">
+                          <div className="text-scale-base font-semibold" style={{ color: '#1C1917' }}>Số vé</div>
+                          <div className="font-mono-num font-bold leading-tight" style={{ fontSize: '18px', color: '#1C1917' }}>
+                            {p.ticketNumber.trim()}
+                          </div>
                         </div>
                       )}
                     </div>
@@ -1348,7 +1479,7 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
                       className={`grid ${
                         filledDetails.length === 1 ? 'grid-cols-1' : 'grid-cols-2'
                       } gap-x-4 gap-y-1.5 pt-2 text-scale-base`}
-                      style={{ borderTop: '1px solid #E4DFD4' }}
+                      style={{ borderTop: '1px solid #1C1917' }}
                     >
                       {filledDetails.map((item) => (
                         <div key={item.label}>
@@ -1367,18 +1498,10 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
                     {visibility.paxExtras && (isConfirm || isPnr || isEticket) && legItems.length > 0 && (
                       <div
                         className={`grid ${legItems.length > 1 ? 'grid-cols-1 @min-[520px]:grid-cols-2' : 'grid-cols-1'} gap-3 pt-2.5`}
-                        style={{ borderTop: '1px solid #E4DFD4' }}
+                        style={{ borderTop: '1px solid #1C1917' }}
                       >
                         {legItems.map(({ leg, seat, bag }) => (
-                          <div
-                            key={leg}
-                            className="px-3 py-2"
-                            style={{
-                              backgroundColor: '#FFFFFF',
-                              border: '1px solid #E4DFD4',
-                              borderRadius: '6px',
-                            }}
-                          >
+                          <div key={leg} className="min-w-0">
                             <div
                               className="text-scale-base font-semibold uppercase mb-1"
                               style={{ color: '#1C1917', letterSpacing: '0' }}
@@ -1415,7 +1538,7 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
         {/* Flight Segment Block */}
         <div className={isBoarding || isInvoice ? 'hidden' : 'space-y-2'}>
           <div
-            className="flex items-center justify-between px-3.5 py-2 rounded-md"
+            className="flex items-center justify-between px-3.5 py-2"
             style={bandStyle(airline)}
           >
             <div className="flex items-center gap-2">
@@ -1425,249 +1548,48 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
             <BandPill>{multiSegment ? 'Khứ Hồi' : 'Một Chiều'}</BandPill>
           </div>
 
-          <div
-            className="overflow-hidden"
-            style={{
-              backgroundColor: '#FFFFFF',
-              border: '1px solid #E4DFD4',
-              borderRadius: '6px',
-            }}
-          >
+          <div style={ruledSheet()}>
             {segments.map((segment, index) => {
-              const checkedBag = parseBaggageAllowance(segment.baggageChecked || '1 KIỆN / 23KG');
-              const carryBag = parseBaggageAllowance(segment.baggageCarry || '1 KIỆN / 10KG');
+              const checkInLine = isEticket
+                ? [
+                    boardingPass?.seatNumber?.trim() ? `Ghế ${boardingPass.seatNumber.trim()}` : '',
+                    boardingPass?.boardingGate?.trim() ? `Cửa ${boardingPass.boardingGate.trim()}` : '',
+                    boardingPass?.boardingTime?.trim() ? `Lên tàu ${boardingPass.boardingTime.trim()}` : '',
+                  ].filter(Boolean).join(' · ')
+                : '';
               return (
-              <React.Fragment key={index}>
-                {multiSegment && (
-                  <div
-                    className="px-3.5 py-2 lg:px-5 flex flex-wrap items-center justify-between gap-2 text-scale-base font-semibold"
-                    style={{ color: airline.primary, backgroundColor: '#FFFFFF', borderTop: index > 0 ? '1px solid #E4DFD4' : undefined }}
-                  >
-                    <span>{segmentLabel(index, segments.length)}</span>
-                    <span className="font-tabular">{segment.flightNo.toUpperCase()}</span>
-                  </div>
-                )}
-                {/* Route Header Bar */}
-                <div
-                  className="px-3.5 py-3 lg:px-5 lg:py-3.5 flex items-center justify-center gap-3 lg:gap-5"
-                  style={{ backgroundColor: '#FFFFFF', color: '#1C1917', borderBottom: `1px solid ${airline.border}` }}
-                >
-                  <div className="min-w-0 flex-1 flex items-center justify-center gap-3 lg:gap-5">
-                    <span
-                      className="min-w-0 flex-1 text-right leading-tight text-[17px] @min-[640px]:text-[22px]"
-                      style={{ ...titleFontStyle(airline), color: airline.primary, letterSpacing: '0' }}
-                    >
-                      {segment.originCity}{multiSegment ? ` (${segment.originCode.toUpperCase()})` : null}
-                    </span>
-                    <span className="shrink-0 flex items-center gap-2" aria-hidden="true">
-                      <span className="block @max-[520px]:hidden" style={{ width: '36px', height: 0, borderTop: `2px solid ${airline.accent}` }} />
-                      <span className="flex items-center justify-center" style={{ width: '34px', height: '28px' }}>{multiSegment ? <span style={{ fontSize: '22px', color: airline.primary }}>→</span> : <AirlineRouteAccent code={airline.code} />}</span>
-                      <span className="block @max-[520px]:hidden" style={{ width: '36px', height: 0, borderTop: `2px solid ${airline.accent}` }} />
-                    </span>
-                    <span
-                      className="min-w-0 flex-1 text-left leading-tight text-[17px] @min-[640px]:text-[22px]"
-                      style={{ ...titleFontStyle(airline), color: airline.primary, letterSpacing: '0' }}
-                    >
-                      {segment.destCity}{multiSegment ? ` (${segment.destCode.toUpperCase()})` : null}
-                    </span>
-                  </div>
-                </div>
-
-                {/* Responsive Segment Details: stacked under 520px (460px PNG), 2-column from 520px (820px preview) */}
-                <div
-                  className="p-3.5 lg:p-5 flex flex-col @min-[520px]:flex-row items-stretch gap-3.5 @min-[520px]:gap-5 min-w-0"
-                  style={{ backgroundColor: '#FFFFFF', color: '#1C1917' }}
-                >
-                  {/* Schedule & Airports */}
-                  <div
-                    className="w-full @min-[520px]:w-[62%] min-w-0 @min-[520px]:pr-4 @min-[520px]:border-r flex flex-col justify-between space-y-2 lg:space-y-2.5 overflow-hidden"
-                    style={{ borderColor: '#E4DFD4' }}
-                  >
-                    <div className="min-w-0">
-                      <div className="text-scale-base font-semibold truncate" style={{ color: '#1C1917' }}>
-                        {segment.date}
-                      </div>
-                      <div className="mt-2.5 flex items-center justify-between gap-2 min-w-0">
-                        <div className="min-w-0 shrink-0 flex flex-col items-start">
-                          <span
-                            className="text-2xl @min-[640px]:text-3xl font-tabular font-bold leading-none"
-                            style={{ color: '#1C1917' }}
-                          >
-                            {segment.depTime}
-                          </span>
-                          <span
-                            className="text-scale-base font-tabular font-bold leading-none mt-2"
-                            style={{ color: '#1C1917' }}
-                          >
-                            {segment.originCode.toUpperCase()}
-                          </span>
-                        </div>
-
-                        <div className="min-w-0 flex-1 flex flex-col items-center text-center px-1">
-                          <span
-                            className="text-scale-base font-normal leading-tight break-words"
-                            style={{ color: '#1C1917' }}
-                          >
-                            {segment.duration}
-                          </span>
-                          <div
-                            className="w-full max-w-[68px] mx-auto mt-1.5"
-                            style={{ height: '1px', backgroundColor: '#E4DFD4' }}
-                          />
-                        </div>
-
-                        <div className="min-w-0 shrink-0 flex flex-col items-end text-right">
-                          <span
-                            className="text-2xl @min-[640px]:text-3xl font-tabular font-bold leading-none"
-                            style={{ color: '#1C1917' }}
-                          >
-                            {segment.arrTime}
-                          </span>
-                          <span
-                            className="text-scale-base font-tabular font-bold leading-none mt-2"
-                            style={{ color: '#1C1917' }}
-                          >
-                            {segment.destCode.toUpperCase()}
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-
-                    {visibility.terminalInfo && (() => {
-                      const origMeta = splitAirportTerminal(segment.originAirport);
-                      const destMeta = splitAirportTerminal(segment.destAirport);
-                      return (
-                        <div
-                          className="grid grid-cols-2 gap-3 pt-0.5 items-start min-w-0 text-xs"
-                          style={{ color: '#1C1917' }}
-                        >
-                            <div className="min-w-0 leading-snug">
-                              <div className="font-medium break-words">{origMeta.airport || '---'}</div>
-                              {origMeta.terminal ? (
-                                <div style={{ color: '#44403C' }}>{origMeta.terminal}</div>
-                              ) : null}
-                            </div>
-                          <div className="min-w-0 text-right leading-snug">
-                            <div className="font-medium break-words">{destMeta.airport || '---'}</div>
-                            {destMeta.terminal ? (
-                              <div style={{ color: '#44403C' }}>{destMeta.terminal}</div>
-                            ) : null}
-                          </div>
-                        </div>
-                      );
-                    })()}
-                  </div>
-
-                  {/* Aircraft, Cabin, Baggage & optional E-ticket boarding details */}
-                  <div
-                    className="w-full @min-[520px]:w-[38%] pt-2.5 @min-[520px]:pt-0 border-t @min-[520px]:border-t-0 min-w-0 flex flex-col justify-between space-y-2 lg:space-y-2.5 text-scale-base overflow-hidden"
-                    style={{ color: '#1C1917', borderColor: '#E4DFD4' }}
-                  >
-                    <div className="space-y-1 min-w-0">
-                      {visibility.terminalInfo && (
-                        <div className="break-words">
-                          <span className="font-semibold" style={{ color: '#1C1917' }}>Tàu bay: </span>
-                          <span className="font-normal">{segment.aircraft || flight.aircraft}</span>
-                        </div>
-                      )}
-                      <div className="break-words">
-                        <span className="font-semibold" style={{ color: '#1C1917' }}>Hạng ghế: </span>
-                        <span className="font-normal">{segment.cabin}</span>
-                      </div>
-                      {isEticket &&
-                        (boardingPass?.seatNumber?.trim() ||
-                          boardingPass?.boardingGate?.trim() ||
-                          boardingPass?.boardingTime?.trim()) && (
-                          <div className="break-words">
-                            <span className="font-semibold" style={{ color: '#1C1917' }}>Check-in: </span>
-                            <span className="font-normal">
-                              {[
-                                boardingPass?.seatNumber?.trim() ? `Ghế ${boardingPass.seatNumber.trim()}` : '',
-                                boardingPass?.boardingGate?.trim() ? `Cửa ${boardingPass.boardingGate.trim()}` : '',
-                                boardingPass?.boardingTime?.trim() ? `Lên tàu ${boardingPass.boardingTime.trim()}` : '',
-                              ]
-                                .filter(Boolean)
-                                .join(' · ')}
-                            </span>
-                          </div>
-                        )}
-                    </div>
-
-                    {visibility.baggage && (
-                    <div className="pt-2 space-y-1" style={{ borderTop: '1px solid #E4DFD4' }}>
-                      {/* Hành lý xách tay hiện trước ký gửi */}
-                      <div className="flex items-start gap-1.5">
-                        <div className="flex items-center -space-x-1 pt-0.5 shrink-0">
-                          {carryBag.included ? (
-                            Array.from({ length: carryBag.pieces }).map((_, idx) => (
-                              <CarryOnBagSvg key={idx} color={airline.primary} size={20} />
-                            ))
-                          ) : (
-                            <CarryOnBagSvg color={airline.primary} size={20} excluded />
-                          )}
-                        </div>
-                        <div className="min-w-0">
-                          <div className="text-scale-base font-semibold leading-tight" style={{ color: '#1C1917' }}>
-                            Hành lý xách tay:
-                          </div>
-                          <div
-                            className="font-tabular font-normal leading-snug break-words"
-                            style={{ color: '#1C1917' }}
-                          >
-                            {segment.baggageCarry}
-                          </div>
-                        </div>
-                      </div>
-                      <div className="flex items-start gap-1.5">
-                        <div className="flex items-center -space-x-1 pt-0.5 shrink-0">
-                          {checkedBag.included ? (
-                            Array.from({ length: checkedBag.pieces }).map((_, idx) => (
-                              <CheckedLuggageSvg key={idx} color={airline.primary} size={20} />
-                            ))
-                          ) : (
-                            <CheckedLuggageSvg color={airline.primary} size={20} excluded />
-                          )}
-                        </div>
-                        <div className="min-w-0">
-                          <div className="text-scale-base font-semibold leading-tight" style={{ color: '#1C1917' }}>
-                            Hành lý ký gửi:
-                          </div>
-                          <div
-                            className="font-tabular font-normal leading-snug break-words"
-                            style={{ color: '#1C1917' }}
-                          >
-                            {segment.baggageChecked}
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                    )}
-                  </div>
-                </div>
-
-              </React.Fragment>
+                <FlightCoupon
+                  key={`${segment.flightNo}-${index}`}
+                  airline={airline}
+                  segment={segment}
+                  index={index}
+                  segmentCount={segments.length}
+                  placeStatus={flight.status === 'Giữ chỗ' ? 'Giữ ghế' : flight.status}
+                  showTerminal={visibility.terminalInfo}
+                  showBaggage={visibility.baggage}
+                  aircraft={segment.aircraft || flight.aircraft}
+                  checkInLine={checkInLine}
+                />
               );
             })}
 
-            {/* Registered Add-On Services strip when pricing block is hidden */}
             {!isConfirm && !pricing.showPrice && selectedAddOns.length > 0 && (
               <div
                 className="px-3.5 py-2 flex flex-wrap items-center gap-1.5 text-scale-base"
                 style={{
-                  backgroundColor: '#FAFAFA',
-                  borderTop: '1px solid #E4DFD4',
+                  backgroundColor: '#FFFFFF',
+                  borderTop: '1px solid #1C1917',
                   color: '#1C1917',
                 }}
               >
-                <span className="font-normal">Dịch vụ gia tăng:</span>
+                <span className="font-semibold">Dịch vụ gia tăng:</span>
                 {selectedAddOns.map((item) => (
                   <span
                     key={item.id}
                     className="px-2 py-0.5 font-normal"
                     style={{
                       backgroundColor: '#FFFFFF',
-                      border: '1px solid #E4DFD4',
-                      borderRadius: '4px',
+                      border: '1px solid #1C1917',
                       color: '#1C1917',
                     }}
                   >
@@ -1721,7 +1643,7 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
               )}
 
               {selectedAddOns.length > 0 && (
-                <div className="pt-1.5 mt-1 space-y-0.5" style={{ borderTop: '1px solid #E4DFD4' }}>
+                <div className="pt-1.5 mt-1 space-y-0.5" style={{ borderTop: '1px solid #1C1917' }}>
                   <div className="flex items-baseline justify-between gap-3">
                     <span className="font-semibold" style={{ color: '#1C1917' }}>
                       Dịch vụ gia tăng ({selectedAddOns.length}):
@@ -1770,7 +1692,7 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
             <div
               className="mt-2.5 pt-2.5 pb-1 px-1 flex items-end justify-between gap-3"
               style={{
-                borderTop: '1px dashed #E4DFD4',
+                borderTop: '1px dashed #1C1917',
                 backgroundColor: '#FFFFFF',
               }}
             >
@@ -1814,7 +1736,7 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
         {isQuote && !pricing.showPrice && (
           <div
             className="px-4 py-3 text-scale-base"
-            style={{ border: '1px solid #E4DFD4', borderRadius: '8px', backgroundColor: '#FAFAFA', color: '#1C1917' }}
+            style={{ border: '1px solid #1C1917', backgroundColor: '#FFFFFF', color: '#1C1917' }}
           >
             <span className="font-semibold">Giá vé: </span>
             {showAgency && agency.phone.trim() ? (
@@ -1832,7 +1754,7 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
           <div className="space-y-4">
             <div
               className="px-5 py-4 space-y-2"
-              style={{ border: '1px solid #E4DFD4', borderRadius: '8px', backgroundColor: '#FAFAFA' }}
+              style={{ border: '1px solid #1C1917', backgroundColor: '#FFFFFF' }}
             >
               {paidNum > 0 && (
                 <>
@@ -1856,7 +1778,7 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
               )}
               <div
                 className={`flex items-baseline justify-between ${paidNum > 0 ? 'pt-2' : ''}`}
-                style={paidNum > 0 ? { borderTop: '1px dashed #C9C3B6' } : undefined}
+                style={paidNum > 0 ? { borderTop: '1px dashed #1C1917' } : undefined}
               >
                 <span className="font-bold uppercase text-scale-base" style={{ letterSpacing: '0' }}>
                   Còn phải thanh toán
@@ -1887,6 +1809,8 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
                 showBankTransfer={visibility.bankTransfer}
                 showOnlinePayment={visibility.onlinePayment}
                 payment={payment}
+                payStatus={payStatus}
+                deadlineText={invoiceDueDate}
               />
             )}
           </div>
@@ -1896,7 +1820,7 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
         {visibility.fareConditions && (isQuote || isConfirm || isEticket) && (
           <div
             className="px-3 py-2.5 space-y-1"
-            style={{ border: '1px solid #E4DFD4', borderLeft: '1px solid #D6D3D1', borderRadius: '8px', backgroundColor: '#FAFAFA' }}
+            style={{ border: '1px solid #1C1917', backgroundColor: '#FFFFFF' }}
           >
             <div className="text-scale-base">
               <span className="font-semibold uppercase text-scale-base" style={{ color: '#1C1917', letterSpacing: '0' }}>
@@ -1930,7 +1854,7 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
         {isConfirm && visibility.signatures && (
           <div
             className="px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-scale-base"
-            style={{ border: '1px solid #E4DFD4', borderRadius: '8px', backgroundColor: '#FFFFFF', color: '#1C1917' }}
+            style={{ border: '1px solid #1C1917', backgroundColor: '#FFFFFF', color: '#1C1917' }}
           >
             <div>
               <span className="font-semibold">Đơn vị xác nhận: </span>
@@ -1946,17 +1870,10 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
 
         {/* Check-in & Airport Procedure Notices (PNR / E-Ticket / Boarding) */}
         {!isQuote && !isConfirm && !isInvoice && visibility.notices && (
-          <div
-            className="overflow-hidden"
-            style={{
-              backgroundColor: '#FFFFFF',
-              border: '1px solid #E4DFD4',
-              borderRadius: '6px',
-            }}
-          >
+          <div style={ruledSheet()}>
             <div
               className="px-3.5 py-2 flex items-center justify-between"
-              style={{ ...bandStyle(airline), borderRadius: 0 }}
+              style={bandStyle(airline, true)}
             >
               <SectionTitle color={airline.primary}>Lưu ý làm thủ tục</SectionTitle>
             </div>
@@ -2008,7 +1925,7 @@ export const TicketPreviewCard: React.FC<TicketPreviewCardProps> = ({
           <div className="min-w-0 leading-tight @min-[520px]:text-right">
             {showAgency ? (
               <>
-                <div className="text-scale-base font-semibold" style={{ color: airline.primary }}>
+                <div className="text-scale-base font-semibold" style={{ color: '#1C1917' }}>
                   {agency.name}
                 </div>
                 {agency.phone.trim() ? (

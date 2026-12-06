@@ -31,6 +31,7 @@ import { AirlineLogoMini, AirlineTailFin } from './components/AirlineLogos';
 import { BaggageAllowanceStrip } from './components/BaggageAllowanceStrip';
 import { PastedImageAsset, SmartQuickFillPanel, ZALO_CHAT_SAMPLE } from './components/SmartQuickFillPanel';
 import { TicketPreviewCard } from './components/TicketPreviewCard';
+import { TicketPreviewControls } from './components/TicketPreviewControls';
 import { AccChevron, accHeadClick } from './components/Accordion';
 import { useFlightHistory } from './hooks/useFlightHistory';
 import { buildCustomerEmailContent } from './utils/emailFormatter';
@@ -40,6 +41,16 @@ import {
   resolveAirportMeta,
   runSmartQuickFillParse,
 } from './utils/smartParser';
+import {
+  TICKET_EXPORT_CANVAS_SCALE,
+  TICKET_EXPORT_WIDTH_PX,
+  TICKET_PREVIEW_WIDTH_DEFAULT_PX,
+} from './constants/ticketLayout';
+import {
+  computePreviewDisplayScale,
+  computePreviewStageSize,
+  TicketPreviewFitMode,
+} from './utils/ticketPreviewLayout';
 import {
   addReturnSegment,
   effectiveSegments,
@@ -456,8 +467,13 @@ export default function App() {
   const scaleWrapperRef = useRef<HTMLDivElement | null>(null);
   const captureRef = useRef<HTMLDivElement | null>(null);
   const importFileRef = useRef<HTMLInputElement | null>(null);
+  const [previewLayoutWidth, setPreviewLayoutWidth] = useState<number>(TICKET_PREVIEW_WIDTH_DEFAULT_PX);
+  const [previewZoomPercent, setPreviewZoomPercent] = useState<number>(100);
+  const [previewFitMode, setPreviewFitMode] = useState<TicketPreviewFitMode>('auto');
   const [previewScale, setPreviewScale] = useState<number>(1);
   const [scaledHeight, setScaledHeight] = useState<number | undefined>(undefined);
+  const previewLayoutWidthRef = useRef(previewLayoutWidth);
+  previewLayoutWidthRef.current = previewLayoutWidth;
 
   // Trạng thái ẩn/hiển các mục chính trong form
   const [sectionVisibility, setSectionVisibility] = useState<Record<string, boolean>>({
@@ -658,33 +674,33 @@ export default function App() {
     root.style.setProperty('--brand-border', airline.border);
   }, [airline]);
 
-  // Fit the responsive ticket canvas cleanly inside its container across desktop, tablet, and mobile.
-  const updatePreviewScale = useCallback(() => {
+  const updatePreviewMeasure = useCallback(() => {
     const wrapper = previewWrapperRef.current;
     const card = captureRef.current;
     if (!wrapper || !card) return;
 
-    // clientWidth includes the wrapper's padding; measure the content box the card actually sits in.
     const style = window.getComputedStyle(wrapper);
     const availableWidth =
       wrapper.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
-    const cardWidth = card.offsetWidth;
-    if (availableWidth < cardWidth && availableWidth > 180) {
-      const nextScale = availableWidth / cardWidth;
-      setPreviewScale(nextScale);
-      setScaledHeight(Math.ceil(card.offsetHeight * nextScale));
-    } else {
-      setPreviewScale(1);
-      setScaledHeight(undefined);
-    }
-  }, []);
+    if (availableWidth <= 0) return;
+
+    const nextScale = computePreviewDisplayScale({
+      fitMode: previewFitMode,
+      layoutWidthPx: previewLayoutWidth,
+      manualZoomScale: previewZoomPercent / 100,
+      availableWidthPx: availableWidth,
+    });
+
+    setPreviewScale(nextScale);
+    setScaledHeight(computePreviewStageSize(previewLayoutWidth, card.offsetHeight, nextScale).heightPx);
+  }, [previewFitMode, previewLayoutWidth, previewZoomPercent]);
 
   useLayoutEffect(() => {
-    updatePreviewScale();
-    const raf = requestAnimationFrame(updatePreviewScale);
+    updatePreviewMeasure();
+    const raf = requestAnimationFrame(updatePreviewMeasure);
     return () => cancelAnimationFrame(raf);
   }, [
-    updatePreviewScale,
+    updatePreviewMeasure,
     mode,
     routeType,
     passengers,
@@ -700,17 +716,17 @@ export default function App() {
   useEffect(() => {
     const wrapper = previewWrapperRef.current;
     if (!wrapper || typeof ResizeObserver === 'undefined') {
-      window.addEventListener('resize', updatePreviewScale);
-      return () => window.removeEventListener('resize', updatePreviewScale);
+      window.addEventListener('resize', updatePreviewMeasure);
+      return () => window.removeEventListener('resize', updatePreviewMeasure);
     }
-    const observer = new ResizeObserver(() => updatePreviewScale());
+    const observer = new ResizeObserver(() => updatePreviewMeasure());
     observer.observe(wrapper);
-    window.addEventListener('resize', updatePreviewScale);
+    window.addEventListener('resize', updatePreviewMeasure);
     return () => {
       observer.disconnect();
-      window.removeEventListener('resize', updatePreviewScale);
+      window.removeEventListener('resize', updatePreviewMeasure);
     };
-  }, [updatePreviewScale]);
+  }, [updatePreviewMeasure]);
 
   const handleApplyFarePreset = useCallback(
     (idx: number) => {
@@ -1073,14 +1089,14 @@ export default function App() {
         // Compute summary for the 2-second check bar & badge
         const finalVal = computeFinalPrice(nextPricing);
         const totalFormatted = `${formatCurrency(finalVal)}đ`;
-        const pnrDisplay = mergedFlight.pnr.trim().toUpperCase() || 'CHƯA CÓ';
+        const pnrDisplay = isQuote ? '' : (mergedFlight.pnr.trim().toUpperCase() || 'CHƯA CÓ');
         const routeDisplay = `${mergedFlight.originCode.toUpperCase()}-${mergedFlight.destCode.toUpperCase()}`;
 
         const noticeText = isIdentityDocOnly
           ? `Đã đọc giấy tờ: ${nextPassengers[0]?.name || 'Hành khách'} · ${
               nextPassengers[0]?.passportNumber || nextPassengers[0]?.idNumber || 'Đã điền thông tin'
             }`
-          : `Đã điền tự động: ${cfg.name} · PNR ${pnrDisplay} · ${nextPassengers.length} hành khách · ${totalFormatted}`;
+          : `Đã điền tự động: ${cfg.name}${pnrDisplay ? ` · PNR ${pnrDisplay}` : ''} · ${nextPassengers.length} hành khách · ${totalFormatted}`;
 
         setLastQuickFillSummary({
           source: result.source,
@@ -1681,10 +1697,17 @@ export default function App() {
       throw new Error('Không tìm thấy khung phiếu xem trước');
     }
     const prevTransform = scaleWrapper ? scaleWrapper.style.transform : '';
+    const prevWidth = scaleWrapper ? scaleWrapper.style.width : '';
+    const flushLayout = () =>
+      new Promise<void>((resolve) => {
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+      });
     if (scaleWrapper) {
       scaleWrapper.style.transform = 'scale(1)';
+      scaleWrapper.style.width = `${TICKET_EXPORT_WIDTH_PX}px`;
     }
     try {
+      await flushLayout();
       if (document.fonts && document.fonts.ready) {
         await document.fonts.ready.catch(() => undefined);
       }
@@ -1704,7 +1727,7 @@ export default function App() {
       );
       const { default: html2canvas } = await import('html2canvas');
       const canvas = await html2canvas(card, {
-        scale: 3,
+        scale: TICKET_EXPORT_CANVAS_SCALE,
         useCORS: true,
         backgroundColor: '#FFFFFF',
         logging: false,
@@ -1713,7 +1736,9 @@ export default function App() {
     } finally {
       if (scaleWrapper) {
         scaleWrapper.style.transform = prevTransform;
+        scaleWrapper.style.width = prevWidth || `${previewLayoutWidthRef.current}px`;
       }
+      updatePreviewMeasure();
     }
   };
 
@@ -1873,8 +1898,13 @@ export default function App() {
                 aria-label="Chọn nhanh hồ sơ đại lý"
                 value={activeAgencyId ?? ''}
                 onChange={(e) => handleSelectAgencyProfile(e.target.value || null)}
-                className="rounded-[6px] px-2.5 py-1.5 text-xs font-semibold bg-white text-[#1C1917] max-w-[180px] sm:max-w-[220px] cursor-pointer"
-                style={{ minHeight: '36px', border: '1px solid rgba(255,255,255,0.8)' }}
+                title={
+                  activeAgencyId
+                    ? agencyProfiles.find((p) => p.id === activeAgencyId)?.config.name
+                    : 'Phiếu trung lập — không in thông tin đại lý'
+                }
+                className="rounded-[6px] px-2.5 py-1.5 text-xs font-semibold bg-white text-[#1C1917] min-w-0 max-w-[min(100vw-10rem,280px)] sm:max-w-[min(100vw-12rem,340px)] cursor-pointer truncate"
+                style={{ minHeight: '36px', border: '1px solid #D7DBDF' }}
               >
                 {agencyProfiles.map((p) => (
                   <option key={p.id} value={p.id}>
@@ -1988,7 +2018,7 @@ export default function App() {
       </div>
 
       {/* KHÔNG GIAN LÀM VIỆC CHÍNH */}
-      <main className="flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-4 sm:py-6 grid grid-cols-1 lg:grid-cols-[minmax(320px,0.6fr)_minmax(0,1.4fr)] xl:grid-cols-[minmax(380px,0.68fr)_minmax(0,1.32fr)] lg:items-start gap-5 lg:gap-6">
+      <main className="flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-4 sm:py-6 grid grid-cols-1 lg:grid-cols-[minmax(360px,0.68fr)_minmax(0,1.32fr)] xl:grid-cols-[minmax(380px,0.58fr)_minmax(0,1.42fr)] lg:items-start gap-5 lg:gap-6">
         {/* CỘT TRÁI: BIỂU MẪU NGHIỆP VỤ */}
         <section
           className={`@container min-w-0 space-y-4 lg:sticky lg:top-[118px] lg:max-h-[calc(100vh-130px)] lg:overflow-y-auto lg:overflow-x-hidden lg:pr-2 scroll-thin ${
@@ -1996,29 +2026,19 @@ export default function App() {
           }`}
         >
           {/* TOOLBAR ĐIỀU KHIỂN ẨN/HIỂN TOÀN BỘ MỤC FORM */}
-          <div
-            className="flex flex-wrap items-center justify-between gap-2 mb-3 p-3 rounded-lg bg-slate-50 border border-slate-200"
-          >
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                Hiển thị mục
-              </span>
-              <button
-                type="button"
-                onClick={() => toggleAllSections(true)}
-                className="btn btn-secondary btn-sm"
-              >
-                Mở rộng tất cả
-              </button>
-              <button
-                type="button"
-                onClick={() => toggleAllSections(false)}
-                className="btn btn-secondary btn-sm"
-              >
-                Thu gọn tất cả
-              </button>
+          <div className="rounded-[6px] border border-[#E4DFD4] bg-white p-3 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="form-title whitespace-nowrap">Hiển thị mục</span>
+              <div className="flex items-center gap-1.5">
+                <button type="button" onClick={() => toggleAllSections(true)} className="btn btn-secondary btn-sm">
+                  Mở rộng tất cả
+                </button>
+                <button type="button" onClick={() => toggleAllSections(false)} className="btn btn-secondary btn-sm">
+                  Thu gọn tất cả
+                </button>
+              </div>
             </div>
-            <div className="flex flex-wrap items-center gap-1.5">
+            <div className="flex items-center gap-1.5 overflow-x-auto scroll-thin pb-0.5">
               {Object.entries(sectionVisibility)
                 .filter(([key]) => mode !== 'quote' || ['quickFill', 'airline', 'flight', 'pricing', 'addOns'].includes(key))
                 .map(([key, visible]) => (
@@ -2026,13 +2046,13 @@ export default function App() {
                     key={key}
                     type="button"
                     onClick={() => toggleSection(key)}
-                    className={`btn btn-sm ${visible ? 'btn-chip-on' : 'btn-secondary'}`}
+                    className={`btn btn-sm shrink-0 ${visible ? 'btn-chip-on' : 'btn-secondary'}`}
                   >
-                    {visible ? <ChevronUp className="w-3 h-3 mr-1" /> : <ChevronDown className="w-3 h-3 mr-1" />}
+                    {visible ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
                     {SECTION_LABELS[key] ?? key}
                   </button>
                 ))}
-          </div>
+            </div>
           </div>
 
           {sectionVisibility.quickFill && (
@@ -2363,6 +2383,34 @@ export default function App() {
                   />
                 </div>
               </div>
+              {(mode === 'pnr' || mode === 'eticket') && (
+                <div className="mt-3 pt-3 border-t border-[#E4DFD4]">
+                  <div className="block text-xs font-medium text-slate-900 mb-1.5">
+                    Trạng thái thanh toán
+                  </div>
+                  <div className="flex flex-wrap gap-1.5" role="group" aria-label="Trạng thái thanh toán">
+                    <button
+                      type="button"
+                      aria-pressed={payment.status === 'unpaid' || payment.status === 'auto'}
+                      className={`btn btn-sm ${payment.status === 'unpaid' || payment.status === 'auto' ? 'btn-chip-on' : 'btn-secondary'}`}
+                      onClick={() => setPayment((prev) => ({ ...prev, status: 'unpaid' }))}
+                    >
+                      Chưa thanh toán
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={payment.status === 'paid'}
+                      className={`btn btn-sm ${payment.status === 'paid' ? 'btn-chip-on' : 'btn-secondary'}`}
+                      onClick={() => setPayment((prev) => ({ ...prev, status: 'paid' }))}
+                    >
+                      Đã thanh toán
+                    </button>
+                  </div>
+                  <p className="mt-1.5 text-xs text-[#1C1917]">
+                    Hiển thị trên phiếu bên cạnh mã đặt chỗ. Chỉ ghi đã thanh toán khi đã nhận tiền hoặc cổng xác nhận.
+                  </p>
+                </div>
+              )}
             </div>
           )}
 
@@ -2796,22 +2844,22 @@ export default function App() {
             </div>
           )}
 
-          {/* CHI TIẾT CHẶNG BAY */}
           {sectionVisibility.flight && (!isQuote || isDetailedFormVisible) && (
             <div className="acc-card bg-white rounded-[6px] border border-[#E4DFD4] p-4 space-y-3" data-collapsed={collapsedCards.flight ? 'true' : 'false'}>
             <div className="acc-head flex items-center justify-between gap-2 min-w-0" onClick={(e) => handleAccHeadClick(e, 'flight')}>
               <div className="flex items-center gap-2 min-w-0 flex-1">
-                <div className="flex items-center gap-2 min-w-0">
-                  <h2 className="form-title flex-1 min-w-0 truncate">{flightCardSubtitle}</h2>
-                  {segments.length > 1 && (
-                    <span className="px-2 py-0.5 rounded-full text-xs font-bold brand-bg-soft brand-text border brand-border whitespace-nowrap">
-                      Khứ hồi · {segments.length} chặng
-                    </span>
-                  )}
+                <div className="flex items-center justify-between gap-2 min-w-0">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <h2 className="form-title flex-1 min-w-0 truncate">{flightCardSubtitle}</h2>
+                    {segments.length > 1 && (
+                      <span className="px-2 py-0.5 rounded-full text-xs font-bold brand-bg-soft brand-text border brand-border whitespace-nowrap">
+                        Khứ hồi · {segments.length} chặng
+                      </span>
+                    )}
+                  </div>
                   <AccChevron open={!collapsedCards.flight} />
                 </div>
               </div>
-
               {/* Thanh Hoàn tác / Làm lại lịch sử chỉnh sửa (tối đa 5 bước) */}
               <div className="flex items-center gap-1.5 shrink-0">
                 <span className="text-xs font-tabular text-[#1C1917] mr-0.5">
@@ -3212,8 +3260,8 @@ export default function App() {
                   {flight.qrCustomData.trim() ? 'Tùy chỉnh (quét được)' : 'Mặc định theo hãng'}
                 </span>
               </div>
-            </div>
-            </div>
+          </div>
+          </div>
           </div>
           )}
 
@@ -3422,23 +3470,29 @@ export default function App() {
                 <AccChevron open={!collapsedCards.payment} />
               </div>
 
-            <div className="grid grid-cols-1 @min-[440px]:grid-cols-3 gap-2.5">
+            <div className="grid grid-cols-1 @min-[440px]:grid-cols-2 gap-2.5">
                 <div>
-                  <label className="block text-xs font-medium text-slate-900 mb-1">
+                  <div className="block text-xs font-medium text-slate-900 mb-1">
                     Trạng thái thanh toán
-                  </label>
-                  <select
-                    value={payment.status}
-                    onChange={(e) =>
-                      setPayment((prev) => ({ ...prev, status: e.target.value as PaymentInfo['status'] }))
-                    }
-                    className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 bg-white"
-                  >
-                    <option value="auto">Mặc định: chưa thanh toán</option>
-                    <option value="unpaid">Chưa thanh toán</option>
-                    <option value="partial">Thanh toán một phần</option>
-                    <option value="paid">Đã thanh toán</option>
-                  </select>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5" role="group" aria-label="Trạng thái thanh toán">
+                    <button
+                      type="button"
+                      aria-pressed={payment.status === 'unpaid' || payment.status === 'auto'}
+                      className={`btn btn-sm ${payment.status === 'unpaid' || payment.status === 'auto' ? 'btn-chip-on' : 'btn-secondary'}`}
+                      onClick={() => setPayment((prev) => ({ ...prev, status: 'unpaid' }))}
+                    >
+                      Chưa thanh toán
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={payment.status === 'paid'}
+                      className={`btn btn-sm ${payment.status === 'paid' ? 'btn-chip-on' : 'btn-secondary'}`}
+                      onClick={() => setPayment((prev) => ({ ...prev, status: 'paid' }))}
+                    >
+                      Đã thanh toán
+                    </button>
+                  </div>
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-slate-900 mb-1">
@@ -3456,34 +3510,6 @@ export default function App() {
                     <option>Ví điện tử (MoMo / ZaloPay)</option>
                     <option>Công nợ đại lý</option>
                   </select>
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-slate-900 mb-1">
-                    Số tiền đã thanh toán (VNĐ)
-                  </label>
-                  <input
-                    type="text"
-                    value={payment.paidAmount}
-                    placeholder="VD: 2.000.000"
-                    onChange={(e) => {
-                      const formatted = e.target.value.replace(/[^\d]/g, '').replace(/\B(?=(\d{3})+(?!\d))/g, '.');
-                      // Typing an amount means a partial payment unless the agent already marked it paid.
-                      setPayment((prev) => ({
-                        ...prev,
-                        paidAmount: formatted,
-                        status: formatted && prev.status !== 'paid' ? 'partial' : prev.status,
-                      }));
-                    }}
-                    className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 font-tabular bg-white disabled:bg-slate-100"
-                  />
-                  {payment.status === 'partial' &&
-                    computeFinalPrice(pricing) > 0 &&
-                    parseCurrency(payment.paidAmount || '') >= computeFinalPrice(pricing) && (
-                      <div className="mt-1 text-xs leading-snug" style={{ color: 'var(--warning)' }}>
-                        Số tiền đã thanh toán không nhỏ hơn tổng hóa đơn ({formatCurrency(computeFinalPrice(pricing))} đ).
-                        Hãy sửa lại số tiền, hoặc chọn trạng thái &quot;Đã thanh toán&quot; nếu khách đã trả đủ.
-                      </div>
-                    )}
                 </div>
               </div>
 
@@ -3562,58 +3588,6 @@ export default function App() {
                     : 'Chưa nhận diện được ngân hàng hoặc số tài khoản, mã QR chưa hiện trên phiếu.'}
                 </div>
               </div>
-
-              {mode === 'invoice' && (
-                <div className="pt-2 border-t border-[#E4DFD4] space-y-2">
-                  <div className="text-xs font-semibold" style={{ color: 'var(--ink)' }}>
-                    Thông tin bên mua / Xuất hóa đơn VAT (tùy chọn)
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    <div className="sm:col-span-2">
-                      <label className="block text-xs font-medium text-slate-900 mb-1">
-                        Tên đơn vị / Người mua hàng
-                      </label>
-                      <input
-                        type="text"
-                        value={payment.buyerName ?? ''}
-                        onChange={(e) => setPayment((prev) => ({ ...prev, buyerName: e.target.value }))}
-                        placeholder="VD: CÔNG TY TNHH ABC (để trống nếu xuất theo tên khách)"
-                        className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 bg-white"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-medium text-slate-900 mb-1">Mã số thuế</label>
-                      <input
-                        type="text"
-                        value={payment.buyerTaxCode ?? ''}
-                        onChange={(e) => setPayment((prev) => ({ ...prev, buyerTaxCode: e.target.value }))}
-                        placeholder="VD: 0312345678"
-                        className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 font-tabular bg-white"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-medium text-slate-900 mb-1">Email nhận hóa đơn</label>
-                      <input
-                        type="email"
-                        value={payment.buyerEmail ?? ''}
-                        onChange={(e) => setPayment((prev) => ({ ...prev, buyerEmail: e.target.value }))}
-                        placeholder="VD: ketoan@congty.vn"
-                        className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 bg-white"
-                      />
-                    </div>
-                    <div className="sm:col-span-2">
-                      <label className="block text-xs font-medium text-slate-900 mb-1">Địa chỉ đơn vị</label>
-                      <input
-                        type="text"
-                        value={payment.buyerAddress ?? ''}
-                        onChange={(e) => setPayment((prev) => ({ ...prev, buyerAddress: e.target.value }))}
-                        placeholder="VD: 123 Lê Lợi, Quận 1, TP.HCM"
-                        className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 bg-white"
-                      />
-                    </div>
-                  </div>
-                </div>
-              )}
 
               <div className="flex flex-wrap items-center gap-3 pt-1">
                 <button
@@ -3786,28 +3760,28 @@ export default function App() {
               {
                 id: 'bookingStatus',
                 label: 'Trạng thái',
-                modes: ['confirm', 'pnr', 'eticket'],
+                modes: ['pnr', 'eticket'],
                 on: ticketVisibility.bookingStatus,
                 toggle: () => flip('bookingStatus'),
               },
               {
                 id: 'paymentStatus',
                 label: 'Tình trạng thanh toán',
-                modes: ['confirm', 'pnr', 'eticket'],
+                modes: ['pnr', 'eticket'],
                 on: ticketVisibility.paymentStatus,
                 toggle: () => flip('paymentStatus'),
               },
               {
                 id: 'holdDeadline',
                 label: mode === 'eticket' ? 'Ngày xuất vé' : 'Hạn giữ chỗ',
-                modes: ['confirm', 'pnr', 'eticket'],
+                modes: ['pnr', 'eticket'],
                 on: ticketVisibility.holdDeadline,
                 toggle: () => flip('holdDeadline'),
               },
               {
                 id: 'qr',
                 label: 'Mã QR tra cứu',
-                modes: ['confirm', 'pnr', 'eticket', 'boarding', 'invoice'],
+                modes: ['pnr', 'eticket', 'boarding'],
                 on: ticketVisibility.qr,
                 toggle: () => flip('qr'),
               },
@@ -3987,21 +3961,37 @@ export default function App() {
             );
           })()}
 
+          <TicketPreviewControls
+            layoutWidthPx={previewLayoutWidth}
+            onLayoutWidthChange={setPreviewLayoutWidth}
+            zoomPercent={previewZoomPercent}
+            onZoomPercentChange={setPreviewZoomPercent}
+            fitMode={previewFitMode}
+            onFitModeChange={setPreviewFitMode}
+            displayScale={previewScale}
+          />
+
           {/* KHUNG CO GIÃN ĐA THIẾT BỊ */}
           <div
             ref={previewWrapperRef}
-            className="w-full flex justify-center overflow-hidden bg-[#E9ECEF] rounded-[4px] p-2 sm:p-3 border border-[#E4DFD4]"
+            className="w-full overflow-auto bg-[#E9ECEF] rounded-[6px] p-3 sm:p-4 border border-[#E4DFD4] min-h-[200px] max-h-[min(72vh,920px)] lg:max-h-[min(68vh,880px)] scroll-thin"
           >
             <div
-              className="flex justify-center w-full"
-              style={{ height: scaledHeight ? `${scaledHeight}px` : 'auto' }}
+              className="relative mx-auto"
+              style={{
+                width: `${computePreviewStageSize(previewLayoutWidth, 0, previewScale).widthPx}px`,
+                height: scaledHeight ? `${scaledHeight}px` : undefined,
+                boxShadow: '0 8px 28px rgba(28, 25, 23, 0.14), 0 0 0 1px #E4DFD4',
+                borderRadius: '6px',
+              }}
             >
               <div
                 ref={scaleWrapperRef}
-                className="w-[460px] lg:w-[820px] shrink-0"
+                className="absolute left-0 top-0 overflow-hidden rounded-[6px]"
                 style={{
+                  width: `${previewLayoutWidth}px`,
                   transform: `scale(${previewScale})`,
-                  transformOrigin: 'top center',
+                  transformOrigin: 'top left',
                 }}
               >
                 <TicketPreviewCard

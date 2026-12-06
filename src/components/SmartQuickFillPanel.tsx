@@ -295,7 +295,7 @@ export const SmartQuickFillPanel: React.FC<SmartQuickFillPanelProps> = ({
               <h2 className="form-title leading-tight">
                 Nhập nhanh thông tin vé
               </h2>
-              <p className="text-xs text-[#1C1917]">
+              <p className="text-xs text-[#1C1917] leading-snug">
                 Dán tin nhắn Zalo, mã GDS hoặc dán trực tiếp ảnh booking / CCCD / Hộ chiếu (Ctrl+V)
               </p>
             </div>

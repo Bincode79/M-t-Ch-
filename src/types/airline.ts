@@ -52,7 +52,9 @@ export interface AirlineConfig {
   primaryRgb: string; // e.g. "0, 95, 134"
   secondaryRgb: string;
   accentRgb: string;
-  // Per-airline ticket styling so each brand looks like its own document, not one template
+  // Default baggage applied when source text does not specify an allowance
+  defaultBaggageChecked: string; // e.g. "1 KIỆN / 23KG"
+  defaultBaggageCarry: string;   // e.g. "1 KIỆN / 10KG"
   theme: AirlineTheme;
 }
 
@@ -254,9 +256,9 @@ export interface TicketVisibility {
   baggage: boolean;
   paxExtras: boolean; // per-passenger seat & baggage cards
   notices: boolean;
-  bookingStatus: boolean; // "Trạng thái" badge in the booking panel
-  paymentStatus: boolean; // "Thanh toán" badge in the booking panel
-  holdDeadline: boolean; // "Hạn giữ chỗ" / issue date line in the booking panel
+  bookingStatus: boolean; // "Trạng thái" badge in the booking panel (PNR / E-Ticket)
+  paymentStatus: boolean; // "Thanh toán" badge in the booking panel (PNR / E-Ticket)
+  holdDeadline: boolean; // "Hạn giữ chỗ" / issue date line in the booking panel (PNR / E-Ticket)
   invoiceStamp: boolean; // payment-status stamp (e.g. "CHƯA THANH TOÁN") on the invoice
   ticketNumber: boolean; // 13-digit e-ticket number on e-ticket, boarding pass & invoice
   quoteRecipient: boolean; // customer name & passenger count summary on quote
