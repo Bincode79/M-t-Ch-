@@ -104,8 +104,8 @@ export function addReturnSegment(flight: FlightInfo): FlightInfo {
     flightNo: '',
     aircraft: last.aircraft,
     cabin: last.cabin,
-    baggageChecked: last.baggageChecked,
-    baggageCarry: last.baggageCarry,
+    baggageChecked: last.baggageChecked || '1 KIỆN / 23KG',
+    baggageCarry: last.baggageCarry || '1 KIỆN / 10KG',
   };
   return { ...flight, segments: [...list, next] };
 }
