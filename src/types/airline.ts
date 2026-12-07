@@ -208,7 +208,7 @@ export interface AgencyConfig {
   email?: string;
   website?: string;
   issuerName?: string;
-  quoteValidityHours?: number;
+  quoteValidityMinutes?: number;
   logo?: string; // data URL of the agency's own logo, shown in the ticket header
 }
 

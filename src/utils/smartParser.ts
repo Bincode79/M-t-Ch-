@@ -110,8 +110,10 @@ function parseExplicitDuration(text: string): string | undefined {
   return `${String(hours).padStart(2, '0')} giờ ${String(minutes).padStart(2, '0')} phút`;
 }
 
-function parseVietnameseMoneyToken(token: string): number {
+export function parseVietnameseMoneyToken(token: string): number {
   const clean = token.toLowerCase().replace(/\s+/g, '');
+  // "2 triệu rưỡi" = 2.500.000
+  if (/(?:rưỡi|ruoi)$/.test(clean)) return parseVietnameseMoneyToken(clean.replace(/(?:rưỡi|ruoi)$/, '')) + 500_000;
   // 4tr250 or 4tr25 or 4.25tr or 4,5tr or "4 triệu 250"
   const trMatch = clean.match(/^(\d+)(?:[.,]?(\d+))?(?:triệu|trieu|tr)(?:(\d+))?$/);
   if (trMatch) {
@@ -286,6 +288,34 @@ function splitLegBlocks(raw: string): string[] | null {
     return routeLine;
   });
   return starts.map((start, i) => lines.slice(start, starts[i + 1] ?? lines.length).join('\n'));
+}
+
+/**
+ * Web itineraries name both cities on a dated line, with the flight number on that line or the next one:
+ * "TP Hồ Chí Minh (T1)  Hải Phòng  Thứ Hai 01/02/2027". The date and flight number keep prose that merely
+ * mentions two cities from starting a leg.
+ */
+function splitNamedLegBlocks(raw: string): string[] | null {
+  const lines = raw.split(/\r?\n/);
+  const starts = lines.flatMap((line, index) =>
+    /\d{1,2}\/\d{1,2}/.test(line) &&
+    FLIGHT_NUMBER.test(`${line}\n${lines[index + 1] ?? ''}`) &&
+    findRouteFromPlaceNames(line)
+      ? [index]
+      : [],
+  );
+  if (starts.length < 2) return null;
+  return starts.map((start, i) => lines.slice(start, starts[i + 1] ?? lines.length).join('\n'));
+}
+
+/** Aircraft type written in the source ("Máy bay: Airbus A321"); it beats the airline's default fleet. */
+function explicitAircraft(text: string): string | undefined {
+  const airbus = text.match(/\bAirbus\s*A?(3\d{2})(\s*neo)?\b/i) ?? text.match(/(?:máy bay|tàu bay)\s*:?\s*A(3\d{2})(\s*neo)?\b/i);
+  if (airbus) return `Airbus A${airbus[1]}${airbus[2] ? 'neo' : ''}`;
+  const boeing = text.match(/\bBoeing\s*B?(7\d7(?:-\d{1,2})?)\b/i);
+  if (boeing) return `Boeing ${boeing[1]}`;
+  const atr = text.match(/\bATR\s*-?(\d{2})\b/i);
+  return atr ? `ATR ${atr[1]}` : undefined;
 }
 
 /** Finds origin and destination from place names in order of appearance (used when no "XXX-YYY" code pair is present). */
@@ -715,7 +745,7 @@ function extractMultiSegments(
   const legsFrom = (chunks: string[]) =>
     chunks.map(legFromChunk).filter((leg): leg is FlightSegment => Boolean(leg));
 
-  const blocks = splitLegBlocks(raw);
+  const blocks = splitLegBlocks(raw) ?? splitNamedLegBlocks(raw);
   if (blocks) {
     const legs = legsFrom(blocks);
     if (legs.length >= 2) return legs;
@@ -812,6 +842,7 @@ function extractMultiSegments(
       originAirport: airportWithTerminal(originCode, findAirportTerminal(chunk, originCode)),
       destAirport: airportWithTerminal(destCode, findAirportTerminal(chunk, destCode)),
       ...legDefaults(flightNo, airline),
+      ...(explicitAircraft(chunk) ? { aircraft: explicitAircraft(chunk) as string } : {}),
       // Nhà ga gắn đúng sân bay của từng điểm đi / đến; chỉ có khi nguồn ghi rõ.
       originDepartureTerminal: findAirportTerminal(chunk, originCode),
       originArrivalTerminal: '',
@@ -941,8 +972,9 @@ export function parseSmartTextOffline(
   const cfg = AIRLINES[effectiveAirline];
   const flightUpdates: Partial<FlightInfo> = {};
 
-  if (airline) {
-    flightUpdates.aircraft = cfg.fleet[0];
+  const aircraft = explicitAircraft(raw) ?? (airline ? cfg.fleet[0] : undefined);
+  if (aircraft) {
+    flightUpdates.aircraft = aircraft;
     filledFieldsCount += 1;
   }
 
@@ -1265,8 +1297,13 @@ export function parseSmartTextOffline(
     const { segments: _segments, ...fields } = flightUpdates;
     flightUpdates.segments = [segmentFromFlight({ date: '', depTime: '', arrTime: '', duration: '', flightNo: '', aircraft: '', ...fields } as FlightInfo)];
   }
-  const MONEY_UNIT_PATTERN =
-    '(?:\\d+(?:[.,]\\d+)?\\s*(?:triệu|trieu|tr)(?:\\s*\\d{1,3})?|\\d{1,3}(?:[.,]\\d{3})+\\s*k|\\d+\\s*k|\\d{1,3}(?:[.,]\\d{3}){1,3})';
+  // A unit glued to more letters is a word, not money: "2 trẻ em" is not 2tr, "2 khách" is not 2k.
+  const NO_LETTER = '(?![a-zA-ZÀ-ỹ])';
+  const MILLION = `\\d+(?:[.,]\\d+)?\\s*(?:triệu|trieu|tr)${NO_LETTER}(?:\\s*(?:rưỡi|ruoi)|\\s*\\d{1,3}(?!\\d|\\s*(?:người|nguoi|khách|khach|trẻ|tre|em|vé|ve)${NO_LETTER}))?`;
+  const THOUSAND_GROUPED = `\\d{1,3}(?:[.,]\\d{3})+\\s*k${NO_LETTER}`;
+  // Digits typed without separators ("4948000"); no leading zero and at most 9 digits, so phone and ID numbers stay out.
+  const PLAIN_AMOUNT = '(?<!\\d)[1-9]\\d{5,8}(?!\\d)';
+  const MONEY_UNIT_PATTERN = `(?:${MILLION}|${THOUSAND_GROUPED}|\\d+\\s*k${NO_LETTER}|\\d{1,3}(?:[.,]\\d{3}){1,3}|${PLAIN_AMOUNT})`;
   const pricingUpdates: SmartParseNormalizedResult['pricingUpdates'] = {};
   const discountPctMatch = raw.match(/(?:giảm|giam|ưu đãi|uu dai)\s*(\d{1,2}(?:\.\d+)?)\s*%/i);
   const discountAmtMatch = raw.match(
@@ -1285,14 +1322,18 @@ export function parseSmartTextOffline(
     }
   }
 
-  const basePriceExplicit = raw.match(
+  // "Mã vé 123456" and "số vé …" are references, not prices.
+  const basePriceExplicit = Array.from(raw.matchAll(
     new RegExp(
       `(?:giá(?:\\s*vé)?|gia(?:\\s*ve)?|tổng(?:\\s*tiền)?|tong(?:\\s*tien)?|tiền(?:\\s*vé)?|tien(?:\\s*ve)?|vnd|vnđ|vé(?:\\s*máy\\s*bay)?)[:\\s]*(${MONEY_UNIT_PATTERN})`,
-      'i',
+      'gi',
     ),
+  )).find((match) => !(/^v[ée]/i.test(match[0]) && /(?:mã|ma|số|so)\s*$/i.test(raw.slice(0, match.index))));
+  // Without a price label, plain digits count only when a currency or per-person suffix follows.
+  const genericPriceRegex = new RegExp(
+    `(?:^|[\\s,|])(${MILLION}|${THOUSAND_GROUPED}|\\b\\d{3,4}\\s*k${NO_LETTER}|\\d{1,3}(?:[.,]\\d{3}){2,3}|${PLAIN_AMOUNT}(?=\\s*(?:(?:đ|vnđ|vnd)${NO_LETTER}|\\/\\s*(?:người|nguoi|khách|khach|vé|ve|pax))))(?:\\s*(?:VNĐ|VND|Đ))?`,
+    'gi',
   );
-  const genericPriceRegex =
-    /(?:^|[\s,|])(\d+(?:[.,]\d+)?\s*(?:triệu|trieu|tr)(?:\s*\d{1,3})?|\d{1,3}(?:[.,]\d{3})+\s*k|\b\d{3,4}\s*k|\d{1,3}(?:[.,]\d{3}){2,3})(?:\s*(?:VNĐ|VND|Đ))?/gi;
   let priceToken = basePriceExplicit?.[1];
   let priceTokenIndex = basePriceExplicit
     ? (basePriceExplicit.index ?? 0) + basePriceExplicit[0].indexOf(basePriceExplicit[1])
@@ -1315,13 +1356,15 @@ export function parseSmartTextOffline(
   const paxCounts = extractPassengerCountsFromText(raw);
   const groupWeight = (paxCounts.adultCount ?? 0) + (paxCounts.childCount ?? 0) * 0.7;
 
+  let priceIsTotal = false;
   if (priceToken) {
     const val = parseVietnameseMoneyToken(priceToken);
     if (val >= 100_000) {
       const priceLabel =
         priceTokenIndex >= 0 ? raw.slice(Math.max(0, priceTokenIndex - 24), priceTokenIndex).toLowerCase() : '';
+      priceIsTotal = /(?:tổng|tong)/.test(priceLabel);
       // "Tổng giá vé: 11.620.000" is the whole group's fare, not one adult's price.
-      if (/(?:tổng|tong)/.test(priceLabel) && groupWeight > 0) {
+      if (priceIsTotal && groupWeight > 0) {
         pricingUpdates.totalFare = formatCurrency(val);
         pricingUpdates.basePrice = formatCurrency(
           splitGroupFare(val, paxCounts.adultCount ?? 0, paxCounts.childCount ?? 0)?.adultUnitPrice ?? Math.round(val / groupWeight),
@@ -1333,9 +1376,10 @@ export function parseSmartTextOffline(
     }
   }
 
-  const feeMatch = raw.match(
-    new RegExp(`(?:phí(?:\\s*dv|\\s*dịch vụ|\\s*xuất vé)?|phi)[:\\s]*(${MONEY_UNIT_PATTERN})`, 'i'),
-  );
+  // "Thuế + phí" listed next to a total is already part of that total, not an extra agency fee.
+  const feeMatch = Array.from(
+    raw.matchAll(new RegExp(`(?:phí(?:\\s*dv|\\s*dịch vụ|\\s*xuất vé)?|phi)[:\\s]*(${MONEY_UNIT_PATTERN})`, 'gi')),
+  ).find((match) => !(priceIsTotal && /(?:thuế|thue)\s*(?:\+|,|&|và|va)?\s*$/i.test(raw.slice(0, match.index))));
   if (feeMatch) {
     const feeVal = parseVietnameseMoneyToken(feeMatch[1]);
     if (feeVal > 0) {
@@ -1608,7 +1652,7 @@ export function parseSmartTextOffline(
   };
 }
 
-interface GeminiRawResponse {
+export interface GeminiRawResponse {
   documentKind?: string;
   airline?: string;
   routeType?: string;
@@ -2086,54 +2130,142 @@ function withDefaultTerminals(
   };
 }
 
+/** What the AI step returned: the raw Gemini JSON, or a Vietnamese reason it could not be used. */
+export type SmartParseAiOutcome = { data: GeminiRawResponse } | { error: string };
+
+export type SmartParseAiCall = (request: {
+  text: string;
+  image?: { mimeType: string; data: string };
+  fallbackAirline: AirlineCode;
+}) => Promise<SmartParseAiOutcome>;
+
+/** Browser path: ask the server's /api/smart-parse route. */
+const callSmartParseRoute: SmartParseAiCall = async (request) => {
+  const response = await fetch('/api/smart-parse', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(request),
+  });
+  if (response.ok) {
+    const payload = (await response.json()) as { data?: GeminiRawResponse };
+    return payload?.data ? { data: payload.data } : { error: 'Dịch vụ AI không trả về dữ liệu hợp lệ.' };
+  }
+  const errBody = (await response.json().catch(() => ({}))) as { error?: string };
+  return { error: errBody.error || `Máy chủ AI phản hồi lỗi (${response.status}).` };
+};
+
 export async function runSmartQuickFillParse(
   input: SmartParseInput,
+): Promise<SmartParseNormalizedResult> {
+  return runSmartQuickFillParseWith(input, callSmartParseRoute);
+}
+
+/**
+ * Gemini first, rule-based parser on any AI failure. The web app reaches Gemini through
+ * /api/smart-parse; the Telegram bot passes a function that calls Gemini directly.
+ */
+/** One passenger per text line ("TRAN THI BINH 02/02/1990 CCCD ..."), kept only with a name and a detail. */
+function passengerLineCandidates(text: string, fallbackAirline: AirlineCode): SmartParsedPassenger[] {
+  return text
+    .split(/\n+/)
+    .map((line) => line.replace(/^\s*(?:khách|khach|hành khách|hanh khach)\s*\d*\s*[:：-]\s*/i, '').trim())
+    .filter(Boolean)
+    .map((line) => parseSinglePassengerLine(line, fallbackAirline).passenger)
+    .filter((p) => p.name && (p.dob || p.idNumber || p.passportNumber || p.phone));
+}
+
+const PASSENGER_GAP_FIELDS = ['idNumber', 'passportNumber', 'passportExpiry', 'dob', 'phone', 'ticketNumber'] as const;
+
+/**
+ * Fills passenger fields the AI result left empty from a rule-based parse of the same text.
+ * Passengers are matched by name, or by position when both lists have the same length; a value the
+ * AI did return is never replaced. When the AI found no passenger at all, the parsed ones are used.
+ * `lineCandidates` (one passenger read per text line) are matched by name only; one whose name the AI
+ * did not list at all is added, since the AI sometimes drops a whole passenger line.
+ */
+export function fillPassengerGaps(
+  aiResult: SmartParseNormalizedResult,
+  offline: SmartParseNormalizedResult,
+  lineCandidates: SmartParsedPassenger[] = [],
+): SmartParseNormalizedResult {
+  if (offline.passengers.length === 0 && lineCandidates.length === 0) return aiResult;
+  // No passenger from the AI: start from the rule-based ones (line candidates are added below).
+  const aiFoundNone = aiResult.passengers.length === 0;
+  const base = aiFoundNone ? offline.passengers : aiResult.passengers;
+  let added = aiFoundNone ? offline.passengers.length * 2 : 0;
+  const sameLength = base.length === offline.passengers.length;
+  const passengers = base.map((p, index) => {
+    const name = p.name ? toUnsignedUpperName(p.name) : '';
+    const byName = (q: SmartParsedPassenger) => Boolean(name && q.name && toUnsignedUpperName(q.name) === name);
+    const matches = [
+      offline.passengers.find(byName) ?? (sameLength ? offline.passengers[index] : undefined),
+      lineCandidates.find(byName),
+    ].filter((q): q is SmartParsedPassenger => Boolean(q));
+    if (matches.length === 0) return p;
+    const next: SmartParsedPassenger = { ...p };
+    for (const match of matches) {
+      for (const field of PASSENGER_GAP_FIELDS) {
+        if (!next[field]?.trim() && match[field]?.trim()) {
+          next[field] = match[field];
+          added += 1;
+        }
+      }
+    }
+    return next;
+  });
+  const known = new Set(passengers.map((p) => (p.name ? toUnsignedUpperName(p.name) : '')).filter(Boolean));
+  const missed = lineCandidates.filter((q) => {
+    const key = toUnsignedUpperName(q.name ?? '');
+    if (!key || known.has(key)) return false;
+    known.add(key);
+    return true;
+  });
+  added += missed.length * 2;
+  if (!added) return aiResult;
+  const all = [...passengers, ...missed];
+  return {
+    ...aiResult,
+    passengers: all,
+    requestedPassengerCount: Math.max(aiResult.requestedPassengerCount, all.length),
+    filledFieldsCount: aiResult.filledFieldsCount + added,
+  };
+}
+
+export async function runSmartQuickFillParseWith(
+  input: SmartParseInput,
+  callAi: SmartParseAiCall,
 ): Promise<SmartParseNormalizedResult> {
   const trimmedText = input.text.trim();
   const hasImage = Boolean(input.image?.data && input.image?.mimeType);
   const imageQrText = input.image?.qrText?.trim() || '';
+  const imageOnly = hasImage && !trimmedText && !imageQrText;
   let aiFailureReason = '';
 
   try {
-    const response = await fetch('/api/smart-parse', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        text: trimmedText,
-        image: hasImage
-          ? { mimeType: input.image!.mimeType, data: input.image!.data }
-          : undefined,
-        fallbackAirline: input.fallbackAirline,
-      }),
+    const outcome = await callAi({
+      text: trimmedText,
+      image: hasImage ? { mimeType: input.image!.mimeType, data: input.image!.data } : undefined,
+      fallbackAirline: input.fallbackAirline,
     });
-
-    if (response.ok) {
-      const payload = (await response.json()) as { data?: GeminiRawResponse };
-      if (payload?.data) {
-        return withDefaultTerminals(
-          normalizeGeminiPayload(payload.data, input.fallbackAirline, trimmedText),
-          input.fallbackAirline,
-        );
-      }
-      aiFailureReason = 'Dịch vụ AI không trả về dữ liệu hợp lệ.';
-    } else {
-      const errBody = (await response.json().catch(() => ({}))) as { error?: string; code?: string };
-      aiFailureReason =
-        errBody.error || `Máy chủ AI phản hồi lỗi (${response.status}).`;
-      if (hasImage && !trimmedText && !imageQrText) {
-        throw new Error(aiFailureReason);
-      }
+    if ('data' in outcome) {
+      const aiResult = normalizeGeminiPayload(outcome.data, input.fallbackAirline, trimmedText);
+      // Gemini sometimes leaves out optional fields it was given (dob, ID numbers); the rule-based
+      // parser reads them from the same text and only fills what the AI left empty.
+      const enriched = trimmedText
+        ? fillPassengerGaps(
+            aiResult,
+            parseSmartTextOffline(trimmedText, input.fallbackAirline),
+            passengerLineCandidates(trimmedText, input.fallbackAirline),
+          )
+        : aiResult;
+      return withDefaultTerminals(enriched, input.fallbackAirline);
     }
+    aiFailureReason = outcome.error;
   } catch (err) {
-    const msg =
-      err instanceof Error
-        ? err.message
-        : 'Không thể đọc ảnh khi mất kết nối máy chủ AI.';
-    aiFailureReason = aiFailureReason || msg;
-    if (hasImage && !trimmedText && !imageQrText) {
-      throw new Error(aiFailureReason);
-    }
+    aiFailureReason = err instanceof Error ? err.message : 'Không thể đọc ảnh khi mất kết nối máy chủ AI.';
   }
+  // A photo with no text has nothing the rule-based parser can read.
+  if (imageOnly) throw new Error(aiFailureReason || 'Không thể đọc ảnh khi mất kết nối máy chủ AI.');
 
   // Offline / fallback smart regex parser for text (or QR code decoded locally from image)
   const fallbackSourceText = [trimmedText, imageQrText].filter(Boolean).join('\n');

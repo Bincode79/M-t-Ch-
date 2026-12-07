@@ -209,6 +209,16 @@ button:focus-visible, [role="tab"]:focus-visible, a:focus-visible {
   text-rendering: geometricPrecision;
 }
 
+/*
+ * html2canvas measures each font's baseline with a 1x1 GIF placed inline next to sample text.
+ * Tailwind's preflight makes every <img> display:block, which breaks that measurement and draws all
+ * exported text several pixels too low (labels sink onto the bottom edge of colored bands and pills).
+ * Keep only that probe image inline; no other image matches this exact source.
+ */
+img[src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"] {
+  display: inline;
+}
+
 .tk-text-ink {
   color: #1C1917;
 }

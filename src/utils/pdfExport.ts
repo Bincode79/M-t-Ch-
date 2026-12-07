@@ -79,13 +79,14 @@ export interface ExportTicketPdfParams {
   agency: AgencyConfig;
 }
 
-export function exportTicketToPdf({
+/** Builds the A4 document; the web saves it, the Telegram renderer sends its bytes. */
+export function buildTicketPdf({
   cardCanvas,
   airline,
   mode,
   pnr,
   agency,
-}: ExportTicketPdfParams): string {
+}: ExportTicketPdfParams): { pdf: jsPDF; fileName: string } {
   const pageWidthMm = 210;
   const pageHeightMm = 297;
   const marginXMm = 14;
@@ -189,6 +190,11 @@ export function exportTicketToPdf({
     }
   }
 
+  return { pdf, fileName };
+}
+
+export function exportTicketToPdf(params: ExportTicketPdfParams): string {
+  const { pdf, fileName } = buildTicketPdf(params);
   pdf.save(fileName);
   return fileName;
 }

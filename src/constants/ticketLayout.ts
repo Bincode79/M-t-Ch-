@@ -1,5 +1,9 @@
 /** Layout width for PNG / Zalo (html2canvas source). */
-export const TICKET_EXPORT_WIDTH_PX = 460;
+/**
+ * Width of every exported image (copy, PNG, PDF, share, Telegram), chosen for phones: at 460px a round trip
+ * is about three times taller than wide and cannot be seen whole; at 820px the text is too small to read.
+ */
+export const TICKET_EXPORT_WIDTH_PX = 600;
 /** PNG raster density multiplier (independent of on-screen preview zoom). */
 export const TICKET_EXPORT_CANVAS_SCALE = 3;
 

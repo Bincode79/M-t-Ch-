@@ -65,7 +65,7 @@ export const AgencyModal: React.FC<AgencyModalProps> = ({
   const [email, setEmail] = useState('');
   const [website, setWebsite] = useState('');
   const [issuerName, setIssuerName] = useState('');
-  const [quoteHours, setQuoteHours] = useState('24');
+  const [quoteMinutes, setQuoteMinutes] = useState('30');
   const [logo, setLogo] = useState('');
   const [logoError, setLogoError] = useState('');
   const [formError, setFormError] = useState('');
@@ -84,7 +84,7 @@ export const AgencyModal: React.FC<AgencyModalProps> = ({
     setEmail(cfg.email || '');
     setWebsite(cfg.website || '');
     setIssuerName(cfg.issuerName || '');
-    setQuoteHours(String(cfg.quoteValidityHours || 24));
+    setQuoteMinutes(String(cfg.quoteValidityMinutes || 30));
     setLogo(cfg.logo || '');
     setLogoError('');
     setFormError('');
@@ -158,7 +158,7 @@ export const AgencyModal: React.FC<AgencyModalProps> = ({
         website: website.trim(),
         issuerName: issuerName.trim(),
         logo,
-        quoteValidityHours: Math.min(720, Math.max(1, Math.round(Number(quoteHours)) || 24)),
+        quoteValidityMinutes: Math.min(43200, Math.max(5, Math.round(Number(quoteMinutes)) || 30)),
       },
       editingId,
     );
@@ -496,14 +496,14 @@ export const AgencyModal: React.FC<AgencyModalProps> = ({
               </div>
               <div>
                 <label className="block text-xs font-medium text-[#1C1917] mb-1">
-                  Hiệu lực báo giá (giờ)
+                  Hiệu lực báo giá (phút)
                 </label>
                 <input
                   type="number"
-                  min={1}
-                  max={720}
-                  value={quoteHours}
-                  onChange={(e) => setQuoteHours(e.target.value)}
+                  min={5}
+                  max={43200}
+                  value={quoteMinutes}
+                  onChange={(e) => setQuoteMinutes(e.target.value)}
                   className="w-full rounded-[6px] border border-[#E4DFD4] px-3 py-2 bg-white font-tabular text-[#1C1917]"
                 />
               </div>

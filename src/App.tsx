@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { BANK_SUGGESTIONS, buildVietQrPayload } from './utils/vietqr';
 import {
   BookmarkPlus,
@@ -38,6 +39,8 @@ import { TicketPreviewControls } from './components/TicketPreviewControls';
 import { AccChevron, accHeadClick } from './components/Accordion';
 import { FORM_GROUPS_BY_MODE, FormGroup, FormGroupId, defaultFormGroup } from './components/FormGroup';
 import { useFlightHistory } from './hooks/useFlightHistory';
+import { captureTicketElement } from './utils/ticketCapture';
+import { validateTicketData } from './utils/ticketValidation';
 import { buildCustomerEmailContent } from './utils/emailFormatter';
 import {
   computeFlightDuration,
@@ -1263,44 +1266,9 @@ export default function App() {
   // Báo giá (quote) in phiếu trước khi khách chốt: không đòi PNR/CCCD/ngày sinh, và form hành khách
   // bị ẩn ở chế độ này nên đòi sẽ chặn cứng người dùng. Hóa đơn chỉ cần PNR + tên để đối chiếu.
   const validateBookingData = (): boolean => {
-    const isQuoteMode = mode === 'quote';
-    const isInvoiceMode = mode === 'invoice';
-    const pnr = flight.pnr.trim().toUpperCase();
-    if (!pnr && !isQuoteMode) {
-      showToast('Vui lòng nhập mã đặt chỗ (PNR) trước khi tiếp tục');
-      return false;
-    }
-    if (pnr && !isQuoteMode && !/^[A-Z0-9]{6}$/.test(pnr)) {
-      showToast(`Mã đặt chỗ "${pnr}" phải gồm đúng 6 ký tự chữ hoặc số`);
-      return false;
-    }
-    if (isQuoteMode) return true;
-    for (const p of passengers) {
-      // An unfilled seat ("HANH KHACH 3") must not be printed as a customer name.
-      if (!p.name.trim() || /^(?:MR\s+|MS\s+)?HANH KHACH(?:\s+\d+)?$/i.test(p.name.trim())) {
-        showToast(`Vui lòng nhập họ tên thật cho hành khách #${passengers.indexOf(p) + 1}`);
-        return false;
-      }
-      if (isInvoiceMode) continue;
-      if (!p.dob.trim()) {
-        showToast(`Vui lòng nhập ngày sinh cho ${p.name}`);
-        return false;
-      }
-      const isIntl = routeType === 'international';
-      if (isIntl && !p.passportNumber.trim()) {
-        showToast(`Vui lòng nhập số hộ chiếu cho ${p.name} (chuyến quốc tế)`);
-        return false;
-      }
-      if (!isIntl && !p.idNumber.trim()) {
-        showToast(`Vui lòng nhập số CCCD cho ${p.name} (chuyến nội địa)`);
-        return false;
-      }
-      if (!p.phone.trim()) {
-        showToast(`Vui lòng nhập số điện thoại cho ${p.name}`);
-        return false;
-      }
-    }
-    return true;
+    const problem = validateTicketData(mode, flight, passengers, routeType);
+    if (problem) showToast(problem);
+    return !problem;
   };
 
   const handleSaveBookingRecord = () => {
@@ -1834,6 +1802,8 @@ export default function App() {
     }
   };
 
+  const [quoteIssuedAtMs, setQuoteIssuedAtMs] = useState<number>();
+
   // High-res 3x PNG export via html2canvas
   const captureTicketCanvas = async (): Promise<HTMLCanvasElement> => {
     const card = captureRef.current;
@@ -1841,43 +1811,16 @@ export default function App() {
     if (!card) {
       throw new Error('Không tìm thấy khung phiếu xem trước');
     }
+    // A quote is valid for minutes, not hours: count from now, not from when the page was opened.
+    if (mode === 'quote') flushSync(() => setQuoteIssuedAtMs(Date.now()));
     const prevTransform = scaleWrapper ? scaleWrapper.style.transform : '';
     const prevWidth = scaleWrapper ? scaleWrapper.style.width : '';
-    const flushLayout = () =>
-      new Promise<void>((resolve) => {
-        requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
-      });
     if (scaleWrapper) {
       scaleWrapper.style.transform = 'scale(1)';
       scaleWrapper.style.width = `${TICKET_EXPORT_WIDTH_PX}px`;
     }
     try {
-      await flushLayout();
-      if (document.fonts && document.fonts.ready) {
-        await document.fonts.ready.catch(() => undefined);
-      }
-      const images = Array.from(card.querySelectorAll('img'));
-      await Promise.all(
-        images.map(async (img) => {
-          if (!img.complete) {
-            await new Promise<void>((resolve) => {
-              img.addEventListener('load', () => resolve(), { once: true });
-              img.addEventListener('error', () => resolve(), { once: true });
-            });
-          }
-          if (typeof img.decode === 'function') {
-            await img.decode().catch(() => undefined);
-          }
-        }),
-      );
-      const { default: html2canvas } = await import('html2canvas');
-      const canvas = await html2canvas(card, {
-        scale: TICKET_EXPORT_CANVAS_SCALE,
-        useCORS: true,
-        backgroundColor: '#FFFFFF',
-        logging: false,
-      });
-      return canvas;
+      return await captureTicketElement(card);
     } finally {
       if (scaleWrapper) {
         scaleWrapper.style.transform = prevTransform;
@@ -4264,6 +4207,7 @@ export default function App() {
               >
                 <TicketPreviewCard
                   captureRef={captureRef}
+                  issuedAtMs={quoteIssuedAtMs}
                   mode={mode}
                   airline={airline}
                   routeType={routeType}

@@ -3,6 +3,8 @@ import { AgencyConfig, AgencyProfile } from '../types/airline';
 const PROFILES_KEY = 'agentdesk_agency_profiles';
 const ACTIVE_ID_KEY = 'agentdesk_active_agency_id';
 
+export const DEFAULT_QUOTE_VALIDITY_MINUTES = 30;
+
 export const EMPTY_AGENCY_CONFIG: AgencyConfig = {
   name: '',
   phone: '',
@@ -16,7 +18,7 @@ export const EMPTY_AGENCY_CONFIG: AgencyConfig = {
   email: '',
   website: '',
   issuerName: '',
-  quoteValidityHours: 24,
+  quoteValidityMinutes: DEFAULT_QUOTE_VALIDITY_MINUTES,
   logo: '',
 };
 
@@ -32,7 +34,19 @@ export function isBankConfigured(agency: AgencyConfig): boolean {
   );
 }
 
-function sanitizeAgencyConfig(raw: Partial<AgencyConfig> | null | undefined): AgencyConfig {
+type StoredAgencyConfig = Partial<AgencyConfig> & { quoteValidityHours?: number };
+
+/** Older profiles stored hours; 24 was the untouched default, so only a hand-picked value is carried over. */
+function readQuoteValidityMinutes(raw: StoredAgencyConfig | null | undefined): number {
+  const minutes =
+    raw?.quoteValidityMinutes ??
+    (raw?.quoteValidityHours && raw.quoteValidityHours !== 24 ? raw.quoteValidityHours * 60 : undefined);
+  return typeof minutes === 'number' && minutes >= 5
+    ? Math.min(43200, Math.round(minutes))
+    : DEFAULT_QUOTE_VALIDITY_MINUTES;
+}
+
+function sanitizeAgencyConfig(raw: StoredAgencyConfig | null | undefined): AgencyConfig {
   return {
     name: typeof raw?.name === 'string' ? raw.name : '',
     phone: typeof raw?.phone === 'string' ? raw.phone : '',
@@ -46,10 +60,7 @@ function sanitizeAgencyConfig(raw: Partial<AgencyConfig> | null | undefined): Ag
     email: typeof raw?.email === 'string' ? raw.email : '',
     website: typeof raw?.website === 'string' ? raw.website : '',
     issuerName: typeof raw?.issuerName === 'string' ? raw.issuerName : '',
-    quoteValidityHours:
-      typeof raw?.quoteValidityHours === 'number' && raw.quoteValidityHours >= 1
-        ? Math.min(720, Math.round(raw.quoteValidityHours))
-        : 24,
+    quoteValidityMinutes: readQuoteValidityMinutes(raw),
     logo: typeof raw?.logo === 'string' ? raw.logo : '',
   };
 }
@@ -93,7 +104,7 @@ export function loadAgencyState(): { profiles: AgencyProfile[]; activeId: string
         email: localStorage.getItem('agentdesk_agency_email') || '',
         website: localStorage.getItem('agentdesk_agency_website') || '',
         issuerName: localStorage.getItem('agentdesk_agency_issuer_name') || '',
-        quoteValidityHours: Number(localStorage.getItem('agentdesk_agency_quote_hours')) || 24,
+        quoteValidityHours: Number(localStorage.getItem('agentdesk_agency_quote_hours')) || undefined,
         logo: localStorage.getItem('agentdesk_agency_logo') || '',
       });
       const profile: AgencyProfile = {

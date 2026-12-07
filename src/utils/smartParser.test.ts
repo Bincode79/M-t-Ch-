@@ -6,6 +6,7 @@ import {
   inferBulkPassengerTypeFromNote,
   validateBulkPassengerFields,
   runSmartQuickFillParse,
+  runSmartQuickFillParseWith,
   stripNameFillers,
   normalizeStatus,
   findRouteFromPlaceNames,
@@ -494,7 +495,107 @@ check('new return does not assume outbound terminal', addReturnSegment({ ...base
   check('inline terminal not copied to outbound', legs[0]?.destAirport, 'Sân bay Nội Bài');
 }
 
+// Passenger words must not be read as money units, and digits without separators are valid amounts.
+{
+  const price = (text: string) => parseSmartTextOffline(text, 'VNA').pricingUpdates.basePrice;
+  check('plain digits after "Giá"', price('2 người lớn 2 trẻ em SGN-HPH. Giá 4948000/người, giảm 35%'), '4.948.000');
+  check('ticket reference is not a price', price('SGN-HAN mã vé 123456 giá 1.500.000'), '1.500.000');
+  check('"2 triệu rưỡi"', price('SGN-HAN giá 2 triệu rưỡi'), '2.500.000');
+  check('plain digits with per-person suffix', price('SGN-HAN 1850000/người'), '1.850.000');
+  check('"2 trẻ em" is not 2 million', price('SGN-HAN 2 người lớn 2 trẻ em'), undefined);
+  check('"500 khách" is not 500k', price('SGN-HAN đoàn 500 khách'), undefined);
+  check('passenger count is not a million fraction', price('SGN-HAN giá 4tr 2 người lớn'), '4.000.000');
+  check('million slang still works', price('SGN-HAN giá 4tr250'), '4.250.000');
+  check('phone number is not a price', price('SGN-HAN vé SĐT 0912345678'), undefined);
+  check(
+    'plain digits discount',
+    parseSmartTextOffline('SGN-HAN giá 2000000 giảm 250000', 'VNA').pricingUpdates.discountVal,
+    '250.000',
+  );
+}
+
+// Web itinerary pasted as text: city names only, tax listed beside the total, aircraft named per leg.
+{
+  const pasted = [
+    'TP Hồ Chí Minh (T1)     Hải Phòng  \tThứ Hai 01/02/2027',
+    ' Vietjet Air   VJ276\t18:05 - 20:05',
+    'T1: Nhà ga T1',
+    'Máy bay: Airbus A321',
+    'Hải Phòng      TP Hồ Chí Minh (T1) \tThứ Ba 09/02/2027',
+    ' Vietjet Air   VJ273\t09:30 - 11:30',
+    'T1: Nhà ga T1',
+    'Máy bay: Airbus A321',
+    'Vé người lớn\tx 1\t=\t5,610,000 đ',
+    'Thuế + phí\t\t\t1,854,000 đ',
+    'Tổng giá vé\t\t7,464,000 đ',
+  ].join('\n');
+  const out = parseSmartTextOffline(pasted, 'VNA');
+  check(
+    'web itinerary keeps both legs',
+    out.flightUpdates.segments?.map((s) => `${s.flightNo} ${s.originCode}-${s.destCode} ${s.date} ${s.depTime}-${s.arrTime} ${s.aircraft}`),
+    [
+      'VJ276 SGN-HPH Ngày 01/02/2027 18:05-20:05 Airbus A321',
+      'VJ273 HPH-SGN Ngày 09/02/2027 09:30-11:30 Airbus A321',
+    ],
+  );
+  check('web itinerary total fare', out.pricingUpdates.totalFare, '7.464.000');
+  check('included tax is not added again', out.pricingUpdates.serviceFee, undefined);
+  check(
+    'agency fee beside a total is kept',
+    parseSmartTextOffline('SGN-HAN tổng giá vé 2.000.000, phí dịch vụ 100k', 'VNA').pricingUpdates.serviceFee,
+    '100.000',
+  );
+  check(
+    'agency fee survives an included tax line',
+    parseSmartTextOffline('SGN-HAN thuế + phí 1.854.000, tổng giá vé 7.464.000, phí dịch vụ 100k', 'VNA').pricingUpdates.serviceFee,
+    '100.000',
+  );
+  check(
+    'tax without a total still counts',
+    parseSmartTextOffline('SGN-HAN giá vé 5.610.000, thuế + phí 1.854.000', 'VNA').pricingUpdates.serviceFee,
+    '1.854.000',
+  );
+}
+
 async function runAsyncChecks() {
+  // Gemini answered but left out dob / CCCD it was given: the rule-based parse fills only those gaps.
+  const gapText =
+    'Đặt 2 vé VJ132 ngày 25/12/2026 SGN-HAN 06:00-08:10\nPNR D3C6W6\nKhách: NGUYEN VAN AN 14/04/1985 CCCD 001085024681 SĐT 0904222888\nTRAN THI BINH 02/02/1990 CCCD 079190012345\nGiá 4tr3';
+  const gapped = await runSmartQuickFillParseWith({ text: gapText, image: null, fallbackAirline: 'VNA' }, async () => ({
+    data: {
+      airline: 'VJ',
+      flight: { flightNo: 'VJ132', originCode: 'SGN', destCode: 'HAN', date: '25/12/2026', depTime: '06:00', arrTime: '08:10' },
+      passengers: [
+        { name: 'NGUYEN VAN AN', phone: '0911000111' },
+        { name: 'TRAN THI BINH' },
+      ],
+    },
+  }));
+  check('AI result stays the source', gapped.source, 'gemini');
+  check('omitted dob and CCCD come from the text', gapped.passengers.map((p) => [p.dob, p.idNumber]), [
+    ['14/04/1985', '001085024681'],
+    ['02/02/1990', '079190012345'],
+  ]);
+  check('a value the AI returned is kept', gapped.passengers[0].phone, '0911000111');
+  const dropped = await runSmartQuickFillParseWith({ text: gapText, image: null, fallbackAirline: 'VNA' }, async () => ({
+    data: { airline: 'VJ', passengers: [{ name: 'NGUYEN VAN AN', phone: '0904222888' }] },
+  }));
+  check('a passenger line the AI dropped is added', dropped.passengers.map((p) => [p.name, p.idNumber]), [
+    ['NGUYEN VAN AN', '001085024681'],
+    ['TRAN THI BINH', '079190012345'],
+  ]);
+  const noDup = await runSmartQuickFillParseWith({ text: gapText, image: null, fallbackAirline: 'VNA' }, async () => ({
+    data: { airline: 'VJ', passengers: [{ name: 'Nguyễn Văn An' }, { name: 'TRAN THI BINH' }] },
+  }));
+  check('no passenger is added twice', noDup.passengers.length, 2);
+  const none = await runSmartQuickFillParseWith({ text: gapText, image: null, fallbackAirline: 'VNA' }, async () => ({
+    data: { airline: 'VJ', passengers: [] },
+  }));
+  check('AI found no passenger: every passenger line is read', none.passengers.map((p) => [p.name, p.dob]), [
+    ['NGUYEN VAN AN', '14/04/1985'],
+    ['TRAN THI BINH', '02/02/1990'],
+  ]);
+
   const originalFetch = globalThis.fetch;
   globalThis.fetch = (async () =>
     new Response(JSON.stringify({ error: 'Dịch vụ AI đang tạm bận' }), {

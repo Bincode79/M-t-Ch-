@@ -8,7 +8,7 @@
 |---|---|
 | Kiểm tra kiểu | `npm run lint` (`tsc --noEmit`, **chỉ kiểm `src/`**, không kiểm `server.ts` và `vnpay.ts`) |
 | Build | `npm run build` |
-| Chạy toàn bộ test | `npm test` (9 bộ, không có test runner; thoát mã 1 nếu có ca lỗi) |
+| Chạy toàn bộ test | `npm test` (10 bộ, không có test runner; thoát mã 1 nếu có ca lỗi) |
 | Test bộ bóc tách | `npx tsx src/utils/smartParser.test.ts` |
 | Test mã QR chuyển khoản | `npx tsx src/utils/vietqr.test.ts` |
 | Test công thức giá | `npx tsx src/utils/payment.test.ts` |
@@ -18,18 +18,19 @@
 | Test hạn thanh toán & đếm ngược | `npx tsx src/utils/paymentDeadline.test.ts` |
 | Test hãng theo chặng, nhà ga, giờ lên tàu | `npx tsx src/utils/itinerary.test.ts` |
 | Test độ tuổi, danh xưng, số khách | `npx tsx src/utils/passengers.test.ts` |
+| Test wizard bot Telegram | `npx tsx src/utils/telegramWizard.test.ts` |
 | In thử mã VietQR ra terminal | `npm run demo:vietqr -- "<ngân hàng>" "<số tài khoản>"` (không tham số = tài khoản mẫu) |
 | Chạy giao diện | `npx vite` (proxy `/api` sang cổng 3000) |
 | Chạy đủ server | `npm run dev` hoặc `npm start` (cả hai dùng `tsx server.ts`, cần `GEMINI_API_KEY` trong `.env`) |
 
 Trước khi báo hoàn thành một thay đổi: chạy `npm run lint`, `npm run build` và `npm test`.
 
-`server.ts` và `vnpay.ts` không nằm trong `tsc --noEmit` của dự án. Khi sửa hai tệp này, kiểm riêng:
+`server.ts`, `vnpay.ts` và thư mục `server/` không nằm trong `tsc --noEmit` của dự án. Khi sửa các tệp này, kiểm riêng:
 
 ```bash
 npx tsc --noEmit --ignoreConfig --target ES2022 --module ESNext \
   --moduleResolution bundler --strict --esModuleInterop --skipLibCheck \
-  --types node server.ts vnpay.ts
+  --types node server.ts vnpay.ts server/*.ts server/telegram/*.ts
 ```
 
 ## Ngôn ngữ
@@ -47,7 +48,7 @@ npx tsc --noEmit --ignoreConfig --target ES2022 --module ESNext \
 - **Nút và ô nhập** dùng class `.btn`, `.btn-primary`, `.btn-secondary`, `.btn-sm`. Nút cao tối thiểu 36px (44px trên điện thoại), ô nhập tối thiểu 40px.
 - **Tiêu đề mục:** trong form dùng `.form-title`; trên phiếu dùng `SectionTitle` và `bandStyle(airline)`.
 - **Phiếu (`#ticket-capture-area`) phải xuất ảnh được bằng html2canvas:** chỉ dùng mã HEX/rgba (không `oklch`), ưu tiên inline style hoặc class `tk-*`.
-- **Hai khổ phiếu:** xem trước 820px, xuất PNG 460px. Mọi thay đổi bố cục phải kiểm cả hai khổ (dùng container query `@min-[520px]`, `@min-[640px]`).
+- **Hai khổ phiếu:** xem trước 820px, mọi ảnh xuất (Copy, PNG, PDF, chia sẻ, bot) 600px (`TICKET_EXPORT_WIDTH_PX`) để khách xem trọn trên màn hình điện thoại. Mọi thay đổi bố cục phải kiểm cả hai khổ (dùng container query `@min-[520px]`, `@min-[640px]`).
 - **Không đặt `display` trong inline style** cho phần tử cần ẩn bằng class (inline thắng class, class `hidden` sẽ không có tác dụng).
 - Không để một mã hiện nhiều lần trên cùng một phiếu (ví dụ số hiệu chuyến bay, mã đặt chỗ).
 
@@ -85,6 +86,18 @@ Cập nhật đủ các chỗ sau, nếu thiếu `tsc` sẽ báo lỗi hoặc ph
 - **Không cắt cụt payload QR.** Mã QR cấp M chứa được ~2331 byte; payload dài hơn thì rơi về ma trận dự phòng, tuyệt đối không `slice()` một URL đang ký.
 - Thông tin ngân hàng, hotline, tên phòng vé trong code là **dữ liệu mẫu**, phải thay bằng dữ liệu thật qua "Cấu hình đại lý".
 - Không tự động đổi trạng thái "Đã thanh toán" nếu chưa có xác nhận từ cổng thanh toán. Phiếu chỉ được ghi "đã xác thực giao dịch" khi `gatewayResponseCode === '00'`.
+
+## Bot Telegram
+
+- Mã nằm trong `server/telegram/` (`bot.ts` lệnh và nút, `api.ts` gọi Bot API bằng `fetch`, `render.ts` vẽ phiếu). Bot chạy long polling cùng `server.ts`, chỉ bật khi có `TELEGRAM_BOT_TOKEN`.
+- Luồng: dán tin nhắn hoặc gửi ảnh để điền nhanh (hoặc bỏ qua) → chọn loại phiếu (`chooseMode`, giữ dữ liệu đã đọc) → bot hỏi **từng mục còn thiếu** (`src/utils/telegramWizard.ts`) → xem lại → trả **ảnh PNG hoặc PDF**.
+- Dán tin nhắn hoặc gửi ảnh khi chưa có phiếu đang làm sẽ tự mở phiếu mới. Bản "đã đọc / còn thiếu" (`formatQuickFillReport`) và loại phiếu gợi ý (`suggestMode`) nằm trong `telegramFormat.ts`.
+- Nội dung dán thêm sau lần đầu đi qua `mergeParse`: chỉ điền ô còn trống, không ghi đè dữ liệu nhân viên đã nhập.
+- Câu hỏi và cách đọc câu trả lời nằm trong `telegramWizard.ts` (hàm thuần, có test). Thêm hoặc đổi một mục phải kèm ca test trong `telegramWizard.test.ts`.
+- Phiếu của bot vẽ bằng chính `TicketPreviewCard` qua trang `/?render=<mã>` (`src/TicketRenderPage.tsx`) trong trình duyệt không giao diện (`playwright-core`), dùng cùng `captureTicketElement` và `buildTicketPdf` với nút xuất trên web. Không viết bộ vẽ phiếu thứ hai.
+- Bot và web dùng chung `validateTicketData` (`src/utils/ticketValidation.ts`); điều kiện xuất phiếu chỉ sửa ở đó.
+- **Bảo mật:** chỉ chat trong `TELEGRAM_ALLOWED_CHAT_IDS` được dùng bot. Dữ liệu vẽ phiếu đi qua mã dùng một lần (hết hạn sau 2 phút), route `/api/telegram/render/:token` chỉ nhận yêu cầu từ localhost. Không ghi log nội dung tin nhắn hay ảnh; số giấy tờ và điện thoại trong bản xem lại phải che.
+- Phiên nhập liệu lưu trong bộ nhớ (mất khi khởi động lại server). Hồ sơ đại lý vẫn nằm trong `localStorage` của trình duyệt nên phiếu của bot chưa có tên, logo và tài khoản ngân hàng của đại lý.
 
 ## Công thức giá
 

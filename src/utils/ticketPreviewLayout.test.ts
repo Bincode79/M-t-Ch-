@@ -83,7 +83,7 @@ check('stage ignores non-finite scale', computePreviewStageSize(700, 800, Number
 
 check('bump zoom +5', bumpZoomPercent(100, 5), 105);
 check('bump zoom clamp max', bumpZoomPercent(148, 5), 150);
-check('export width unchanged constant', TICKET_EXPORT_WIDTH_PX, 460);
+check('export width fits a phone screen', TICKET_EXPORT_WIDTH_PX, 600);
 
 console.log(`\n${passed} passed, ${failed} failed\n`);
 if (failed > 0) process.exit(1);
