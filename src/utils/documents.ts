@@ -30,6 +30,14 @@ export function buildDocNumber(mode: AppMode, pnr: string, d: Date): string {
   return `${DOC_PREFIX[mode]}-${day}-${suffix}`;
 }
 
+/** Internal reference number printed on every slip so desk staff can look up a ticket
+ *  without asking the customer for the airline PNR. Format: AD-YYYYMMDD-XXXXXX. */
+export function buildInternalRef(d: Date): string {
+  const day = `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}`;
+  const seq = Math.floor(Math.random() * 900000 + 100000).toString();
+  return `AD-${day}-${seq}`;
+}
+
 /** Shared unsigned bank-transfer memo used consistently on invoices and emails. */
 export function buildTransferNote(
   pnr: string,

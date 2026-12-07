@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { Fragment, useState } from 'react';
 import {
   Armchair,
   Crown,
@@ -129,37 +129,37 @@ export const AddOnServicesPanel: React.FC<AddOnServicesPanelProps> = ({
           const lineTotal = unitNum * item.quantity;
 
           return (
-            <div
-              key={item.id}
-              className="rounded-[6px] border border-[#E4DFD4] bg-white p-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
-            >
-              <label className="flex items-center gap-2.5 min-w-0 flex-1 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={item.selected}
-                  onChange={() => onToggleAddOn(item.id)}
-                  className="w-4 h-4 rounded-[6px] shrink-0 cursor-pointer"
-                />
-                <span
-                  className={`w-7 h-7 rounded-[6px] flex items-center justify-center shrink-0 ${
-                    item.selected ? 'surface-brand text-white' : 'bg-white border border-[#E4DFD4] text-[#1C1917]'
-                  }`}
-                >
-                  <IconComponent className="w-3.5 h-3.5" />
-                </span>
-                <div className="min-w-0">
-                  <div className="text-xs font-normal text-[#1C1917] truncate">{item.name}</div>
-                  <div className="text-xs text-[#1C1917] font-tabular">
-                    {item.selected
-                      ? `Thành tiền: +${formatCurrency(lineTotal)} đ`
-                      : `Đơn giá gợi ý: ${formatCurrency(unitNum)} đ`}
+            <Fragment key={item.id}>
+              {/* Hàng 1: Checkbox + Icon + Tên (trái) | Đơn giá gợi ý (phải) */}
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 min-w-0">
+                <label className="flex items-center gap-2.5 min-w-0 flex-1 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={item.selected}
+                    onChange={() => onToggleAddOn(item.id)}
+                    className="w-4 h-4 rounded-[6px] shrink-0 cursor-pointer"
+                  />
+                  <span
+                    className={`w-7 h-7 rounded-[6px] flex items-center justify-center shrink-0 ${
+                      item.selected ? 'surface-brand text-white' : 'bg-white border border-[#E4DFD4] text-[#1C1917]'
+                    }`}
+                  >
+                    <IconComponent className="w-3.5 h-3.5" />
+                  </span>
+                  <div className="min-w-0">
+                    <div className="text-xs font-normal text-[#1C1917] truncate">{item.name}</div>
                   </div>
+                </label>
+                <div className="text-xs text-[#1C1917] font-tabular whitespace-nowrap">
+                  {item.selected
+                    ? `Thành tiền: +${formatCurrency(lineTotal)} đ`
+                    : `Đơn giá gợi ý: ${formatCurrency(unitNum)} đ`}
                 </div>
-              </label>
+              </div>
 
-              <div className="flex items-center justify-end gap-2 shrink-0 pl-6 sm:pl-0">
-                {/* Đơn giá (VNĐ) */}
-                <div className="flex items-center gap-1">
+              {/* Hàng 2: Ô nhập đơn giá + đ (trái) | Bộ đếm - 1 + (phải) */}
+              <div className="flex items-start justify-between gap-2 min-w-0 w-full">
+                <div className="flex items-center gap-1 min-w-0">
                   <input
                     type="text"
                     aria-label={`Đơn giá ${item.name}`}
@@ -171,9 +171,7 @@ export const AddOnServicesPanel: React.FC<AddOnServicesPanelProps> = ({
                   />
                   <span className="text-xs font-normal text-[#1C1917]">đ</span>
                 </div>
-
-                {/* Bộ tăng giảm số lượng */}
-                <div className="flex items-center rounded-[6px] border border-[#E4DFD4] bg-white overflow-hidden">
+                <div className="flex items-center rounded-[6px] border border-[#E4DFD4] bg-white overflow-hidden shrink-0">
                   <button
                     type="button"
                     aria-label={`Giảm số lượng ${item.name}`}
@@ -195,23 +193,22 @@ export const AddOnServicesPanel: React.FC<AddOnServicesPanelProps> = ({
                     <Plus className="w-3 h-3" />
                   </button>
                 </div>
-
-                {item.isCustom && (
-                  <button
-                    type="button"
-                    aria-label={`Xóa dịch vụ ${item.name}`}
-                    onClick={() => onRemoveCustomAddOn(item.id)}
-                    className="p-1.5 rounded-[6px] border border-[#E4DFD4] bg-white text-[#1C1917] cursor-pointer"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                )}
               </div>
-            </div>
+
+              {item.isCustom && (
+                <button
+                  type="button"
+                  aria-label={`Xóa dịch vụ ${item.name}`}
+                  onClick={() => onRemoveCustomAddOn(item.id)}
+                  className="p-1.5 rounded-[6px] border border-[#E4DFD4] bg-white text-[#1C1917] cursor-pointer shrink-0"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </Fragment>
           );
         })}
       </div>
-
       {/* Form thêm dịch vụ gia tăng tùy chỉnh */}
       {showCustomForm && (
         <form

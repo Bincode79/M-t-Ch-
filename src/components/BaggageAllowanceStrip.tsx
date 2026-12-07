@@ -133,7 +133,7 @@ export const BaggageAllowanceStrip: React.FC<BaggageAllowanceStripProps> = ({
   const carry = parseBaggageAllowance(baggageCarry);
 
   return (
-    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2 mt-1.5 border-t border-[#E4DFD4]">
+    <div className="grid grid-cols-1 gap-2 pt-2 mt-1.5 border-t border-[#E4DFD4]">
       {/* Checked baggage indicator */}
       <div className="flex items-center gap-2.5 p-2.5 rounded-[6px] border border-[#E4DFD4] bg-white">
         <div className="flex items-center -space-x-1 shrink-0">

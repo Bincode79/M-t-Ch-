@@ -52,7 +52,9 @@ export interface AirlineConfig {
   primaryRgb: string; // e.g. "0, 95, 134"
   secondaryRgb: string;
   accentRgb: string;
-  // Per-airline ticket styling so each brand looks like its own document, not one template
+  // Default baggage applied when source text does not specify an allowance
+  defaultBaggageChecked: string; // e.g. "1 KIỆN / 23KG"
+  defaultBaggageCarry: string;   // e.g. "1 KIỆN / 10KG"
   theme: AirlineTheme;
 }
 
@@ -66,6 +68,8 @@ export interface Passenger {
   dob: string;
   phone: string;
   ticketNumber: string;
+  /** Age class used only while the date of birth is unknown. */
+  type?: BulkPassengerType;
   // Per-passenger seat and baggage for the outbound / return legs (PNR ticket)
   seatOutbound?: string;
   seatReturn?: string;
@@ -73,10 +77,7 @@ export interface Passenger {
   baggageReturn?: string;
 }
 
-export interface FlightInfo {
-  pnr: string;
-  status: string;
-  timeLimit: string;
+export interface FlightSegment {
   originCity: string;
   destCity: string;
   originCode: string;
@@ -92,6 +93,40 @@ export interface FlightInfo {
   cabin: string;
   baggageChecked: string;
   baggageCarry: string;
+  // Nhà ga (terminal) gắn đúng sân bay của từng điểm đi / đến; chỉ có khi nguồn ghi rõ.
+  originDepartureTerminal?: string;
+  originArrivalTerminal?: string;
+  destDepartureTerminal?: string;
+  destArrivalTerminal?: string;
+}
+
+export interface FlightInfo {
+  pnr: string;
+  status: string;
+  timeLimit: string;
+  /** Danh sách các chặng bay (1 chiều = 1 phần tử, khứ hồi = 2 phần tử, v.v.) */
+  segments: FlightSegment[];
+  /** Trên phiếu hiển thị chặng chính (đầu tiên) để tương thích ngược */
+  originCity: string;
+  destCity: string;
+  originCode: string;
+  destCode: string;
+  depTime: string;
+  arrTime: string;
+  date: string;
+  duration: string;
+  flightNo: string;
+  originAirport: string;
+  destAirport: string;
+  aircraft: string;
+  cabin: string;
+  baggageChecked: string;
+  baggageCarry: string;
+  // Nhà ga (terminal) gắn đúng sân bay của điểm đi / đến trên chặng chính.
+  originDepartureTerminal?: string;
+  originArrivalTerminal?: string;
+  destDepartureTerminal?: string;
+  destArrivalTerminal?: string;
   qrCustomData: string;
 }
 
@@ -140,6 +175,12 @@ export interface PricingInfo {
   discountVal: string;
   quoteRecipient?: string;
   addOns: AddOnServiceItem[];
+  // Cơ cấu khách cho báo giá (mỗi vé có đơn giá người lớn = basePrice)
+  adultCount: number; // Người lớn
+  childCount: number; // Trẻ em (70% giá người lớn)
+  infantCount: number; // Em bé (miễn phí)
+  /** Tổng giá vé trọn gói của cả đoàn đọc từ nguồn. Không phải đơn giá; chỉ dùng đối chiếu tổng tiền. */
+  totalFare?: string;
 }
 
 export interface SavedBooking {
@@ -149,6 +190,8 @@ export interface SavedBooking {
   flightNo: string;
   pax: string;
   timeLimit: string;
+  /** Full itinerary; older saved records only have the first leg. */
+  segments?: FlightSegment[];
 }
 
 export interface AgencyConfig {
@@ -165,7 +208,7 @@ export interface AgencyConfig {
   email?: string;
   website?: string;
   issuerName?: string;
-  quoteValidityHours?: number;
+  quoteValidityMinutes?: number;
   logo?: string; // data URL of the agency's own logo, shown in the ticket header
 }
 
@@ -197,6 +240,33 @@ export interface SmartParsedPassenger {
   dob?: string;
   phone?: string;
   ticketNumber?: string;
+  note?: string;
+}
+
+/** Trạng thái của một hành khách trong luồng nhập nhiều dòng */
+export type BulkPassengerStatus = 'valid' | 'warning' | 'error';
+
+/** Loại khách được tự động nhận diện từ ngày sinh hoặc ghi chú */
+export type BulkPassengerType = 'adult' | 'child' | 'infant';
+
+/** Một dòng đã được bóc tách trong chế độ nhập nhiều dòng */
+export interface BulkPassengerItem {
+  id: string;                     // id tạm thời (line index)
+  lineNumber: number;             // vị trí dòng trong đoạn paste
+  originalLine: string;           // nội dung gốc của dòng
+  status: BulkPassengerStatus;    // valid / warning / error
+  errorMessage?: string;          // lý do lỗi/cảnh báo (nếu có)
+  passenger: SmartParsedPassenger; // thông tin đã bóc tách
+  passengerType: BulkPassengerType; // Người lớn / Trẻ em / Em bé
+}
+
+/** Kết quả bóc tách nhiều dòng */
+export interface BulkParseResult {
+  items: BulkPassengerItem[];
+  total: number;
+  validCount: number;
+  warningCount: number;
+  errorCount: number;
 }
 
 export interface SmartParseNormalizedResult {
@@ -208,7 +278,20 @@ export interface SmartParseNormalizedResult {
   flightUpdates: Partial<FlightInfo>;
   passengers: SmartParsedPassenger[];
   requestedPassengerCount: number;
-  pricingUpdates: Partial<Pick<PricingInfo, 'basePrice' | 'serviceFee' | 'promoCode' | 'discountType' | 'discountVal'>>;
+  pricingUpdates: Partial<
+    Pick<
+      PricingInfo,
+      | 'basePrice'
+      | 'serviceFee'
+      | 'promoCode'
+      | 'discountType'
+      | 'discountVal'
+      | 'adultCount'
+      | 'childCount'
+      | 'infantCount'
+      | 'totalFare'
+    >
+  >;
   filledFieldsCount: number;
   warning?: string;
 }
@@ -233,9 +316,9 @@ export interface TicketVisibility {
   baggage: boolean;
   paxExtras: boolean; // per-passenger seat & baggage cards
   notices: boolean;
-  bookingStatus: boolean; // "Trạng thái" badge in the booking panel
-  paymentStatus: boolean; // "Thanh toán" badge in the booking panel
-  holdDeadline: boolean; // "Hạn giữ chỗ" / issue date line in the booking panel
+  bookingStatus: boolean; // "Trạng thái" badge in the booking panel (PNR / E-Ticket)
+  paymentStatus: boolean; // "Thanh toán" badge in the booking panel (PNR / E-Ticket)
+  holdDeadline: boolean; // "Hạn giữ chỗ" / issue date line in the booking panel (PNR / E-Ticket)
   invoiceStamp: boolean; // payment-status stamp (e.g. "CHƯA THANH TOÁN") on the invoice
   ticketNumber: boolean; // 13-digit e-ticket number on e-ticket, boarding pass & invoice
   quoteRecipient: boolean; // customer name & passenger count summary on quote

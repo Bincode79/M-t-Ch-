@@ -1,5 +1,6 @@
 import { useCallback, useRef, useState } from 'react';
 import { FlightInfo } from '../types/airline';
+import { reconcileFlight } from '../utils/segments';
 
 const MAX_HISTORY = 5;
 const COALESCE_WINDOW_MS = 750;
@@ -26,7 +27,7 @@ function areFlightsEqual(a: FlightInfo, b: FlightInfo): boolean {
 export function useFlightHistory(initialFlight: FlightInfo) {
   const [history, setHistory] = useState<HistoryState>({
     past: [],
-    present: initialFlight,
+    present: reconcileFlight(initialFlight),
     future: [],
   });
 
@@ -44,8 +45,9 @@ export function useFlightHistory(initialFlight: FlightInfo) {
     ) => {
       const now = Date.now();
       setHistory((prev) => {
-        const nextPresent =
-          typeof updater === 'function' ? updater(prev.present) : updater;
+        const nextPresent = reconcileFlight(
+          typeof updater === 'function' ? updater(prev.present) : updater, prev.present,
+        );
 
         if (areFlightsEqual(prev.present, nextPresent)) {
           return prev;

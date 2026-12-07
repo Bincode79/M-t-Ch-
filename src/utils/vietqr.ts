@@ -93,6 +93,19 @@ export function bankBinFromName(bankName: string): string {
   return '';
 }
 
+/** Canonical bank name for tickets. "vib" becomes "VIB"; a branch suffix is kept. */
+export function officialBankLabel(bankName: string): string {
+  const raw = bankName.trim();
+  const bin = bankBinFromName(raw);
+  if (!bin) return raw;
+  const canonical = BANK_SUGGESTIONS.find((name) => bankBinFromName(name) === bin);
+  if (!canonical) return raw;
+  const folded = foldText(raw).trim();
+  const canonicalFold = foldText(canonical).trim();
+  if (folded === canonicalFold || folded.length <= canonicalFold.length + 1) return canonical;
+  return raw;
+}
+
 /** CRC-16/CCITT-FALSE (poly 0x1021, init 0xFFFF) as required by EMVCo QR. */
 export function crc16Ccitt(input: string): string {
   let crc = 0xffff;

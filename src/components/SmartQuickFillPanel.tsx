@@ -3,8 +3,6 @@ import {
   AlertTriangle,
   ArrowRight,
   CheckCircle2,
-  ChevronDown,
-  ChevronUp,
   ImagePlus,
   Loader2,
   MessageSquareText,
@@ -13,8 +11,10 @@ import {
   X,
 } from 'lucide-react';
 import { AIRLINE_ORDER, SAMPLE_GDS_TEXT } from '../data/airlines';
-import { AirlineCode, SmartQuickFillSummary } from '../types/airline';
-import { AccChevron, accHeadClick } from './Accordion';
+import {
+  AirlineCode,
+  SmartQuickFillSummary,
+} from '../types/airline';
 
 export interface PastedImageAsset {
   mimeType: string;
@@ -36,19 +36,12 @@ interface SmartQuickFillPanelProps {
   parseStatus: string;
   parseError: string | null;
   lastSummary: SmartQuickFillSummary | null;
-  isDetailedFormOpen: boolean;
-  onToggleDetailedForm: () => void;
   onGoToPreview: () => void;
-  compactSummary: {
-    airlineName: string;
-    pnr: string;
-    routeLabel: string;
-    passengerCount: number;
-    totalFormatted: string;
-  };
+  /** Mã hãng hiện tại */
+  fallbackAirline: AirlineCode;
 }
 
-const ZALO_CHAT_SAMPLE =
+export const ZALO_CHAT_SAMPLE =
   'Đặt 2 vé VN930 ngày 25/12 LPQ-HAN 19:25-20:30, khách DO THI HOE 12/05/1988 CCCD 001188012345 SĐT 0912345678, giá 4tr250 giảm 250k';
 
 const SUPPORTED_SERVER_IMAGE_MIMES = new Set(['image/png', 'image/jpeg', 'image/webp']);
@@ -92,13 +85,17 @@ async function fileToCompressedImageAsset(file: File): Promise<PastedImageAsset>
 
   const normalizedMime = file.type.toLowerCase() === 'image/jpg' ? 'image/jpeg' : file.type.toLowerCase();
 
-  // Downscale oversized screenshots (>1600px) and normalize non-PNG/JPG/WEBP images to JPEG
+  // Downscale only oversized images using a pixel budget so tall mobile booking screenshots keep legible width
   return new Promise<PastedImageAsset>((resolve, reject) => {
     const img = new Image();
     img.onload = async () => {
       const qrText = await detectQrPayloadFromImage(img);
-      const maxDim = 1600;
-      const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+      const maxLongEdge = 3200;
+      const maxPixels = 3_200_000;
+      const pixelCount = Math.max(1, img.width * img.height);
+      const edgeScale = maxLongEdge / Math.max(img.width, img.height);
+      const areaScale = Math.sqrt(maxPixels / pixelCount);
+      const scale = Math.min(1, edgeScale, areaScale);
       const serverSafeMime = SUPPORTED_SERVER_IMAGE_MIMES.has(normalizedMime);
 
       if (scale === 1 && serverSafeMime && rawDataUrl.length < 4 * 1024 * 1024) {
@@ -183,15 +180,11 @@ export const SmartQuickFillPanel: React.FC<SmartQuickFillPanelProps> = ({
   parseStatus,
   parseError,
   lastSummary,
-  isDetailedFormOpen,
-  onToggleDetailedForm,
   onGoToPreview,
-  compactSummary,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [isDragging, setIsDragging] = useState(false);
-  const [collapsed, setCollapsed] = useState(false);
 
   const handleImageFile = useCallback(
     async (file: File, autoRun = true) => {
@@ -241,7 +234,6 @@ export const SmartQuickFillPanel: React.FC<SmartQuickFillPanelProps> = ({
         Array.from(e.clipboardData?.files || []).find((f) => isImageFileLike(f));
       if (file) {
         e.preventDefault();
-        setCollapsed(false);
         void handleImageFile(file, true);
       }
     };
@@ -274,28 +266,14 @@ export const SmartQuickFillPanel: React.FC<SmartQuickFillPanelProps> = ({
         }}
         onDragLeave={() => setIsDragging(false)}
         onDrop={handleDrop}
-        className={`acc-inline surface-white rounded-[6px] border p-3.5 space-y-2.5 ${
-          isDragging ? 'border-[#0F766E] bg-[#F7F4EC]' : 'border-[#E4DFD4]'
+        className={`rounded-[6px] border space-y-2.5 ${
+          isDragging ? 'border-[#0F766E] bg-[#F7F4EC] p-2' : 'border-transparent'
         }`}
-        data-collapsed={collapsed ? 'true' : 'false'}
       >
-        <div
-          className="acc-head flex flex-wrap items-center justify-between gap-2"
-          onClick={(e) => accHeadClick(e, () => setCollapsed((prev) => !prev))}
-        >
-          <div className="flex items-center gap-2 min-w-0">
-            <div className="w-7 h-7 rounded-[4px] bg-[#F1F3F5] flex items-center justify-center shrink-0">
-              <FileText className="w-4 h-4 text-[#52525B]" />
-            </div>
-            <div>
-              <h2 className="form-title leading-tight">
-                Nhập nhanh thông tin vé
-              </h2>
-              <p className="text-xs text-[#1C1917]">
-                Dán tin nhắn Zalo, mã GDS hoặc dán trực tiếp ảnh booking / CCCD / Hộ chiếu (Ctrl+V)
-              </p>
-            </div>
-          </div>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-xs leading-snug min-w-0" style={{ color: 'var(--ink-2)' }}>
+            Dán tin nhắn Zalo, mã GDS hoặc dán trực tiếp ảnh booking / CCCD / Hộ chiếu (Ctrl+V)
+          </p>
 
           <div className="flex flex-wrap items-center gap-1">
             <button
@@ -320,7 +298,6 @@ export const SmartQuickFillPanel: React.FC<SmartQuickFillPanelProps> = ({
                 {code === 'QH' ? 'Sun PhuQuoc' : code}
               </button>
             ))}
-            <AccChevron open={!collapsed} />
           </div>
         </div>
 
@@ -455,40 +432,6 @@ export const SmartQuickFillPanel: React.FC<SmartQuickFillPanelProps> = ({
         )}
       </div>
 
-      {/* THANH TÓM TẮT NHANH 2 GIÂY + NÚT HIỆN/ẨN FORM CHỈNH SỬA CHI TIẾT */}
-      <div className="surface-white rounded-[6px] border border-[#E4DFD4] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
-        <div className="min-w-0 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[#1C1917]">
-          <span className="font-bold text-[#1C1917]">{compactSummary.airlineName}</span>
-          <span className="text-[#1C1917]">·</span>
-          <span>
-            PNR <span className="font-mono-num font-bold text-[#1C1917]">{compactSummary.pnr}</span>
-          </span>
-          <span className="text-[#1C1917]">·</span>
-          <span className="font-mono-num font-normal">{compactSummary.routeLabel}</span>
-          <span className="text-[#1C1917]">·</span>
-          <span className="font-tabular">{compactSummary.passengerCount} hành khách</span>
-          <span className="text-[#1C1917]">·</span>
-          <span className="font-tabular font-bold text-[#1C1917]">{compactSummary.totalFormatted}</span>
-        </div>
-
-        <button
-          type="button"
-          onClick={onToggleDetailedForm}
-          className="btn btn-secondary btn-sm shrink-0"
-        >
-          {isDetailedFormOpen ? (
-            <>
-              <ChevronUp className="w-3.5 h-3.5" />
-              <span>Ẩn form chỉnh sửa chi tiết</span>
-            </>
-          ) : (
-            <>
-              <ChevronDown className="w-3.5 h-3.5" />
-              <span>Hiện form chỉnh sửa chi tiết</span>
-            </>
-          )}
-        </button>
-      </div>
     </div>
   );
 };

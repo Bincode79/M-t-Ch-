@@ -209,6 +209,16 @@ button:focus-visible, [role="tab"]:focus-visible, a:focus-visible {
   text-rendering: geometricPrecision;
 }
 
+/*
+ * html2canvas measures each font's baseline with a 1x1 GIF placed inline next to sample text.
+ * Tailwind's preflight makes every <img> display:block, which breaks that measurement and draws all
+ * exported text several pixels too low (labels sink onto the bottom edge of colored bands and pills).
+ * Keep only that probe image inline; no other image matches this exact source.
+ */
+img[src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"] {
+  display: inline;
+}
+
 .tk-text-ink {
   color: #1C1917;
 }
@@ -362,3 +372,9 @@ textarea.uniform-input:focus {
 .acc-inline > .acc-head { cursor: pointer; }
 .acc-inline[data-collapsed="true"] > :not(.acc-head) { display: none; }
 .acc-inline[data-collapsed="true"] > .acc-head { margin-bottom: 0; }
+
+/* Sub-cards inside a form group: flat sections separated by a rule instead of boxes in a box. */
+.form-group-body > .acc-card { border: 0; border-top: 1px solid #E4DFD4; border-radius: 0; padding: 12px 0 0; }
+.form-group-body > .acc-card:first-child { border-top: 0; padding-top: 0; }
+.form-group-body > .acc-card > .acc-head [data-acc-chevron] { top: 12px; right: 0; }
+.form-group-body > .acc-card:first-child > .acc-head [data-acc-chevron] { top: 0; }

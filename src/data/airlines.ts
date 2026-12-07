@@ -3,6 +3,7 @@ import {
   AirlineCode,
   AirlineConfig,
   FlightInfo,
+  FlightSegment,
   Passenger,
   PricingInfo,
 } from '../types/airline';
@@ -23,9 +24,9 @@ export const AIRLINES: Record<AirlineCode, AirlineConfig> = {
     airlineNote:
       '• Vietnam Airlines: Quầy thủ tục đóng trước 40 phút (nội địa) / 50–60 phút (quốc tế). Hỗ trợ check-in online trước 24 giờ qua vietnamairlines.com.',
     fareClasses: [
-      { label: 'Super Lite', cabin: 'Economy Super Lite (P)', checked: '0 KIỆN (MUA THÊM)', carry: '1 KIỆN / 10KG' },
+      { label: 'Super Lite', cabin: 'Economy Super Lite (P)', checked: '0KG (KHÔNG BAO GỒM)', carry: '1 KIỆN / 10KG' },
       { label: 'Economy Lite', cabin: 'Economy Lite (NOXAS)', checked: '1 KIỆN / 23KG', carry: '1 KIỆN / 10KG' },
-      { label: 'Economy Flex', cabin: 'Economy Flex (M/Y)', checked: '1 KIỆN / 23KG', carry: '1 KIỆN / 12KG' },
+      { label: 'Economy Flex', cabin: 'Economy Flex (M/Y)', checked: '1 KIỆN / 23KG', carry: '1 KIỆN / 10KG' },
       { label: 'Business', cabin: 'Thương gia (Business)', checked: '1 KIỆN / 32KG', carry: '2 KIỆN / 18KG' },
     ],
     primary: '#00798C',
@@ -39,6 +40,8 @@ export const AIRLINES: Record<AirlineCode, AirlineConfig> = {
     secondaryRgb: '0, 80, 94',
     accentRgb: '226, 176, 7',
     theme: { titleFont: 'serif', band: 'solid', radius: 6, topStripe: 7, accentStripe: 3, accentRule: true },
+    defaultBaggageChecked: '1 KIỆN / 23KG',
+    defaultBaggageCarry: '1 KIỆN / 10KG',
   },
   VJ: {
     code: 'VJ',
@@ -69,6 +72,8 @@ export const AIRLINES: Record<AirlineCode, AirlineConfig> = {
     secondaryRgb: '177, 18, 24',
     accentRgb: '255, 209, 0',
     theme: { titleFont: 'sans', band: 'solid', radius: 10, topStripe: 10, accentStripe: 4, accentRule: true },
+    defaultBaggageChecked: '20KG KÝ GỬI',
+    defaultBaggageCarry: '7KG XÁCH TAY',
   },
   QH: {
     code: 'QH',
@@ -84,7 +89,7 @@ export const AIRLINES: Record<AirlineCode, AirlineConfig> = {
       '• Sun PhuQuoc Airways: Vui lòng kiểm tra điều kiện vé, hành lý và giờ làm thủ tục theo thông tin xác nhận chính thức của hãng.',
     fareClasses: [
       { label: 'Saver Max', cabin: 'Economy Saver Max', checked: '0KG (MUA THÊM)', carry: '7KG XÁCH TAY' },
-      { label: 'Saver / Smart', cabin: 'Economy Smart', checked: '20KG KÝ GỬI', carry: '7KG XÁCH TAY' },
+      { label: 'Saver / Smart', cabin: 'Economy Smart', checked: '1 KIỆN / 23KG', carry: '7KG XÁCH TAY' },
       { label: 'Economy Flex', cabin: 'Economy Flex', checked: '25KG KÝ GỬI', carry: '7KG XÁCH TAY' },
       { label: 'Business', cabin: 'Business Smart', checked: '30KG KÝ GỬI', carry: '14KG XÁCH TAY' },
     ],
@@ -99,6 +104,8 @@ export const AIRLINES: Record<AirlineCode, AirlineConfig> = {
     secondaryRgb: '143, 24, 37',
     accentRgb: '233, 184, 32',
     theme: { titleFont: 'sans', band: 'tint', radius: 12, topStripe: 6, accentStripe: 0, accentRule: false },
+    defaultBaggageChecked: '1 KIỆN / 23KG',
+    defaultBaggageCarry: '7KG XÁCH TAY',
   },
   VU: {
     code: 'VU',
@@ -114,7 +121,7 @@ export const AIRLINES: Record<AirlineCode, AirlineConfig> = {
       '• Vietravel Airlines: Quầy làm thủ tục đóng trước 40 phút (nội địa) / 50 phút (quốc tế). Hỗ trợ check-in online qua vietravelairlines.com.',
     fareClasses: [
       { label: 'Phổ thông Eco', cabin: 'Phổ thông (Eco)', checked: '0KG (MUA THÊM)', carry: '7KG XÁCH TAY' },
-      { label: 'Tiêu chuẩn', cabin: 'Phổ thông Tiêu chuẩn', checked: '20KG KÝ GỬI', carry: '7KG XÁCH TAY' },
+      { label: 'Tiêu chuẩn', cabin: 'Phổ thông Tiêu chuẩn', checked: '23KG KÝ GỬI', carry: '7KG XÁCH TAY' },
       { label: 'Linh hoạt', cabin: 'Phổ thông Linh hoạt', checked: '25KG KÝ GỬI', carry: '12KG XÁCH TAY' },
     ],
     primary: '#0E2A4A',
@@ -128,6 +135,8 @@ export const AIRLINES: Record<AirlineCode, AirlineConfig> = {
     secondaryRgb: '8, 26, 48',
     accentRgb: '245, 183, 0',
     theme: { titleFont: 'serif', band: 'solid', radius: 2, topStripe: 6, accentStripe: 2, accentRule: true },
+    defaultBaggageChecked: '23KG KÝ GỬI',
+    defaultBaggageCarry: '7KG XÁCH TAY',
   },
   BL: {
     code: 'BL',
@@ -157,6 +166,8 @@ export const AIRLINES: Record<AirlineCode, AirlineConfig> = {
     secondaryRgb: '6, 48, 106',
     accentRgb: '241, 90, 34',
     theme: { titleFont: 'sans', band: 'solid', radius: 0, topStripe: 8, accentStripe: 3, accentRule: true },
+    defaultBaggageChecked: '20KG KÝ GỬI',
+    defaultBaggageCarry: '7KG XÁCH TAY',
   },
 };
 
@@ -192,6 +203,7 @@ export const AIRPORT_DICTIONARY: Record<string, [string, string]> = {
   BKK: ['Bangkok', 'Sân bay Suvarnabhumi'],
   ICN: ['Seoul', 'Sân bay Quốc tế Incheon'],
   NRT: ['Tokyo', 'Sân bay Quốc tế Narita'],
+  HND: ['Tokyo', 'Sân bay Quốc tế Haneda'],
   SIN: ['Singapore', 'Sân bay Changi'],
 };
 
@@ -200,10 +212,29 @@ export const DOMESTIC_AIRPORT_CODES = new Set([
   'UIH', 'THD', 'VDH', 'VCL', 'PXU', 'BMV', 'TBB', 'VCS', 'DIN',
 ]);
 
+const INITIAL_SEGMENT: FlightSegment = {
+  originCity: 'Luang Prabang',
+  destCity: 'Hà Nội',
+  originCode: 'LPQ',
+  destCode: 'HAN',
+  depTime: '19:25',
+  arrTime: '20:30',
+  date: 'Thứ 6, 25 tháng 12 2026',
+  duration: '01 giờ 05 phút',
+  flightNo: 'VN930',
+  originAirport: 'Sân bay Quốc tế Luang Prabang',
+  destAirport: 'Sân bay Nội Bài • Nhà ga T2',
+  aircraft: 'Airbus A321',
+  cabin: 'Economy Lite (NOXAS)',
+    baggageChecked: '1 KIỆN / 23KG',
+    baggageCarry: '1 KIỆN / 10KG',
+};
+
 export const INITIAL_FLIGHT_INFO: FlightInfo = {
   pnr: 'D3C6W6',
   status: 'Giữ chỗ',
   timeLimit: 'Trước 18:00 ngày 24/12/2026',
+  segments: [INITIAL_SEGMENT],
   originCity: 'Luang Prabang',
   destCity: 'Hà Nội',
   originCode: 'LPQ',
@@ -280,6 +311,9 @@ export const INITIAL_PRICING: PricingInfo = {
   discountVal: '0',
   quoteRecipient: '',
   addOns: DEFAULT_ADD_ON_SERVICES,
+  adultCount: 1,
+  childCount: 0,
+  infantCount: 0,
 };
 
 export const INITIAL_PASSENGERS: Passenger[] = [

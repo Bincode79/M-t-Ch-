@@ -1,4 +1,4 @@
-import { BANK_SUGGESTIONS, bankBinFromName, buildVietQrPayload, crc16Ccitt } from './vietqr';
+import { BANK_SUGGESTIONS, bankBinFromName, buildVietQrPayload, crc16Ccitt, officialBankLabel } from './vietqr';
 
 let passed = 0;
 let failed = 0;
@@ -24,6 +24,8 @@ check('bin Timo', bankBinFromName('Timo'), '963388');
 check('bin SCB still SCB', bankBinFromName('SCB'), '970429');
 check('suggestion names map to distinct banks', new Set(BANK_SUGGESTIONS.map((n) => bankBinFromName(n))).size, BANK_SUGGESTIONS.length);
 check('bin unknown bank', bankBinFromName('Ngân hàng lạ'), '');
+check('label vib is VIB', officialBankLabel('vib'), 'VIB');
+check('label keeps branch', officialBankLabel('Vietcombank - CN TP.HCM'), 'Vietcombank - CN TP.HCM');
 
 const payload = buildVietQrPayload('Vietcombank - CN TP.HCM', '0071 0012 34567');
 check('payload starts with static header', payload.startsWith('00020101021138'), true);

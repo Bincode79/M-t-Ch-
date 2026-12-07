@@ -11,7 +11,7 @@
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
     "demo:vietqr": "tsx scripts/vietqr-demo.ts",
-    "test": "tsx src/utils/smartParser.test.ts && tsx src/utils/vietqr.test.ts && tsx src/utils/payment.test.ts && tsx src/utils/formatters.test.ts && tsx src/utils/vnpayReturn.test.ts"
+    "test": "tsx src/utils/smartParser.test.ts && tsx src/utils/vietqr.test.ts && tsx src/utils/payment.test.ts && tsx src/utils/formatters.test.ts && tsx src/utils/vnpayReturn.test.ts && tsx src/utils/ticketPreviewLayout.test.ts && tsx src/utils/paymentDeadline.test.ts && tsx src/utils/itinerary.test.ts && tsx src/utils/passengers.test.ts && tsx src/utils/telegramWizard.test.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
@@ -24,6 +24,7 @@
     "jspdf": "^4.2.1",
     "lucide-react": "^0.546.0",
     "motion": "^12.23.24",
+    "playwright-core": "1.65.2",
     "qrcode": "^1.5.4",
     "react": "^19.0.1",
     "react-dom": "^19.0.1",

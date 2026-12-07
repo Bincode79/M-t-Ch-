@@ -1,4 +1,4 @@
-import { computeFinalPrice, computePriceBreakdown, resolvePayment } from './payment';
+import { computeFinalPrice, computePriceBreakdown, resolvePayment, splitGroupFare } from './payment';
 import { PricingInfo } from '../types/airline';
 
 let passed = 0;
@@ -20,6 +20,9 @@ function pricing(overrides: Partial<PricingInfo> = {}): PricingInfo {
     discountType: 'amount',
     discountVal: '',
     addOns: [],
+    adultCount: 1,
+    childCount: 0,
+    infantCount: 0,
     ...overrides,
   };
 }
@@ -110,6 +113,86 @@ check(
   computeFinalPrice(pricing({ discountType: 'percent', discountVal: '15' })),
   legacy,
 );
+
+// --- passenger breakdown (adult / child / infant) ---------------------------------------
+const adultOnlyBreakdown = computePriceBreakdown(
+  pricing({ serviceFee: '', adultCount: 2, childCount: 0, infantCount: 0 }),
+);
+check('adult-only adultUnitPrice equals base', adultOnlyBreakdown.adultUnitPrice, adultOnlyBreakdown.base);
+check('adult-only adultTotal equals 2 * base', adultOnlyBreakdown.adultTotal, 2 * adultOnlyBreakdown.base);
+check(
+  'adult-only finalPrice divided by adultCount equals base without fee/discount',
+  adultOnlyBreakdown.finalPrice / 2,
+  adultOnlyBreakdown.base,
+);
+check('adult-only childTotal and infantTotal are zero', [adultOnlyBreakdown.childTotal, adultOnlyBreakdown.infantTotal], [0, 0]);
+
+const mixedBreakdown = computePriceBreakdown(
+  pricing({ serviceFee: '', adultCount: 2, childCount: 1, infantCount: 1 }),
+);
+const expectedChildUnit = Math.round(mixedBreakdown.base * 0.7);
+check('mixed quote adultUnitPrice equals base', mixedBreakdown.adultUnitPrice, mixedBreakdown.base);
+check('mixed quote childUnitPrice equals 70% rounded', mixedBreakdown.childUnitPrice, expectedChildUnit);
+check('mixed quote infantTotal is free', mixedBreakdown.infantTotal, 0);
+check(
+  'mixed quote subtotal equals 2 * base + childUnitPrice',
+  mixedBreakdown.subtotal,
+  2 * mixedBreakdown.base + expectedChildUnit,
+);
+check(
+  'mixed quote finalPrice equals subtotal without fee/discount',
+  mixedBreakdown.finalPrice,
+  2 * mixedBreakdown.base + expectedChildUnit,
+);
+
+const childRoundingBreakdown = computePriceBreakdown(
+  pricing({ basePrice: '1.000.001', serviceFee: '', adultCount: 0, childCount: 2, infantCount: 0 }),
+);
+check('child-only childUnitPrice rounds to nearest VND', childRoundingBreakdown.childUnitPrice, 700_001);
+check('child-only childTotal multiplies childUnitPrice', childRoundingBreakdown.childTotal, 1_400_002);
+
+// --- group total fare (never treated as one adult's price) -------------------------------
+const groupTotal = computePriceBreakdown(
+  pricing({ totalFare: '11.620.000', adultCount: 2, childCount: 1, infantCount: 0, serviceFee: '', discountVal: '0' }),
+);
+check('group total is not multiplied by passenger weight', groupTotal.adultTotal + groupTotal.childTotal, 11_620_000);
+check('group total keeps grand total equal to totalFare', groupTotal.finalPrice, 11_620_000);
+check('group total derives one adult unit price', groupTotal.adultUnitPrice, 4_303_704);
+// 70% of 4.303.704 is 3.012.592,8: 3.012.592 keeps 2 × 4.303.704 + 3.012.592 equal to 11.620.000.
+check('group total derives child unit price at 70%', groupTotal.childUnitPrice, 3_012_592);
+check('group total adult line is unit × count', groupTotal.adultTotal, 2 * groupTotal.adultUnitPrice);
+check('group total child line is unit × count', groupTotal.childTotal, groupTotal.childUnitPrice);
+
+for (const [total, adults, children] of [[9_870_000, 3, 2], [5_000_000, 1, 1], [12_345_678, 4, 3], [7_200_000, 2, 0]]) {
+  const split = splitGroupFare(total, adults, children)!;
+  check(`split ${total} ${adults}A${children}C sums exactly`, split.adultTotal + split.childTotal, total);
+  check(`split ${total} ${adults}A${children}C adult line exact`, split.adultTotal, adults * split.adultUnitPrice);
+  check(`split ${total} ${adults}A${children}C child line exact`, split.childTotal, children * split.childUnitPrice);
+  check(
+    `split ${total} ${adults}A${children}C child stays at 70%`,
+    children === 0 || Math.abs(split.childUnitPrice - split.adultUnitPrice * 0.7) <= adults,
+    true,
+  );
+}
+check('split with infants only has no fare lines', splitGroupFare(1_000_000, 0, 0), null);
+
+// A discount larger than the bill never prints more than the bill.
+check(
+  'discount is capped at subtotal',
+  computePriceBreakdown(pricing({ basePrice: '1.000.000', serviceFee: '', discountType: 'amount', discountVal: '5.000.000', adultCount: 1 })).discount,
+  1_000_000,
+);
+
+const groupRounding = computePriceBreakdown(
+  pricing({ totalFare: '1.000.001', adultCount: 2, childCount: 1, serviceFee: '', discountVal: '0' }),
+);
+check('group rounding difference is absorbed into the adult line', groupRounding.adultTotal + groupRounding.childTotal, 1_000_001);
+check('group rounding keeps grand total exact', groupRounding.finalPrice, 1_000_001);
+
+const unitPriceOnly = computePriceBreakdown(
+  pricing({ basePrice: '4.300.000', adultCount: 2, childCount: 1, serviceFee: '', discountVal: '0' }),
+);
+check('adult unit price still multiplies without a totalFare', unitPriceOnly.finalPrice, 2 * 4_300_000 + Math.round(4_300_000 * 0.7));
 
 // --- resolvePayment ---------------------------------------------------------------------
 const price = 4_400_000;
